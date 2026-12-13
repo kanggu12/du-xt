@@ -1,0 +1,322 @@
+//go:build linux
+
+// Package reference measures folders in a slow and simple way, for the tests to
+// compare duxt with. It lists every file first and computes each folder from
+// the whole list. It shares no code with duxt, and its results are checked
+// against GNU du.
+//
+// It can also make the mistakes that disk usage tools have made, which shows
+// whether a test would notice them.
+package reference
+
+import (
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+)
+
+// Options are what can be asked for, the same for every tool compared.
+type Options struct {
+	// OneFilesystem leaves out what other filesystems mounted inside hold.
+	OneFilesystem bool
+	// Exclude leaves out files and folders whose name matches a shell pattern.
+	Exclude []string
+}
+
+// Faults are mistakes to make on purpose.
+type Faults struct {
+	// SkipTopFiles forgets the files that sit directly in the folder asked
+	// about, as a tool that only starts one scan per subfolder does.
+	SkipTopFiles bool
+	// LinksPerChild remembers hard links within each subfolder only, so a file
+	// linked from two of them counts twice.
+	LinksPerChild bool
+	// CrossMounts goes into other filesystems although told not to.
+	CrossMounts bool
+	// CrossTopMounts does so only for a mount right below the top. A tool that
+	// starts one scan per subfolder makes this mistake, because each scan stays
+	// on the filesystem it starts on.
+	CrossTopMounts bool
+	// RunPatterns puts the exclude patterns into a shell command.
+	RunPatterns bool
+	// SplitPatterns takes the words of an exclude pattern as patterns of their
+	// own, as an unquoted shell variable does.
+	SplitPatterns bool
+	// CutNames ends a name at a line break, as output read line by line does.
+	CutNames bool
+	// LengthAsDisk takes a file's length for the room it takes.
+	LengthAsDisk bool
+	// FollowLinks measures what a symbolic link points at.
+	FollowLinks bool
+	// HideErrors reports a complete scan although part of it could not be read.
+	HideErrors bool
+	// FreedWithLinks counts a file as freed although a link outside keeps it.
+	FreedWithLinks bool
+	// PathLimit gives up on paths longer than one system call takes.
+	PathLimit bool
+}
+
+// Sizes is what a folder measures.
+type Sizes struct {
+	// Disk is the room on the disk, each file once however many links to it
+	// the folder holds: what `du -s` says of this folder alone.
+	Disk int64
+	// Apparent is the length of the files and symbolic links.
+	Apparent int64
+	// Freed is what removing the folder gives back: Disk without the files
+	// that a link somewhere else keeps.
+	Freed int64
+}
+
+// Result is a whole measurement.
+type Result struct {
+	// Folders has every folder by its path from the top; the top is ".".
+	Folders map[string]Sizes
+	// Complete is false when something could not be read.
+	Complete bool
+}
+
+// entry is one name found in the tree. A file with two links is two entries.
+type entry struct {
+	path     string // from the top, "." for the top itself
+	dir      bool
+	id       [2]uint64 // device and inode: what makes two names one file
+	links    uint64
+	disk     int64
+	length   int64
+	topChild string // the subfolder of the top it is under
+}
+
+// Measure lists the folder and works out every size.
+func Measure(top string, o Options, f Faults) (Result, error) {
+	l := lister{o: o, f: f, top: top}
+	if f.SplitPatterns {
+		l.o.Exclude = strings.Fields(strings.Join(o.Exclude, " "))
+	}
+	if f.RunPatterns {
+		for _, p := range o.Exclude {
+			// Run beside the folder measured, where the tests start duxt as
+			// well. The result of the command does not matter.
+			cmd := exec.Command("sh", "-c", "true --exclude="+p)
+			cmd.Dir = filepath.Dir(top)
+			_ = cmd.Run()
+		}
+	}
+	if err := l.list(top); err != nil {
+		return Result{}, err
+	}
+	res := Result{Folders: map[string]Sizes{}, Complete: !l.refused || f.HideErrors}
+	for _, e := range l.found {
+		// A file given as the top has one entry, for itself.
+		if e.dir || e.path == "." {
+			res.Folders[name(e.path, f)] = l.sizes(e.path)
+		}
+	}
+	return res, nil
+}
+
+// name is a path as the faulty output would give it.
+func name(p string, f Faults) string {
+	if f.CutNames {
+		p, _, _ = strings.Cut(p, "\n")
+	}
+	return p
+}
+
+// sizes adds up one folder. It goes through the whole list for every folder,
+// which is slow but simple.
+func (l *lister) sizes(dir string) Sizes {
+	var s Sizes
+	// How many names each file has inside this folder.
+	inside := map[[2]uint64]uint64{}
+	type once struct {
+		id    [2]uint64
+		child string
+	}
+	seen := map[once]bool{}
+	for _, e := range l.found {
+		if !under(e.path, dir) {
+			continue
+		}
+		if l.f.SkipTopFiles && dir == "." && !e.dir && !strings.Contains(e.path, "/") && e.path != "." {
+			continue
+		}
+		inside[e.id]++
+		k := once{id: e.id}
+		if l.f.LinksPerChild {
+			k.child = e.topChild
+		}
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		disk := e.disk
+		if l.f.LengthAsDisk {
+			disk = e.length
+		}
+		s.Disk += disk
+		// A folder's own length depends on the filesystem. GNU du leaves it out
+		// since 9.2.
+		if !e.dir {
+			s.Apparent += e.length
+		}
+	}
+	// Freed needs the number of names inside, counted above.
+	freed := map[[2]uint64]bool{}
+	for _, e := range l.found {
+		if !under(e.path, dir) || freed[e.id] {
+			continue
+		}
+		// A folder's link count is the number of its subfolders, so it says
+		// nothing about names outside.
+		if e.dir || inside[e.id] == e.links || l.f.FreedWithLinks {
+			freed[e.id] = true
+			s.Freed += e.disk
+		}
+	}
+	return s
+}
+
+// under reports whether p is dir or below it.
+func under(p, dir string) bool {
+	return dir == "." || p == dir || strings.HasPrefix(p, dir+"/")
+}
+
+// lister walks the tree and keeps every entry.
+type lister struct {
+	o       Options
+	f       Faults
+	top     string
+	device  uint64
+	found   []entry
+	refused bool
+	inside  bool // in another filesystem a fault let in
+}
+
+// list starts at the top. It returns an error only when the top is not there.
+// What cannot be opened is recorded in refused.
+func (l *lister) list(top string) error {
+	fi, err := os.Lstat(top)
+	if err != nil {
+		return err
+	}
+	l.device = uint64(fi.Sys().(*syscall.Stat_t).Dev)
+	if !fi.IsDir() {
+		l.add(".", fi)
+		return nil
+	}
+	// os.Root opens one path element at a time, so depth has no limit.
+	root, err := os.OpenRoot(top)
+	if err != nil {
+		l.add(".", fi)
+		l.refused = true
+		return nil
+	}
+	defer root.Close()
+	l.folder(root, ".", fi)
+	return nil
+}
+
+// add keeps one entry.
+func (l *lister) add(p string, fi os.FileInfo) {
+	st := fi.Sys().(*syscall.Stat_t)
+	first, _, _ := strings.Cut(p, "/")
+	l.found = append(l.found, entry{
+		path: p, dir: fi.IsDir(),
+		id:    [2]uint64{uint64(st.Dev), st.Ino},
+		links: uint64(st.Nlink),
+		// st_blocks counts 512 bytes on every filesystem.
+		disk:     st.Blocks * 512,
+		length:   length(fi),
+		topChild: first,
+	})
+}
+
+// length is the size of a file's data or of a symbolic link's target. Devices
+// and pipes count as 0, whatever size they report.
+func length(fi os.FileInfo) int64 {
+	if fi.Mode().IsRegular() || fi.Mode()&os.ModeSymlink != 0 {
+		return fi.Size()
+	}
+	return 0
+}
+
+// folder adds a folder and everything in it.
+func (l *lister) folder(parent *os.Root, p string, fi os.FileInfo) {
+	l.add(p, fi)
+	root := parent
+	if p != "." {
+		// Opened from its parent by name, not by the path from the top.
+		sub, err := parent.OpenRoot(path.Base(p))
+		if err != nil {
+			l.refused = true
+			return
+		}
+		defer sub.Close()
+		root = sub
+	}
+	d, err := root.Open(".")
+	if err != nil {
+		l.refused = true
+		return
+	}
+	names, err := d.Readdirnames(-1)
+	d.Close()
+	if err != nil {
+		l.refused = true
+	}
+	slices.Sort(names)
+	for _, n := range names {
+		if l.excluded(n) {
+			continue
+		}
+		q := path.Join(p, n)
+		if l.f.PathLimit && len(q) > 4000 {
+			continue
+		}
+		stat := root.Lstat
+		if l.f.FollowLinks {
+			stat = func(n string) (os.FileInfo, error) { return os.Stat(filepath.Join(l.top, p, n)) }
+		}
+		fi, err := stat(n)
+		if err != nil {
+			l.refused = l.refused || !l.f.FollowLinks
+			continue
+		}
+		if other := uint64(fi.Sys().(*syscall.Stat_t).Dev) != l.device; other && l.o.OneFilesystem {
+			// Below a mount that a fault let in, everything counts.
+			in := l.f.CrossMounts || (l.f.CrossTopMounts && (p == "." || l.inside))
+			if !in {
+				continue
+			}
+			before := l.inside
+			l.inside = true
+			l.enter(root, q, fi)
+			l.inside = before
+			continue
+		}
+		l.enter(root, q, fi)
+	}
+}
+
+// enter adds one name found in root, and what is in it if it is a folder.
+func (l *lister) enter(root *os.Root, p string, fi os.FileInfo) {
+	// A followed link to a folder is not entered, because it can point back up.
+	if fi.IsDir() && !l.f.FollowLinks {
+		l.folder(root, p, fi)
+		return
+	}
+	l.add(p, fi)
+}
+
+// excluded matches a name against the patterns.
+func (l *lister) excluded(n string) bool {
+	return slices.ContainsFunc(l.o.Exclude, func(pattern string) bool {
+		ok, err := path.Match(pattern, n)
+		return ok && err == nil
+	})
+}
