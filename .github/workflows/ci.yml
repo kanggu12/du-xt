@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # By hand, from the Actions tab or `gh workflow run ci.yml`.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: lint and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          # The newest patch of the Go release go.mod names: it carries the
+          # standard library's security fixes.
+          go-version: "1.26.x"
+      # The cases with a mount run as an ordinary user in a user namespace,
+      # which Ubuntu keeps from programs it has no profile for.
+      - name: allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: gofmt, vet, staticcheck, shellcheck, go test -race
+        run: make check
+        env:
+          COMPARE_ALL: 1
+      - name: fuzzing, 10s per target
+        run: make fuzz FUZZTIME=10s
+      - name: known vulnerabilities in the code the program reaches
+        run: make vuln

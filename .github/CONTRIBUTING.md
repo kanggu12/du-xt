@@ -1,0 +1,47 @@
+# Contributing to du-xt
+
+- [Build and test](#build-and-test)
+- [Make a change](#make-a-change)
+- [Style](#style)
+- [Report a problem](#report-a-problem)
+
+## Build and test
+
+You need Go (the version in `go.mod`; `go` fetches it if yours is older), shellcheck, a C compiler for the race detector,
+and GNU du, on Linux.
+
+```sh
+git clone https://github.com/kanggu12/du-xt && cd du-xt
+make check     # gofmt, go vet, staticcheck, shellcheck, go test -race
+make compare   # compare dist/duxt with GNU du and the reference
+make fuzz      # every fuzz target, 30s each; a failing input lands in testdata/fuzz
+```
+
+[Internals](../docs/internals.md) has the layers, what each size means and how the comparison works.
+
+## Make a change
+
+A change to how something is measured needs a case that fails without it.
+
+- **A folder that is measured wrong** goes into `cases` in `test/compare/cases_test.go`, as a function that builds it and
+  the options to measure it with. Run it alone with `go test ./test/compare -run '/a_sparse_file'`.
+- **A new way of measuring wrong** goes into `reference.Faults` and `faults`, and into the `catches` of a case. The tests
+  then check that the case notices it.
+- **A new reason for a size that is not exact** goes into `ledger.Reason` with its name. The name is part of the JSON
+  output and does not change after a release.
+
+## Style
+
+- Comment nearly every step, saying why it is there.
+- Names of tests and cases are sentences about the behavior.
+- Commits: a short subject in the imperative ("Count a linked file once"), then what was wrong, what changed and how it
+  was checked.
+
+By contributing you agree that your contribution is licensed under the [MIT License](../LICENSE), and to follow the
+[code of conduct](CODE_OF_CONDUCT.md).
+
+## Report a problem
+
+- **A wrong number:** open an issue with the command, its output, what `du` says for the same folder, and the
+  filesystem (`findmnt -T folder`).
+- **A security problem:** see [SECURITY.md](SECURITY.md), not an issue.
