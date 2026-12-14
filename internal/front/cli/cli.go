@@ -8,9 +8,12 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"syscall"
 
+	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
+	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/version"
 )
 
@@ -23,6 +26,8 @@ const (
 	exitIncomplete = 1
 	// exitUsage: the command line is wrong, and nothing was done.
 	exitUsage = 2
+	// exitOver: `duxt check` measured more than the limit.
+	exitOver = 3
 )
 
 // usageError is a mistake in how the command was called.
@@ -31,55 +36,112 @@ type usageError struct{ error }
 // Unwrap gives the mistake itself.
 func (e usageError) Unwrap() error { return e.error }
 
-// errNotYet is the error for every folder until the scan is built, so that a
-// script sees a failure and not an empty result.
-var errNotYet = errors.New("this build cannot measure folders yet")
+// usagef makes a usageError.
+func usagef(format string, args ...any) error { return usageError{fmt.Errorf(format, args...)} }
+
+// exitError ends the program with a code. What there is to say was said already.
+type exitError int
+
+// Error is never shown.
+func (e exitError) Error() string { return fmt.Sprintf("exit code %d", int(e)) }
+
+// streams is where the program writes.
+type streams struct {
+	out, err io.Writer
+	// outWidth and errWidth are the width of the terminal each one leads to, or
+	// 0 when it leads to a file or a program. outHeight is the terminal's
+	// height.
+	outWidth, outHeight, errWidth int
+}
 
 // Execute runs the command line and returns the exit code.
-func Execute() int { return run(os.Args[1:], os.Stdout, os.Stderr) }
+func Execute() int {
+	i18n.Init()
+	s := streams{out: os.Stdout, err: os.Stderr}
+	s.outWidth, s.outHeight = size(os.Stdout)
+	s.errWidth, _ = size(os.Stderr)
+	return run(os.Args[1:], s)
+}
 
-// run runs one command line, writing to out and errOut.
-func run(args []string, out, errOut io.Writer) int {
-	// Ctrl-C ends a scan early but in order, so what was measured can still
-	// be shown.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	root := newRoot()
-	root.SetArgs(args)
-	root.SetOut(out)
-	root.SetErr(errOut)
-	err := root.ExecuteContext(ctx)
-	if err == nil {
-		return exitDone
+// size is the size of the terminal f leads to, or 0.
+func size(f *os.File) (width, height int) {
+	if !term.IsTerminal(f.Fd()) {
+		return 0, 0
 	}
-	fmt.Fprintln(errOut, "duxt:", err)
+	width, height, err := term.GetSize(f.Fd())
+	// Some terminals do not know their size, such as a serial line.
+	if err != nil || width <= 0 {
+		return 80, 24
+	}
+	return width, height
+}
+
+// run runs one command line.
+func run(args []string, s streams) int {
+	// Ctrl-C ends a scan early but in order, so what was measured can still be
+	// shown. So does the signal that timeout(1) and a shutdown send.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	// The second Ctrl-C ends the program at once.
+	context.AfterFunc(ctx, stop)
+
+	root := newRoot(s)
+	root.SetArgs(args)
+	root.SetOut(s.out)
+	root.SetErr(s.err)
+	err := root.ExecuteContext(ctx)
+	var code exitError
 	var usage usageError
+	switch {
+	case err == nil:
+		return exitDone
+	case errors.As(err, &code):
+		return int(code)
+	}
+	fmt.Fprintln(s.err, "duxt:", err)
 	if errors.As(err, &usage) {
-		fmt.Fprintln(errOut, "Try 'duxt --help'.")
+		fmt.Fprintln(s.err, "Try 'duxt --help'.")
 		return exitUsage
 	}
 	return exitIncomplete
 }
 
 // newRoot builds the command and everything under it.
-func newRoot() *cobra.Command {
+func newRoot(s streams) *cobra.Command {
+	var o duOptions
 	root := &cobra.Command{
 		Use:   "duxt [folder ...]",
 		Short: "Show what fills a disk",
+		Long: `Show what fills a disk.
+
+In a terminal, duxt shows what is in a folder, the largest first. With any of
+du's output options, or into a file or a program, it writes lines as du does.`,
+		Example: `  duxt /data              what is in /data, the largest first
+  duxt -x /               the root disk, without other disks mounted in it
+  duxt -sh /data/*        as du -sh
+  duxt --json /data       every folder, for a program
+  duxt check --max=500G /data`,
 		// A folder can have any name, so a word that is no command is one.
 		Args:    cobra.ArbitraryArgs,
 		Version: version.String(),
-		RunE:    func(*cobra.Command, []string) error { return errNotYet },
+		RunE:    func(c *cobra.Command, args []string) error { return o.run(c, args, s) },
 		// run prints errors itself, once, without cobra's page of usage.
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}
+	o.flags(root)
 	root.SetVersionTemplate("duxt {{.Version}}\n")
 	// Only a wrong option reaches this: every other error comes from RunE.
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageError{err} })
 	// The completion command is left out until there is a release to install.
 	root.CompletionOptions.DisableDefaultCmd = true
-	root.AddCommand(&cobra.Command{
+	root.AddCommand(newCheck(s), newVersion())
+	return root
+}
+
+// newVersion is `duxt version`.
+func newVersion() *cobra.Command {
+	return &cobra.Command{
 		Use:   "version",
 		Short: "Print the version",
 		Args: func(c *cobra.Command, args []string) error {
@@ -92,6 +154,5 @@ func newRoot() *cobra.Command {
 			_, err := fmt.Fprintln(c.OutOrStdout(), "duxt", version.String())
 			return err
 		},
-	})
-	return root
+	}
 }

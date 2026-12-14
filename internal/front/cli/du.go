@@ -1,0 +1,277 @@
+package cli
+
+import (
+	"errors"
+	"io"
+	"strconv"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/kanggu12/du-xt/internal/core/ledger"
+	"github.com/kanggu12/du-xt/internal/core/tree"
+	"github.com/kanggu12/du-xt/internal/core/units"
+	"github.com/kanggu12/du-xt/internal/engine/scan"
+	"github.com/kanggu12/du-xt/internal/front/report"
+)
+
+// duOptions are the options of duxt itself: those of du that change its output, and
+// the formats du does not have.
+type duOptions struct {
+	scanOptions
+	all, summarize, total, null bool
+	apparent, inodes            bool
+	depth                       depth
+	threshold                   threshold
+	// format writes a size. Every option that sets it replaces the one before,
+	// as in du: -m -h is -h. blocks is true for the ones that count in blocks.
+	format func(int64) string
+	blocks bool
+
+	json, csv, prom bool
+}
+
+// lineOptions are the options that ask for du's lines in a terminal, where duxt
+// shows a table without them.
+var lineOptions = []string{"all", "summarize", "max-depth", "total", "null", "human-readable", "si", "kilobytes", "megabytes", "bytes",
+	"block-size", "apparent-size", "inodes", "threshold"}
+
+// flags adds the options to the command.
+func (o *duOptions) flags(c *cobra.Command) {
+	f := c.Flags()
+	// In the order they are declared here: by what they are for.
+	f.SortFlags = false
+	// -h is du's. Declared first, because cobra would take it for help.
+	f.Bool("help", false, "show this help")
+	f.BoolP("version", "v", false, "print the version")
+	f.BoolVarP(&o.all, "all", "a", false, "show files as well as folders")
+	f.BoolVarP(&o.summarize, "summarize", "s", false, "show only the folders given")
+	o.depth = depth(report.NoLimit)
+	f.VarP(&o.depth, "max-depth", "d", "show folders down to this `depth`; 0 is the same as -s")
+	f.BoolVarP(&o.total, "total", "c", false, "add up the folders given; what they share counts once")
+	o.inBlocks(units.Block{Size: 1 << 10})
+	option := func(name, short, usage string, do func()) {
+		f.VarPF(action(do), name, short, usage).NoOptDefVal = "true"
+	}
+	option("human-readable", "h", "write sizes like 4.0K and 13G", func() { o.format, o.blocks = report.Human(1024), false })
+	option("si", "", "the same with powers of 1000", func() { o.format, o.blocks = report.Human(1000), false })
+	option("kilobytes", "k", "write sizes in blocks of 1K, the default", func() { o.inBlocks(units.Block{Size: 1 << 10}) })
+	option("megabytes", "m", "write sizes in blocks of 1M", func() { o.inBlocks(units.Block{Size: 1 << 20}) })
+	option("bytes", "b", "the same as --apparent-size --block-size=1", func() {
+		o.apparent = true
+		o.inBlocks(units.Block{Size: 1})
+	})
+	f.VarP(&blockSize{o}, "block-size", "B", "write sizes in blocks of this `size`, like 4096 or 1M")
+	f.BoolVar(&o.apparent, "apparent-size", false, "show the length of the files, not the space on disk")
+	f.BoolVar(&o.inodes, "inodes", false, "show the number of files and folders")
+	f.VarP(&o.threshold, "threshold", "t", "show only folders of at least this `size`, or at most with a - before it")
+	f.BoolVarP(&o.null, "null", "0", false, "end lines with a zero byte")
+	o.scanOptions.flags(f)
+	f.BoolVar(&o.json, "json", false, "write JSON, one object for each folder given")
+	f.BoolVar(&o.csv, "csv", false, "write CSV")
+	f.BoolVar(&o.prom, "prom", false, "write Prometheus metrics of the folders given, or down to -d")
+}
+
+// inBlocks writes sizes as a number of blocks.
+func (o *duOptions) inBlocks(b units.Block) { o.format, o.blocks = b.Format, true }
+
+// check looks for options that contradict each other.
+func (o *duOptions) check() error {
+	formats := 0
+	for _, set := range []bool{o.json, o.csv, o.prom} {
+		if set {
+			formats++
+		}
+	}
+	switch {
+	case formats > 1:
+		return usagef("only one of --json, --csv and --prom")
+	case o.summarize && o.all:
+		return usagef("-s shows only the folders given, and -a every file")
+	case o.summarize && o.depth != depth(report.NoLimit) && o.depth != 0:
+		return usagef("-s is -d 0, not -d %d", o.depth)
+	case formats > 0 && o.total:
+		return usagef("--total is for du's lines only")
+	}
+	return nil
+}
+
+// which is the size that the lines show.
+func (o *duOptions) which(s tree.Sizes) ledger.Bytes {
+	switch {
+	case o.inodes:
+		return s.Inodes
+	case o.apparent:
+		return s.Apparent
+	}
+	return s.Disk
+}
+
+// run measures the folders given and writes them.
+func (o *duOptions) run(c *cobra.Command, args []string, s streams) error {
+	paths, err := given(args)
+	if err := errors.Join(err, o.check()); err != nil {
+		return err
+	}
+	if err := o.prepare(); err != nil {
+		return err
+	}
+	choice := report.Choice{Depth: int(o.depth)}
+	switch {
+	case o.summarize:
+		choice.Depth = 0
+	// A metric for every folder of a disk would swamp the server that reads
+	// them.
+	case o.prom && !c.Flags().Changed("max-depth"):
+		choice.Depth = 0
+	}
+	if o.threshold.set {
+		choice.Show = func(s tree.Sizes) bool { return o.threshold.shows(o.which(s)) }
+	}
+	if o.all {
+		o.FilesTo = choice.Depth
+	}
+	if o.inodes && o.blocks {
+		// A number of files has no blocks.
+		o.inBlocks(units.Block{Size: 1})
+	}
+	lines := s.outWidth == 0
+	for _, name := range lineOptions {
+		lines = lines || c.Flags().Changed(name)
+	}
+
+	out, flush := buffered(s)
+	var add func(*scan.Result)
+	failed := func(string, error) {}
+	end := func() {}
+	switch {
+	case o.json:
+		add = func(r *scan.Result) { report.JSON(out, r, choice, nil) }
+		failed = func(path string, err error) { report.JSONError(out, path, err) }
+	case o.csv:
+		w := report.NewCSV(out)
+		add = func(r *scan.Result) { w.Add(r, choice) }
+	case o.prom:
+		var results []*scan.Result
+		var missing []string
+		add = func(r *scan.Result) { results = append(results, r) }
+		failed = func(path string, _ error) { missing = append(missing, path) }
+		end = func() { report.Prometheus(out, results, missing, choice) }
+	case lines:
+		w := report.Lines{W: out, Which: o.which, Format: o.format, Null: o.null, Terminal: s.outWidth > 0}
+		add = func(r *scan.Result) { w.Add(r, choice) }
+		if o.total {
+			o.Others = o.others(paths)
+			var results []*scan.Result
+			add = func(r *scan.Result) {
+				w.Add(r, choice)
+				results = append(results, r)
+			}
+			end = func() { w.Total(scan.Total(results)) }
+		}
+	default:
+		o.FilesTo = 1
+		w := report.Table{W: out, Width: s.outWidth, Rows: max(s.outHeight-6, 5)}
+		first := true
+		add = func(r *scan.Result) {
+			if !first {
+				io.WriteString(out, "\n")
+			}
+			first = false
+			w.Add(r)
+		}
+	}
+	err = o.each(c.Context(), paths, s, func(r *scan.Result) {
+		add(r)
+		// A person sees each folder as soon as it is ready. An error shows up
+		// again at the end.
+		if s.outWidth > 0 {
+			_ = out.Flush()
+		}
+	}, failed)
+	end()
+	// A failed write matters more than what was missing from the scan.
+	if err := flush(); err != nil {
+		return err
+	}
+	return err
+}
+
+// action is an option without a value that does something each time it is given.
+type action func()
+
+func (a action) Set(s string) error {
+	if s != "true" {
+		return errors.New("takes no value")
+	}
+	a()
+	return nil
+}
+
+func (a action) String() string { return "" }
+
+// Type makes the help show it like any other option without a value.
+func (a action) Type() string { return "bool" }
+
+// depth is the value of -d.
+type depth int
+
+func (d *depth) Set(s string) error {
+	n, err := strconv.ParseUint(s, 10, 31)
+	if err != nil {
+		return errors.New("not a depth: use 0 or a number above")
+	}
+	*d = depth(n)
+	return nil
+}
+
+func (d *depth) String() string { return "" }
+func (d *depth) Type() string   { return "depth" }
+
+// blockSize is the value of -B.
+type blockSize struct{ o *duOptions }
+
+func (b *blockSize) Set(s string) error {
+	block, err := units.ParseBlock(s)
+	if err != nil {
+		return err
+	}
+	b.o.inBlocks(block)
+	return nil
+}
+
+func (b *blockSize) String() string { return "" }
+func (b *blockSize) Type() string   { return "size" }
+
+// threshold is the value of -t.
+type threshold struct {
+	size   int64
+	atMost bool
+	set    bool
+}
+
+func (t *threshold) Set(s string) error {
+	s, t.atMost = strings.CutPrefix(s, "-")
+	n, err := units.Parse(s)
+	if err != nil {
+		return err
+	}
+	// du refuses -0 as well: nothing is below it.
+	if n == 0 && t.atMost {
+		return errors.New("-0 shows nothing")
+	}
+	t.size, t.set = n, true
+	return nil
+}
+
+func (t *threshold) String() string { return "" }
+func (t *threshold) Type() string   { return "size" }
+
+// shows reports whether a folder of this size is shown.
+func (t *threshold) shows(b ledger.Bytes) bool {
+	n, _ := b.Min()
+	if t.atMost {
+		return n <= t.size
+	}
+	return n >= t.size
+}

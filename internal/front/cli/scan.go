@@ -1,0 +1,247 @@
+package cli
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
+	"github.com/spf13/pflag"
+
+	"github.com/kanggu12/du-xt/internal/core/ledger"
+	"github.com/kanggu12/du-xt/internal/core/pattern"
+	"github.com/kanggu12/du-xt/internal/core/tree"
+	"github.com/kanggu12/du-xt/internal/core/units"
+	"github.com/kanggu12/du-xt/internal/core/visible"
+	"github.com/kanggu12/du-xt/internal/engine/scan"
+	"github.com/kanggu12/du-xt/internal/front/i18n"
+	"github.com/kanggu12/du-xt/internal/front/report"
+)
+
+// scanOptions are the options of every command that measures folders.
+type scanOptions struct {
+	scan.Options
+	exclude     []string
+	excludeFrom []string
+	limit       time.Duration
+	allErrors   bool
+}
+
+// flags adds the options to a command.
+func (o *scanOptions) flags(f *pflag.FlagSet) {
+	f.BoolVarP(&o.OneFilesystem, "one-file-system", "x", false, "leave out other filesystems mounted inside")
+	f.StringArrayVar(&o.exclude, "exclude", nil, "leave out files and folders that match the `pattern`")
+	f.StringArrayVarP(&o.excludeFrom, "exclude-from", "X", nil, "the same for every pattern in a `file`, one on each line")
+	f.BoolVarP(&o.Follow, "dereference-args", "D", false, "measure what a link given as a folder points at")
+	f.IntVarP(&o.Readers, "jobs", "j", 0, fmt.Sprintf("read `n` folders at once (default %d)", scan.DefaultReaders()))
+	f.DurationVar(&o.limit, "time-limit", 0, "stop after this `time`, like 30s or 5m, and show what was measured")
+	f.BoolVar(&o.allErrors, "errors", false, "list everything that could not be read")
+}
+
+// prepare checks the options and reads the patterns.
+func (o *scanOptions) prepare() error {
+	if o.Readers < 0 {
+		return usagef("invalid number of jobs: %d", o.Readers)
+	}
+	if o.limit < 0 {
+		return usagef("invalid time limit: %s", o.limit)
+	}
+	patterns := o.exclude
+	for _, name := range o.excludeFrom {
+		var b []byte
+		var err error
+		// "-" is stdin, as in du.
+		if name == "-" {
+			b, err = io.ReadAll(os.Stdin)
+		} else {
+			b, err = os.ReadFile(name)
+		}
+		if err != nil {
+			return usageError{err}
+		}
+		for line := range strings.Lines(string(b)) {
+			if line = strings.TrimSuffix(line, "\n"); line != "" {
+				patterns = append(patterns, line)
+			}
+		}
+	}
+	o.Exclude = pattern.New(patterns)
+	return nil
+}
+
+// each measures the folders one after the other and passes every result on. failed
+// is called for a folder that could not be measured at all. The error is an
+// exitError when something is missing.
+func (o *scanOptions) each(ctx context.Context, paths []string, s streams, done func(*scan.Result), failed func(path string, err error)) error {
+	if o.limit > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, o.limit)
+		defer cancel()
+	}
+	whole, unstarted := true, 0
+	late := func() bool { return errors.Is(ctx.Err(), context.DeadlineExceeded) }
+	for _, path := range paths {
+		if o.Excluded(path) {
+			continue
+		}
+		if ctx.Err() != nil {
+			unstarted++
+			failed(path, errors.New("not measured: the scan was stopped"))
+			continue
+		}
+		var p scan.Progress
+		hide := show(s, &p)
+		r, err := scan.Run(ctx, path, o.Options, &p)
+		hide()
+		if err != nil {
+			whole = false
+			fmt.Fprintln(s.err, "duxt:", i18n.T("problem.folder", visible.Text(path), err))
+			failed(path, err)
+			continue
+		}
+		whole = whole && report.Complete(r)
+		o.tell(r, s, late())
+		done(r)
+	}
+	if unstarted > 0 {
+		// Once for all of them: there can be thousands.
+		whole = false
+		n := report.Count(int64(unstarted))
+		if late() {
+			fmt.Fprintln(s.err, "duxt:", i18n.T("unstarted.limit", n))
+		} else {
+			fmt.Fprintln(s.err, "duxt:", i18n.T("unstarted.asked", n))
+		}
+	}
+	if !whole {
+		return exitError(exitIncomplete)
+	}
+	return nil
+}
+
+// few is how many problems are listed without --errors.
+const few = 5
+
+// tell writes to stderr what is missing from a result.
+func (o *scanOptions) tell(r *scan.Result, s streams, limit bool) {
+	say := func(text string) { fmt.Fprintln(s.err, "duxt:", text) }
+	list := r.Problems
+	if !o.allErrors && len(list) > few+1 {
+		list = list[:few]
+	}
+	for _, p := range list {
+		if p.Names > 0 {
+			say(i18n.TN("problem.names", p.Names, report.Count(int64(p.Names)), visible.Text(p.Path), p.Err))
+		} else {
+			say(i18n.T("problem.folder", visible.Text(p.Path), p.Err))
+		}
+	}
+	if rest := len(r.Problems) - len(list) + r.More; rest > 0 {
+		if o.allErrors {
+			// The scan keeps only so many.
+			say(i18n.T("problem.lost", report.Count(int64(rest))))
+		} else {
+			say(i18n.T("problem.more", report.Count(int64(rest))))
+		}
+	}
+	path, top := visible.Text(r.Path), r.Tree.Sizes(tree.Top)
+	if top.Disk.Why()&ledger.Interrupted != 0 {
+		left := report.Count(int64(r.Left))
+		if limit {
+			say(i18n.TN("stopped.limit", r.Left, path, left))
+		} else {
+			say(i18n.TN("stopped.asked", r.Left, path, left))
+		}
+	}
+	if (top.Disk.Why()|top.Apparent.Why())&ledger.TooLarge != 0 {
+		say(i18n.T("too-large", path))
+	}
+}
+
+// show writes the progress of a scan to the terminal until the function it returns
+// is called.
+func show(s streams, p *scan.Progress) (hide func()) {
+	if s.errWidth == 0 {
+		return func() {}
+	}
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		start := time.Now()
+		// Most scans are over before anybody could read it.
+		wait := time.NewTimer(500 * time.Millisecond)
+		defer wait.Stop()
+		for shown := false; ; shown = true {
+			select {
+			case <-stop:
+				if shown {
+					// Back to the start of the line, and clear it.
+					fmt.Fprint(s.err, "\r\x1b[K")
+				}
+				return
+			case <-wait.C:
+			}
+			line := i18n.T("progress", report.Count(p.Inodes.Load()), units.Show(p.Disk.Load()),
+				time.Since(start).Truncate(time.Second), visible.Text(p.Where()))
+			// A line as wide as the terminal would move on to the next one.
+			fmt.Fprint(s.err, "\r"+ansi.Truncate(line, s.errWidth-1, "…")+"\x1b[K")
+			wait.Reset(200 * time.Millisecond)
+		}
+	}()
+	return func() {
+		close(stop)
+		<-stopped
+	}
+}
+
+// given are the folders on the command line, or the one duxt was started in.
+func given(args []string) ([]string, error) {
+	if len(args) == 0 {
+		return []string{"."}, nil
+	}
+	paths := make([]string, len(args))
+	for i, a := range args {
+		if a == "" {
+			return nil, usagef("a folder with an empty name")
+		}
+		// One slash at the end has a meaning, as it follows a link. More are a
+		// slip, and du writes one as well.
+		for strings.HasSuffix(a, "//") {
+			a = a[:len(a)-1]
+		}
+		paths[i] = a
+	}
+	return paths, nil
+}
+
+// others is which folders are given, for adding them up.
+func (o *scanOptions) others(paths []string) map[tree.File]bool {
+	found := map[tree.File]bool{}
+	for _, path := range paths {
+		if f, ok := scan.Identify(path, o.Options); ok {
+			found[f] = true
+		}
+	}
+	return found
+}
+
+// buffered returns a writer for a large output, and a function that ends it. The
+// function returns the first error of all writes: the disk that duxt is asked about
+// can be the one its output goes to.
+func buffered(s streams) (*bufio.Writer, func() error) {
+	w := bufio.NewWriterSize(s.out, 64<<10)
+	return w, func() error {
+		err := w.Flush()
+		// Nobody reads the rest, as in `duxt / | head`.
+		if errors.Is(err, syscall.EPIPE) {
+			return exitError(exitIncomplete)
+		}
+		return err
+	}
+}

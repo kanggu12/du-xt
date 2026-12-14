@@ -1,39 +1,295 @@
+//go:build linux
+
 package cli
 
 import (
 	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
+	"time"
+
+	"github.com/kanggu12/du-xt/internal/core/ledger"
+	"github.com/kanggu12/du-xt/internal/core/tree"
+	"github.com/kanggu12/du-xt/internal/engine/scan"
+	"github.com/kanggu12/du-xt/internal/front/i18n"
+	"github.com/kanggu12/du-xt/internal/testutil/fstree"
 )
 
-func TestExitCodes(t *testing.T) {
+// call runs a command line in a folder, as if its output went to a terminal of the
+// given width, or to a file for 0.
+func call(t *testing.T, dir string, width int, args ...string) (code int, out, errOut string) {
+	t.Helper()
+	t.Chdir(dir)
+	var o, e bytes.Buffer
+	code = run(args, streams{out: &o, err: &e, outWidth: width, outHeight: 24})
+	return code, o.String(), e.String()
+}
+
+// folder is a small tree: a (one file), b.txt, and a link to a.
+func folder(t *testing.T) string {
+	tr := fstree.New(t)
+	tr.File("a/file", 100_000)
+	tr.File("b.txt", 10)
+	tr.Symlink("a", "link")
+	tr.Settle()
+	return tr.Path
+}
+
+func TestCommandLines(t *testing.T) {
+	dir := folder(t)
 	for _, c := range []struct {
-		name string
-		args []string
+		args string
 		code int
-		// out and errOut are text the two streams have to contain. An empty
-		// one has to stay empty.
+		// out and errOut are text the two streams have to contain. An empty one
+		// has to stay empty.
 		out, errOut string
 	}{
-		{"version", []string{"version"}, exitDone, "duxt ", ""},
-		{"version as an option", []string{"--version"}, exitDone, "duxt ", ""},
-		{"help", []string{"--help"}, exitDone, "duxt [folder ...]", ""},
-		{"an option that does not exist", []string{"--no-such-option"}, exitUsage, "", "--no-such-option"},
-		{"a word too many", []string{"version", "now"}, exitUsage, "", "now"},
-		// There is no scan yet, so a folder is an error.
-		{"a folder", []string{"."}, exitIncomplete, "", errNotYet.Error()},
-		{"a folder named like no command", []string{"vresion"}, exitIncomplete, "", errNotYet.Error()},
+		{"version", exitDone, "duxt ", ""},
+		{"--version", exitDone, "duxt ", ""},
+		{"-v", exitDone, "duxt ", ""},
+		{"--help", exitDone, "duxt [folder ...]", ""},
+		{"check --help", exitDone, "--max", ""},
+		{"a", exitDone, "\ta\n", ""},
+		{"-sh a", exitDone, "\ta\n", ""},
+		{"gone", exitIncomplete, "", "gone: no such file"},
+		{"--no-such-option", exitUsage, "", "--no-such-option"},
+		{"version now", exitUsage, "", "now"},
+		{"-s -a a", exitUsage, "", "-a"},
+		{"-s -d 2 a", exitUsage, "", "-d 2"},
+		{"-d -1 a", exitUsage, "", "depth"},
+		{"-B lots a", exitUsage, "", "lots"},
+		{"-t -0 a", exitUsage, "", "-0"},
+		{"-j -1 a", exitUsage, "", "jobs"},
+		{"--time-limit -1s a", exitUsage, "", "time limit"},
+		{"--time-limit soon a", exitUsage, "", "soon"},
+		{"--json --csv a", exitUsage, "", "--csv"},
+		{"--json -c a", exitUsage, "", "--total"},
+		{"-X gone a", exitUsage, "", "gone"},
+		{"check a", exitUsage, "", "--max"},
+		{"check --max=lots a", exitUsage, "", "lots"},
+		{"check --max=1G a", exitDone, "within the limit of 1.0G", ""},
+		{"check --max=1K a b.txt", exitOver, "a: 104K, over the limit of 1.0K", ""},
+		{"check --max=1K --apparent-size b.txt", exitDone, "b.txt: 10, within", ""},
+		// Over the limit is certain, whatever else went wrong.
+		{"check --max=1K gone a", exitOver, "over", "gone"},
+		{"check --max=1G gone a", exitIncomplete, "within", "gone"},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			var out, errOut bytes.Buffer
-			if code := run(c.args, &out, &errOut); code != c.code {
+		t.Run(c.args, func(t *testing.T) {
+			code, out, errOut := call(t, dir, 0, strings.Fields(c.args)...)
+			if code != c.code {
 				t.Errorf("exit code %d, want %d", code, c.code)
 			}
-			for _, s := range []struct{ stream, got, want string }{{"stdout", out.String(), c.out}, {"stderr", errOut.String(), c.errOut}} {
+			for _, s := range []struct{ stream, got, want string }{{"stdout", out, c.out}, {"stderr", errOut, c.errOut}} {
 				if !strings.Contains(s.got, s.want) || (s.want == "" && s.got != "") {
 					t.Errorf("%s is %q, want %q in it", s.stream, s.got, s.want)
 				}
 			}
 		})
+	}
+	if code, _, errOut := call(t, dir, 0, ""); code != exitUsage || !strings.Contains(errOut, "empty") {
+		t.Errorf("an empty name: exit code %d, stderr %q", code, errOut)
+	}
+}
+
+func TestATerminalGetsTheTable(t *testing.T) {
+	dir := folder(t)
+	_, table, _ := call(t, dir, 80, ".")
+	if !strings.Contains(table, "NAME") || !strings.Contains(table, "a/") || !strings.Contains(table, "b.txt") {
+		t.Errorf("no table: %s", table)
+	}
+	// Options that say nothing about the output keep it.
+	if _, out, _ := call(t, dir, 80, "-x", "-j2", "."); out != table {
+		t.Errorf("with -x -j2: %s", out)
+	}
+	// du's output options, and any output that is not a terminal, get du's lines.
+	_, lines, _ := call(t, dir, 0, ".")
+	if strings.Contains(lines, "NAME") || !strings.HasSuffix(lines, "\t.\n") {
+		t.Errorf("no lines: %s", lines)
+	}
+	if _, out, _ := call(t, dir, 80, "-k", "."); out != lines {
+		t.Errorf("with -k: %s", out)
+	}
+	// Two folders are two tables with a line between them.
+	if _, out, _ := call(t, dir, 80, "a", "a"); strings.Count(out, "NAME") != 2 || strings.Count(out, "\n\n") != 1 {
+		t.Errorf("two folders: %s", out)
+	}
+}
+
+func TestNamesCannotDriveTheTerminal(t *testing.T) {
+	tr := fstree.New(t)
+	tr.Dir("x/\x1b[2J")
+	for _, args := range [][]string{{"x"}, {"-a", "x"}} {
+		if _, out, _ := call(t, tr.Path, 80, args...); strings.Contains(out, "\x1b") || !strings.Contains(out, `\x1b[2J`) {
+			t.Errorf("%q writes %q", args, out)
+		}
+	}
+	// A program gets the name as it is.
+	if _, out, _ := call(t, tr.Path, 0, "x"); !strings.Contains(out, "x/\x1b[2J\n") {
+		t.Errorf("into a program: %q", out)
+	}
+}
+
+func TestLinesKeepTheOrderGiven(t *testing.T) {
+	_, out, _ := call(t, folder(t), 0, "--inodes", "-s", "link", "b.txt", "a", "link/")
+	if want := "1\tlink\n1\tb.txt\n2\ta\n2\tlink/\n"; out != want {
+		t.Errorf("got %q, want %q", out, want)
+	}
+}
+
+// failing is a place to write to that is full.
+type failing struct{}
+
+func (failing) Write([]byte) (int, error) { return 0, syscall.ENOSPC }
+
+func TestAFailedWriteIsAnError(t *testing.T) {
+	dir := folder(t)
+	t.Chdir(dir)
+	for _, args := range [][]string{{"-s", "a"}, {"--json", "a"}, {"--prom", "a"}, {"check", "--max=1K", "a"}} {
+		var e bytes.Buffer
+		if code := run(args, streams{out: failing{}, err: &e}); code != exitIncomplete || !strings.Contains(e.String(), "no space left") {
+			t.Errorf("%q: exit code %d, stderr %q", args, code, e.String())
+		}
+	}
+}
+
+// missing is a result that lacks n folders.
+func missing(n, more int, left int) *scan.Result {
+	t := tree.New(tree.Entry{Name: []byte("top"), Folder: true}, false)
+	if left == 0 {
+		var c tree.Contents
+		c.Miss(ledger.Unreadable)
+		t.Fill(tree.Top, &c)
+	}
+	t.Finish(ledger.Interrupted)
+	r := &scan.Result{Path: "top", Tree: t, More: more, Left: left}
+	for i := range n {
+		r.Problems = append(r.Problems, scan.Problem{Path: fmt.Sprint("top/", i), Err: syscall.EACCES})
+	}
+	return r
+}
+
+func TestWhatIsMissingIsToldInFewLines(t *testing.T) {
+	defer i18n.Set(i18n.English)
+	for _, c := range []struct {
+		r     *scan.Result
+		all   bool
+		limit bool
+		lines int
+		last  string
+	}{
+		{missing(1, 0, 0), false, false, 1, "cannot read top/0: permission denied"},
+		// One line about a single rest is as long as the rest.
+		{missing(6, 0, 0), false, false, 6, "cannot read top/5: permission denied"},
+		{missing(7, 0, 0), false, false, 6, "... and 2 more; --errors lists them"},
+		{missing(7, 0, 0), true, false, 7, "cannot read top/6: permission denied"},
+		{missing(10, 2000, 0), true, false, 11, "... and 2,000 more"},
+		{missing(0, 0, 1), false, true, 1, "top: the time limit is over, with 1 known folder not read"},
+		{missing(0, 0, 1234), false, false, 1, "top: stopped, with 1,234 known folders not read"},
+	} {
+		var e bytes.Buffer
+		(&scanOptions{allErrors: c.all}).tell(c.r, streams{err: &e}, c.limit)
+		lines := strings.Split(strings.TrimSuffix(e.String(), "\n"), "\n")
+		if len(lines) != c.lines || lines[len(lines)-1] != "duxt: "+c.last {
+			t.Errorf("%d lines, want %d with %q at the end:\n%s", len(lines), c.lines, c.last, e.String())
+		}
+	}
+	// Some of the names in a folder.
+	var e bytes.Buffer
+	r := missing(0, 0, 0)
+	r.Problems = []scan.Problem{{Path: "top/\x1b", Names: 3, Err: syscall.EIO}}
+	i18n.Set(i18n.Korean)
+	(&scanOptions{}).tell(r, streams{err: &e}, false)
+	if want := "duxt: 크기를 알 수 없는 이름 3개: top/\\x1b: input/output error\n"; e.String() != want {
+		t.Errorf("got %q, want %q", e.String(), want)
+	}
+}
+
+func TestFoldersAfterTheEndGetOneLine(t *testing.T) {
+	code, out, errOut := call(t, folder(t), 0, "--json", "--time-limit=1ns", "a", "b.txt", "link")
+	if code != exitIncomplete || errOut != "duxt: the time limit is over, with 3 of the folders given not measured\n" {
+		t.Errorf("exit code %d, stderr %q", code, errOut)
+	}
+	// JSON still has an object for each.
+	if strings.Count(out, `"complete":false,"error":"not measured`) != 3 {
+		t.Errorf("stdout %q", out)
+	}
+}
+
+func TestALimitAndAPartNotRead(t *testing.T) {
+	yes, no := true, false
+	for _, c := range []struct {
+		size ledger.Bytes
+		over *bool
+	}{
+		{ledger.Exactly(10), &no},
+		{ledger.Exactly(11), &yes},
+		{ledger.AtLeast(11, ledger.Unreadable), &yes},
+		// The part that was not read may be nothing or a lot.
+		{ledger.AtLeast(10, ledger.Unreadable), nil},
+		{ledger.Between(3, 9, ledger.Rewritten), &no},
+	} {
+		got := isOver(c.size, 10)
+		if (got == nil) != (c.over == nil) || (got != nil && *got != *c.over) {
+			t.Errorf("%v: %v, want %v", c.size, got, c.over)
+		}
+	}
+}
+
+func TestPatternsFromAFile(t *testing.T) {
+	dir := folder(t)
+	list := filepath.Join(t.TempDir(), "list")
+	if err := os.WriteFile(list, []byte("*.txt\n\nlink"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, out, _ := call(t, dir, 0, "-a", "--inodes", "-X", list, "--exclude=file", "."); out != "1\t./a\n2\t.\n" {
+		t.Errorf("got %q", out)
+	}
+}
+
+// locked is a buffer that two goroutines can use.
+type locked struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *locked) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func TestProgressLeavesNothingBehind(t *testing.T) {
+	defer i18n.Set(i18n.English)
+	var out locked
+	var p scan.Progress
+	p.Inodes.Store(1234)
+	p.Disk.Store(5 << 30)
+	hide := show(streams{err: &out, errWidth: 30}, &p)
+	// Until the first line is there.
+	for {
+		out.mu.Lock()
+		n := out.b.Len()
+		out.mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	hide()
+	got := out.b.String()
+	if !strings.HasPrefix(got, "\r1,234 items, 5.0G, ") || !strings.HasSuffix(got, "\r\x1b[K") {
+		t.Errorf("got %q", got)
+	}
+	// Nothing for a scan that is over at once, or without a terminal.
+	out.b.Reset()
+	show(streams{err: &out, errWidth: 30}, &p)()
+	show(streams{err: &out}, &p)()
+	if out.b.Len() != 0 {
+		t.Errorf("got %q", out.b.String())
 	}
 }
