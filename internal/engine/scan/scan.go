@@ -1,0 +1,454 @@
+// Package scan measures a folder with everything below it.
+package scan
+
+import (
+	"cmp"
+	"context"
+	pathpkg "path"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/kanggu12/du-xt/internal/core/ledger"
+	"github.com/kanggu12/du-xt/internal/core/pattern"
+	"github.com/kanggu12/du-xt/internal/core/tree"
+	"github.com/kanggu12/du-xt/internal/machine/files"
+)
+
+// Options say what to measure and how.
+type Options struct {
+	files.Options
+	// Exclude leaves out what matches, with everything below it.
+	Exclude pattern.Set
+	// Readers is how many folders are read at once. 0 is the default.
+	Readers int
+	// FilesTo keeps the files down to this depth on their own, for showing them:
+	// 1 for the files directly in the top. Others only count in their folder.
+	FilesTo int
+	// Others are the other folders given, when they are to be added up. The
+	// result then says which of them are inside this one. It may have this one
+	// as well.
+	Others map[tree.File]bool
+}
+
+// Result is a measured folder.
+type Result struct {
+	// Path is the folder as it was given.
+	Path string
+	// Tree has the sizes. It is finished.
+	Tree *tree.Tree
+	// File says which folder it is.
+	File tree.File
+	// Met are the folders of Options.Others that are inside this one.
+	Met []tree.File
+	// Problems are what could not be measured, sorted by path, and at most
+	// maxProblems of them. More counts the rest.
+	Problems []Problem
+	More     int
+	// Left is how many known folders were not read because the scan was
+	// stopped.
+	Left int
+}
+
+// Problem is a folder that could not be measured whole.
+type Problem struct {
+	// Path includes the path of the top.
+	Path string
+	// Names is how many names in the folder could not be measured. It is 0 when
+	// the folder itself could not be read.
+	Names int
+	Err   error
+}
+
+// maxProblems limits the memory for problems: a disk can hold millions of folders
+// that another user closed.
+const maxProblems = 10_000
+
+// grace is how long a stopped scan waits for its readers. A server that does not
+// answer can hold one forever.
+const grace = 500 * time.Millisecond
+
+// Progress is how far a scan is, for showing while it runs.
+type Progress struct {
+	// Inodes and Disk count the files so far and their space.
+	Inodes, Disk atomic.Int64
+	// where is a folder that was just read.
+	where atomic.Pointer[string]
+}
+
+// Where is the path of a folder that was read a moment ago.
+func (p *Progress) Where() string {
+	if w := p.where.Load(); w != nil {
+		return *w
+	}
+	return ""
+}
+
+// DefaultReaders is how many folders are read at once when nothing else is asked
+// for.
+func DefaultReaders() int { return min(max(runtime.GOMAXPROCS(0), 4), 16) }
+
+// Excluded reports whether the folder given is itself left out. du compares it
+// with the patterns as well, so `--exclude='*.log' *` does what it looks like.
+// "." and ".." are not names, and no pattern leaves them out.
+func (o Options) Excluded(path string) bool {
+	dir, name := pathpkg.Split(strings.TrimRight(path, "/"))
+	return name != "" && name != "." && name != ".." && o.Exclude.Match(dir, []byte(name))
+}
+
+// Run measures the folder or file at path. The error is for a path with nothing to
+// measure. When ctx ends, Run returns what was measured until then.
+func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, error) {
+	top, err := files.Open(path, o.Options)
+	if err != nil {
+		return nil, err
+	}
+	res, done := run(ctx, path, source{
+		top:     top.Entry,
+		refused: top.Refused,
+		reader:  func() reader { return top.Reader() },
+	}, o, p)
+	// A reader that is still waiting for an answer needs the open folder. It
+	// stays open then, until the program ends.
+	if done {
+		top.Close()
+	}
+	return res, nil
+}
+
+// Identify says which folder or file a path leads to, for Options.Others.
+func Identify(path string, o Options) (f tree.File, ok bool) {
+	top, err := files.Open(path, o.Options)
+	if err != nil {
+		return tree.File{}, false
+	}
+	defer top.Close()
+	return tree.File{Dev: top.Entry.Dev, Ino: top.Entry.Ino}, true
+}
+
+// source is where the folders come from.
+type source struct {
+	top     tree.Entry
+	refused error
+	// reader makes a reader. Each goroutine has its own.
+	reader func() reader
+}
+
+// reader reads one folder at a time, as files.Reader does.
+type reader interface {
+	Read(path string, skip files.Skip, each files.Each) error
+	Close()
+}
+
+// Join puts the path of a folder behind the path of the top.
+func Join(top, path string) string {
+	if path == "" {
+		return top
+	}
+	if strings.HasSuffix(top, "/") {
+		return top + path
+	}
+	return top + "/" + path
+}
+
+// run measures what a source has. done is false when a reader did not come back.
+func run(ctx context.Context, path string, src source, o Options, p *Progress) (res *Result, done bool) {
+	s := &scan{path: path, top: tree.File{Dev: src.top.Dev, Ino: src.top.Ino}, o: o, progress: p, tree: tree.New(src.top, o.Others != nil)}
+	s.ready.L = &s.mu
+	res = &Result{Path: path, Tree: s.tree, File: s.top}
+	p.count(src.top)
+	done = true
+	switch {
+	case !src.top.Folder:
+	case src.refused != nil:
+		var c tree.Contents
+		c.Miss(ledger.Unreadable)
+		s.tree.Fill(tree.Top, &c)
+		s.problem(Problem{Path: path, Err: src.refused})
+	default:
+		done = s.read(ctx, src)
+	}
+	res.Left = s.tree.Finish(ledger.Interrupted)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res.Problems, res.More, res.Met = slices.Clone(s.problems), s.more, slices.Clone(s.met)
+	slices.SortFunc(res.Problems, func(a, b Problem) int {
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Names, b.Names))
+	})
+	return res, done
+}
+
+// count adds a file to the progress.
+func (p *Progress) count(e tree.Entry) {
+	p.Inodes.Add(1)
+	p.Disk.Add(share(e))
+}
+
+// share is the part of a file's space that one of its names stands for. Over all
+// names it adds up to the file.
+func share(e tree.Entry) int64 {
+	if e.Folder || e.Links < 2 {
+		return e.Disk
+	}
+	return e.Disk / int64(e.Links)
+}
+
+// scan is one run.
+type scan struct {
+	path     string
+	top      tree.File
+	o        Options
+	progress *Progress
+	tree     *tree.Tree
+	// stopped is set when the scan has to end early.
+	stopped atomic.Bool
+
+	// mu guards what follows.
+	mu sync.Mutex
+	// ready is signalled when there is a folder to read, or nothing more to
+	// come.
+	ready sync.Cond
+	// The folders to read. The first levels come first and in order, so a scan
+	// that is stopped early has seen every large folder. Below them the newest
+	// comes first, which keeps the list short.
+	shallow, deep []job
+	// busy is how many readers are reading, and can still find folders.
+	// waiting is how many have nothing to do, running how many there are, and
+	// unused how many can still be started.
+	busy, waiting, running, unused int
+	// start starts one more reader. The caller holds mu.
+	start func()
+
+	problems []Problem
+	more     int
+	met      []tree.File
+}
+
+// shallowTo is the depth down to which folders are read level by level. The top is
+// at depth 0.
+const shallowTo = 2
+
+// job is a folder to read.
+type job struct {
+	id    tree.ID
+	depth int
+	// dir is the path of the folder it is in, from the top. All folders found
+	// there share the one string.
+	dir, name string
+}
+
+// path is the folder's path from the top.
+func (j job) path() string {
+	if j.dir == "" {
+		return j.name
+	}
+	return j.dir + "/" + j.name
+}
+
+// read runs the readers until everything is read or ctx ends.
+func (s *scan) read(ctx context.Context, src source) (done bool) {
+	// Told now and not only by the goroutine below: ctx may have ended already.
+	if ctx.Err() != nil {
+		return true
+	}
+	defer context.AfterFunc(ctx, s.stop)()
+	s.shallow = []job{{id: tree.Top}}
+	n := s.o.Readers
+	if n <= 0 {
+		n = DefaultReaders()
+	}
+	all := make(chan struct{})
+	s.start = func() {
+		s.unused--
+		s.running++
+		go func() {
+			w := worker{scan: s, src: src.reader()}
+			w.run()
+			w.src.Close()
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			// The last one ends the scan. Only a running reader starts another.
+			if s.running--; s.running == 0 {
+				close(all)
+			}
+		}()
+	}
+	// One to begin with. It starts the others when it finds folders for them:
+	// many folders given on a command line have none.
+	s.unused = n
+	s.mu.Lock()
+	s.start()
+	s.mu.Unlock()
+	select {
+	case <-all:
+		return true
+	case <-ctx.Done():
+	}
+	select {
+	case <-all:
+		return true
+	case <-time.After(grace):
+		return false
+	}
+}
+
+// stop ends the scan early.
+func (s *scan) stop() {
+	s.stopped.Store(true)
+	// With the lock, so that no reader is between looking and waiting.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ready.Broadcast()
+}
+
+// next gives a reader its next folder. found are the folders in the one it has
+// just read, and first is true when it has read none yet. ok is false when there
+// is nothing left to do.
+func (s *scan) next(found []job, first bool) (j job, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !first {
+		s.busy--
+	}
+	if len(found) > 0 {
+		if found[0].depth <= shallowTo {
+			s.shallow = append(s.shallow, found...)
+		} else {
+			s.deep = append(s.deep, found...)
+		}
+	}
+	for len(s.shallow) == 0 && len(s.deep) == 0 && s.busy > 0 && !s.stopped.Load() {
+		s.waiting++
+		s.ready.Wait()
+		s.waiting--
+	}
+	if s.stopped.Load() || len(s.shallow)+len(s.deep) == 0 {
+		// The others can go home as well.
+		s.ready.Broadcast()
+		return job{}, false
+	}
+	if len(s.shallow) > 0 {
+		j, s.shallow = s.shallow[0], s.shallow[1:]
+	} else {
+		last := len(s.deep) - 1
+		j, s.deep = s.deep[last], s.deep[:last]
+	}
+	s.busy++
+	// One more folder is for one more reader, which does the same for the next.
+	if len(s.shallow)+len(s.deep) > 0 {
+		if s.waiting > 0 {
+			s.ready.Signal()
+		} else if s.unused > 0 {
+			s.start()
+		}
+	}
+	return j, true
+}
+
+// problem records what could not be measured.
+func (s *scan) problem(p Problem) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.problems) < maxProblems {
+		s.problems = append(s.problems, p)
+	} else {
+		s.more++
+	}
+}
+
+// meet records that another folder given is inside this one.
+func (s *scan) meet(f tree.File) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.met = append(s.met, f)
+}
+
+// worker reads folders one after the other.
+type worker struct {
+	*scan
+	src reader
+	// The folder it is at: what is in it, the names of its subfolders one after
+	// the other with where each ends, and the first error about a name.
+	contents tree.Contents
+	names    []byte
+	ends     []int
+	places   []int
+	missed   Problem
+}
+
+// run reads until there is nothing left.
+func (w *worker) run() {
+	var found []job
+	for first := true; ; first = false {
+		j, ok := w.next(found, first)
+		if !ok {
+			return
+		}
+		found = w.folder(j, found[:0])
+	}
+}
+
+// folder reads one folder into the tree and returns the folders in it.
+func (w *worker) folder(j job, found []job) []job {
+	path := j.path()
+	w.contents.Reset()
+	w.names, w.ends, w.places, w.missed = w.names[:0], w.ends[:0], w.places[:0], Problem{}
+	keep := j.depth < w.o.FilesTo
+	var inodes, disk int64
+	var skip files.Skip
+	if !w.o.Exclude.Empty() {
+		dir := strings.TrimRight(Join(w.path, path), "/") + "/"
+		skip = func(name []byte) bool { return w.o.Exclude.Match(dir, name) }
+	}
+	err := w.src.Read(path, skip, func(e tree.Entry, err error) bool {
+		if err != nil {
+			w.contents.Miss(ledger.Unreadable)
+			if w.missed.Names++; w.missed.Err == nil {
+				w.missed.Err = err
+			}
+			return true
+		}
+		if e.Folder {
+			w.places = append(w.places, w.contents.Len())
+			w.names = append(w.names, e.Name...)
+			w.ends = append(w.ends, len(w.names))
+		}
+		// A mount can show the top inside itself.
+		if f := (tree.File{Dev: e.Dev, Ino: e.Ino}); w.o.Others != nil && w.o.Others[f] && f != w.top {
+			w.meet(f)
+		}
+		w.contents.Add(e, keep)
+		inodes++
+		disk += share(e)
+		if w.stopped.Load() {
+			w.contents.Miss(ledger.Interrupted)
+			return false
+		}
+		return true
+	})
+	if err != nil {
+		w.contents.Miss(ledger.Unreadable)
+		w.problem(Problem{Path: Join(w.path, path), Err: err})
+	}
+	if w.missed.Names > 0 {
+		w.missed.Path = Join(w.path, path)
+		w.problem(w.missed)
+	}
+	first, ok := w.tree.Fill(j.id, &w.contents)
+	if !ok {
+		return found
+	}
+	w.progress.Inodes.Add(inodes)
+	w.progress.Disk.Add(disk)
+	w.progress.where.Store(&path)
+	// One string for all names, which the jobs take their parts of.
+	names, from := string(w.names), 0
+	for i, end := range w.ends {
+		found = append(found, job{id: first + tree.ID(w.places[i]), depth: j.depth + 1, dir: path, name: names[from:end]})
+		from = end
+	}
+	return found
+}
