@@ -64,6 +64,9 @@ func TestTheReferenceAgreesWithGNUdu(t *testing.T) {
 			if g.Disk != w.Disk {
 				t.Errorf("%q: GNU du says %d bytes on disk, the reference %d", p, g.Disk, w.Disk)
 			}
+			if g.Inodes != w.Inodes {
+				t.Errorf("%q: GNU du says %d files and folders, the reference %d", p, g.Inodes, w.Inodes)
+			}
 			// Before 9.2 du added the folders' own lengths, so it says more.
 			if g.Apparent != w.Apparent && (!old || g.Apparent < w.Apparent) {
 				t.Errorf("%q: GNU du says %d bytes long, the reference %d", p, g.Apparent, w.Apparent)
@@ -181,9 +184,10 @@ func differences(want, got reference.Result) []string {
 				{"on disk", w.Disk, g.Disk},
 				{"long", w.Apparent, g.Apparent},
 				{"freed", w.Freed, g.Freed},
+				{"as files and folders", w.Inodes, g.Inodes},
 			} {
 				if v.want != v.got {
-					out = append(out, fmt.Sprintf("%s: %d bytes %s, want %d (%+d)", short(p), v.got, v.what, v.want, v.got-v.want))
+					out = append(out, fmt.Sprintf("%s: %d %s, want %d (%+d)", short(p), v.got, v.what, v.want, v.got-v.want))
 				}
 			}
 		}

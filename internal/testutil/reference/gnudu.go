@@ -54,7 +54,11 @@ func GNU(top string, folders []string, o Options) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
-		res.Folders[p] = Sizes{Disk: disk, Apparent: length}
+		inodes, _, err := run(top, p, o, "--inodes")
+		if err != nil {
+			return Result{}, err
+		}
+		res.Folders[p] = Sizes{Disk: disk, Apparent: length, Inodes: inodes}
 		res.Complete = res.Complete && ok
 	}
 	return res, nil
@@ -111,4 +115,16 @@ func run(top, folder string, o Options, extra ...string) (n int64, ok bool, err 
 func GNUCountsFolderLengths(empty string) (bool, error) {
 	n, _, err := run(empty, ".", Options{}, "--apparent-size")
 	return n > 0, err
+}
+
+// GNUCommand is du with arguments of the caller's, to compare its output as text.
+func GNUCommand(dir string, args ...string) (*exec.Cmd, error) {
+	found, err := gnu()
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(found[0], args...)
+	cmd.Dir = dir
+	cmd.Env = []string{"LC_ALL=C.UTF-8", "PATH=" + os.Getenv("PATH")}
+	return cmd, nil
 }

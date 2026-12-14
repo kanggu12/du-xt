@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -23,7 +24,8 @@ import (
 type Options struct {
 	// OneFilesystem leaves out what other filesystems mounted inside hold.
 	OneFilesystem bool
-	// Exclude leaves out files and folders whose name matches a shell pattern.
+	// Exclude leaves out files and folders that match a shell pattern: the whole
+	// path as it was given, or any part of it after a slash.
 	Exclude []string
 }
 
@@ -46,6 +48,8 @@ type Faults struct {
 	// SplitPatterns takes the words of an exclude pattern as patterns of their
 	// own, as an unquoted shell variable does.
 	SplitPatterns bool
+	// NamesOnly compares an exclude pattern with the name alone.
+	NamesOnly bool
 	// CutNames ends a name at a line break, as output read line by line does.
 	CutNames bool
 	// LengthAsDisk takes a file's length for the room it takes.
@@ -70,6 +74,8 @@ type Sizes struct {
 	// Freed is what removing the folder gives back: Disk without the files
 	// that a link somewhere else keeps.
 	Freed int64
+	// Inodes is the number of files and folders, each file once.
+	Inodes int64
 }
 
 // Result is a whole measurement.
@@ -154,6 +160,7 @@ func (l *lister) sizes(dir string) Sizes {
 			continue
 		}
 		seen[k] = true
+		s.Inodes++
 		disk := e.disk
 		if l.f.LengthAsDisk {
 			disk = e.length
@@ -173,7 +180,7 @@ func (l *lister) sizes(dir string) Sizes {
 		}
 		// A folder's link count is the number of its subfolders, so it says
 		// nothing about names outside.
-		if e.dir || inside[e.id] == e.links || l.f.FreedWithLinks {
+		if e.dir || inside[e.id] >= e.links || l.f.FreedWithLinks {
 			freed[e.id] = true
 			s.Freed += e.disk
 		}
@@ -195,6 +202,8 @@ type lister struct {
 	found   []entry
 	refused bool
 	inside  bool // in another filesystem a fault let in
+	// patterns are o.Exclude, translated when the first is needed.
+	patterns []*regexp.Regexp
 }
 
 // list starts at the top. It returns an error only when the top is not there.
@@ -271,10 +280,10 @@ func (l *lister) folder(parent *os.Root, p string, fi os.FileInfo) {
 	}
 	slices.Sort(names)
 	for _, n := range names {
-		if l.excluded(n) {
+		q := path.Join(p, n)
+		if l.excluded(q) {
 			continue
 		}
-		q := path.Join(p, n)
 		if l.f.PathLimit && len(q) > 4000 {
 			continue
 		}
@@ -313,10 +322,52 @@ func (l *lister) enter(root *os.Root, p string, fi os.FileInfo) {
 	l.add(p, fi)
 }
 
-// excluded matches a name against the patterns.
-func (l *lister) excluded(n string) bool {
-	return slices.ContainsFunc(l.o.Exclude, func(pattern string) bool {
-		ok, err := path.Match(pattern, n)
-		return ok && err == nil
-	})
+// excluded matches a path from the top against the patterns.
+func (l *lister) excluded(p string) bool {
+	if l.patterns == nil {
+		for _, pattern := range l.o.Exclude {
+			l.patterns = append(l.patterns, translated(pattern))
+		}
+	}
+	if l.f.NamesOnly {
+		p = path.Base(p)
+	}
+	// With "/" in front, the text after any slash is the whole path and each
+	// part of it. The path of the top is left out: the tests give it a name that
+	// no pattern has.
+	return slices.ContainsFunc(l.patterns, func(r *regexp.Regexp) bool { return r.MatchString("/" + p) })
+}
+
+// translated is a shell pattern as a regular expression for a path with "/" in
+// front. It knows the signs that the tests use, with their meaning in du, where
+// "*" and "?" also stand for a slash.
+func translated(pattern string) *regexp.Regexp {
+	var b strings.Builder
+	b.WriteString("(?s)/")
+	for i := 0; i < len(pattern); i++ {
+		switch c := pattern[i]; c {
+		case '*':
+			b.WriteString(".*")
+		case '?':
+			b.WriteString(".")
+		case '[':
+			end := strings.IndexByte(pattern[i+1:], ']')
+			if end < 0 {
+				b.WriteString(`\[`)
+				continue
+			}
+			set := pattern[i+1 : i+1+end]
+			if rest, not := strings.CutPrefix(set, "!"); not {
+				set = "^" + rest
+			}
+			b.WriteString("[" + set + "]")
+			i += 1 + end
+		case '\\':
+			i++
+			b.WriteString(regexp.QuoteMeta(pattern[i : i+1]))
+		default:
+			b.WriteString(regexp.QuoteMeta(string(c)))
+		}
+	}
+	return regexp.MustCompile(b.String() + "$")
 }

@@ -52,6 +52,7 @@ var faults = map[string]reference.Faults{
 	"crosses mounts at the top":  {CrossTopMounts: true},
 	"runs patterns":              {RunPatterns: true},
 	"splits patterns":            {SplitPatterns: true},
+	"matches names only":         {NamesOnly: true},
 	"cuts names at line breaks":  {CutNames: true},
 	"takes length for disk":      {LengthAsDisk: true},
 	"follows symbolic links":     {FollowLinks: true},
@@ -145,6 +146,18 @@ var cases = []testCase{
 		opts: reference.Options{Exclude: []string{"*.log", "cache?"}},
 	},
 	{
+		// du compares a pattern with the path and not only with the name, and a
+		// star stands for a slash as well.
+		name: "exclude patterns that span folders",
+		build: func(t *testing.T, tr *fstree.Tree) {
+			for i, p := range []string{"a/b/one", "c/a/b/two", "ab/three", "a/x/y/b/four", "b/five", "k7/z", "kx/z", "d/star*/six", "d/starry/seven"} {
+				tr.File(p, int64(i+1)*10*kb)
+			}
+		},
+		opts:    reference.Options{Exclude: []string{"c/a", "a*b", "k[0-9]", `star\*`}},
+		catches: []string{"matches names only"},
+	},
+	{
 		name: "names that break lines, shells and encodings",
 		build: func(t *testing.T, tr *fstree.Tree) {
 			for i, n := range []string{"new\nline", "new", "tab\t", "-rf", `quo"te`, "\x1b[2J", "\xff\xfe", "한글", " "} {
@@ -225,6 +238,20 @@ var cases = []testCase{
 			tr.File("closed/file", 900*kb)
 			tr.Mode("closed", 0)
 			t.Cleanup(func() { tr.Mode("closed", 0o755) })
+		},
+		catches: []string{"hides errors"},
+	},
+	{
+		// With the right to read a folder and not to enter it, the names are
+		// known and the sizes are not.
+		name:  "a folder that may be listed but not entered",
+		needs: stranger,
+		build: func(t *testing.T, tr *fstree.Tree) {
+			tr.File("open/file", 100*kb)
+			tr.File("listed/file", 900*kb)
+			tr.File("listed/sub/file", 10*kb)
+			tr.Mode("listed", 0o444)
+			t.Cleanup(func() { tr.Mode("listed", 0o755) })
 		},
 		catches: []string{"hides errors"},
 	},

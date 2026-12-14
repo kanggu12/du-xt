@@ -42,6 +42,7 @@ type report struct {
 		Disk       size   `json:"disk"`
 		Apparent   size   `json:"apparent"`
 		Freed      size   `json:"freed"`
+		Inodes     size   `json:"inodes"`
 	} `json:"folders"`
 }
 
@@ -126,7 +127,7 @@ func duxt(t *testing.T, bin, top string, o reference.Options) reference.Result {
 			name string
 			from size
 			to   *int64
-		}{{"disk", f.Disk, &s.Disk}, {"apparent", f.Apparent, &s.Apparent}, {"freed", f.Freed, &s.Freed}} {
+		}{{"disk", f.Disk, &s.Disk}, {"apparent", f.Apparent, &s.Apparent}, {"freed", f.Freed, &s.Freed}, {"inodes", f.Inodes, &s.Inodes}} {
 			n, err := v.from.check()
 			if err != nil {
 				t.Errorf("%s: %s %v", short(p), v.name, err)
