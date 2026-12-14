@@ -1,0 +1,363 @@
+// Package tree keeps the folders of one scan and adds up their sizes.
+//
+// Several readers fill the folders in, in any order, and the sizes come out the
+// same. Only folders are kept, and the files with more than one link, so the
+// memory a scan takes depends on those and not on the number of files.
+//
+// The package does no I/O.
+package tree
+
+import (
+	"sync"
+
+	"github.com/kanggu12/du-xt/internal/core/ledger"
+)
+
+// ID is a folder's place in the tree. A folder has a higher ID than the one it
+// is in.
+type ID uint32
+
+// Top is the folder asked about.
+const Top ID = 0
+
+// Entry is one name found in a folder.
+type Entry struct {
+	// Name is valid only until the next entry is read.
+	Name   []byte
+	Folder bool
+	// Dev and Ino say which file it is: two names with the same pair are links
+	// to one file.
+	Dev, Ino uint64
+	// Links is how many names the file has anywhere.
+	Links uint64
+	// Disk is the space it takes, and Length the length of its data.
+	Disk, Length int64
+}
+
+// amount is the sizes of one folder as plain numbers.
+type amount struct{ disk, apparent, freed, inodes int64 }
+
+// Bits for the sums of an amount that are too large for a number.
+const (
+	overDisk = 1 << iota
+	overApparent
+	overFreed
+	overInodes
+)
+
+// add adds b and returns the bits of the sums that did not fit.
+func (a *amount) add(b amount) (over uint8) {
+	if !plus(&a.disk, b.disk) {
+		over |= overDisk
+	}
+	if !plus(&a.apparent, b.apparent) {
+		over |= overApparent
+	}
+	if !plus(&a.freed, b.freed) {
+		over |= overFreed
+	}
+	if !plus(&a.inodes, b.inodes) {
+		over |= overInodes
+	}
+	return over
+}
+
+// plus adds n to a sum, or leaves the sum and returns false when the result
+// does not fit.
+func plus(to *int64, n int64) bool {
+	sum := *to + n
+	// A sum that wrapped around went the wrong way.
+	if (n > 0) != (sum > *to) && n != 0 {
+		return false
+	}
+	*to = sum
+	return true
+}
+
+// node is one folder, or one file when files are kept. It holds no pointers, so
+// the garbage collector never looks through millions of them.
+type node struct {
+	// sum is what is directly in the folder, with the folder itself. Finish
+	// adds everything below.
+	sum amount
+	// parent is the folder it is in. first and count are its own subfolders,
+	// which have consecutive IDs.
+	parent, first ID
+	count         uint32
+	// The name is in block, from at on.
+	block    uint32
+	at, size uint16
+	why      ledger.Reason
+	over     uint8
+	file     bool
+	// filled is set once the folder was read, or found to be unreadable.
+	filled bool
+}
+
+// perPage is how many nodes are allocated at a time, so that growing a large tree
+// copies nothing. Only the first page starts small: a command can be given
+// thousands of small folders.
+const (
+	perPage   = 1 << 10
+	firstPage = 1 << 3
+)
+
+// Tree is the folders of one scan.
+type Tree struct {
+	// mu guards everything below until Finish; after it nothing changes.
+	mu    sync.Mutex
+	done  bool
+	pages [][]node
+	n     int
+	names [][]byte
+	// shared are the files with several names.
+	shared shared
+	// keepLinked keeps the files with several names after Finish.
+	keepLinked bool
+	linked     []Linked
+}
+
+// File says which file a name belongs to.
+type File struct{ Dev, Ino uint64 }
+
+// Linked is a file with several names. Another tree can hold the same one.
+type Linked struct {
+	File
+	Disk, Length int64
+}
+
+// New starts a tree with the folder or file asked about. keepLinked is for
+// adding several trees up: Linked then has the files that others may share.
+func New(top Entry, keepLinked bool) *Tree {
+	t := &Tree{keepLinked: keepLinked}
+	var c Contents
+	c.Add(top, true)
+	t.grow(c.children[0], c.names)
+	// A file given in place of a folder can have other links as well.
+	for _, l := range c.links {
+		l.node = Top
+		t.shared.add(l)
+	}
+	return t
+}
+
+// at returns a node. The caller holds mu or comes after Finish. The pointer is good
+// until the tree grows.
+func (t *Tree) at(id ID) *node { return &t.pages[id/perPage][id%perPage] }
+
+// grow adds one node, with its name taken from names.
+func (t *Tree) grow(c child, names []byte) {
+	if t.n%perPage == 0 {
+		size := perPage
+		if t.n == 0 {
+			size = firstPage
+		}
+		t.pages = append(t.pages, make([]node, 0, size))
+	}
+	n := c.node
+	n.block, n.at = t.keep(names[c.at : c.at+int(c.size)])
+	// Only the first page is ever full here, and moves to a larger place.
+	page := &t.pages[t.n/perPage]
+	*page = append(*page, n)
+	t.n++
+}
+
+// keep stores a name and returns where it is.
+func (t *Tree) keep(name []byte) (block uint32, at uint16) {
+	last := len(t.names) - 1
+	if last < 0 || len(t.names[last])+len(name) > cap(t.names[last]) {
+		// The first blocks are small, because many trees are. A block is at most
+		// 64 KiB, so a place in it fits in 16 bits.
+		room := 1 << min(6+2*len(t.names), 16)
+		t.names = append(t.names, make([]byte, 0, max(room, len(name))))
+		last++
+	}
+	b := &t.names[last]
+	at = uint16(len(*b))
+	*b = append(*b, name...)
+	return uint32(last), at
+}
+
+// Fill records what is in a folder. It returns the ID of the first child: the
+// others follow in the order they were added to c. ok is false when the tree is
+// finished, and nothing was recorded.
+func (t *Tree) Fill(id ID, c *Contents) (first ID, ok bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.done {
+		return 0, false
+	}
+	first = ID(t.n)
+	n := t.at(id)
+	n.first, n.count, n.filled = first, uint32(len(c.children)), true
+	n.why |= c.why
+	n.over |= c.over | n.sum.add(c.sum)
+	for _, child := range c.children {
+		child.parent = id
+		t.grow(child, c.names)
+	}
+	for _, l := range c.links {
+		// Until here node counted the children of this folder from 1, with 0
+		// for the folder itself.
+		if l.node == 0 {
+			l.node = id
+		} else {
+			l.node += first - 1
+		}
+		t.shared.add(l)
+	}
+	return first, true
+}
+
+// Contents is what one folder holds, put together by one reader.
+type Contents struct {
+	sum      amount
+	why      ledger.Reason
+	over     uint8
+	children []child
+	names    []byte
+	links    []link
+}
+
+// child is a node that is not in the tree yet. Its name is in Contents.names.
+type child struct {
+	node
+	at int
+}
+
+// Reset empties c for the next folder and keeps its memory.
+func (c *Contents) Reset() {
+	*c = Contents{children: c.children[:0], names: c.names[:0], links: c.links[:0]}
+}
+
+// Len is the number of children so far.
+func (c *Contents) Len() int { return len(c.children) }
+
+// Miss records that part of the folder is not in c.
+func (c *Contents) Miss(why ledger.Reason) { c.why |= why }
+
+// Add counts one entry. A folder becomes a child, and so does a file when keep
+// is set; other files only add to the sums.
+func (c *Contents) Add(e Entry, keep bool) {
+	// A folder's own length depends on the filesystem and is left out, as GNU
+	// du does since 9.2.
+	size := amount{disk: e.Disk, freed: e.Disk, inodes: 1}
+	if !e.Folder {
+		size.apparent = e.Length
+	}
+	// A damaged filesystem can report a size below zero.
+	var over uint8
+	if size.disk < 0 {
+		size.disk, size.freed, over = 0, 0, over|overDisk|overFreed
+	}
+	if size.apparent < 0 {
+		size.apparent, over = 0, over|overApparent
+	}
+	// A folder's link count is about its subfolders.
+	linked := !e.Folder && e.Links > 1
+	if linked {
+		// Counted by share, once all of its names are known.
+		size = amount{}
+	}
+	where := ID(0)
+	if e.Folder || keep {
+		c.children = append(c.children, child{
+			node: node{sum: size, over: over, size: uint16(len(e.Name)), file: !e.Folder},
+			at:   len(c.names),
+		})
+		c.names = append(c.names, e.Name...)
+		where = ID(len(c.children))
+	} else {
+		c.over |= over | c.sum.add(size)
+	}
+	if linked {
+		c.links = append(c.links, link{File{e.Dev, e.Ino}, max(e.Disk, 0), max(e.Length, 0), e.Links, where})
+	}
+}
+
+// Finish ends the filling and adds every folder to the ones above it. It returns
+// how many folders were never filled: their sizes, and those of the folders
+// above, are at least what is known, for the reason given. A reader that is
+// still busy can call Fill afterwards without changing anything.
+func (t *Tree) Finish(unread ledger.Reason) (left int) {
+	t.mu.Lock()
+	t.done = true
+	t.mu.Unlock()
+	t.share()
+	// A folder comes after the one it is in, so going backwards finishes every
+	// folder before it is added to its parent.
+	for id := ID(t.n - 1); ; id-- {
+		n := t.at(id)
+		if !n.filled && !n.file {
+			n.why |= unread
+			left++
+		}
+		if id == Top {
+			return left
+		}
+		p := t.at(n.parent)
+		p.over |= n.over | p.sum.add(n.sum)
+		p.why |= n.why
+	}
+}
+
+// Sizes is what a folder measures.
+type Sizes struct {
+	// Disk is the space on the disk, with a file that has several links in the
+	// folder counted once.
+	Disk ledger.Bytes
+	// Apparent is the length of the files and symbolic links.
+	Apparent ledger.Bytes
+	// Freed is the space that removing the folder frees.
+	Freed ledger.Bytes
+	// Inodes is the number of files and folders, the folder itself included.
+	Inodes ledger.Bytes
+}
+
+// Sizes returns what a folder measures. Call it after Finish.
+func (t *Tree) Sizes(id ID) Sizes {
+	n := t.at(id)
+	size := func(v int64, over uint8) ledger.Bytes {
+		switch {
+		// Nothing is known of a sum that did not fit, except its sign.
+		case n.over&over != 0:
+			return ledger.AtLeast(0, n.why|ledger.TooLarge)
+		// What was not read can only add to a size.
+		case n.why != 0:
+			return ledger.AtLeast(v, n.why)
+		}
+		return ledger.Exactly(v)
+	}
+	return Sizes{
+		Disk:     size(n.sum.disk, overDisk),
+		Apparent: size(n.sum.apparent, overApparent),
+		Freed:    size(n.sum.freed, overFreed),
+		Inodes:   size(n.sum.inodes, overInodes),
+	}
+}
+
+// Why lists what keeps a folder's sizes from being exact.
+func (t *Tree) Why(id ID) ledger.Reason { return t.at(id).why }
+
+// Len is the number of folders, and of files that were kept.
+func (t *Tree) Len() int { return t.n }
+
+// Children are the IDs of what was found in a folder: count of them, from first.
+func (t *Tree) Children(id ID) (first ID, count int) {
+	n := t.at(id)
+	return n.first, int(n.count)
+}
+
+// Name is the name of a folder in the one above it. Top has the name it was
+// given to New.
+func (t *Tree) Name(id ID) []byte {
+	n := t.at(id)
+	return t.names[n.block][n.at:][:n.size]
+}
+
+// Linked are the files with several names, each once. It is empty unless New was
+// told to keep them.
+func (t *Tree) Linked() []Linked { return t.linked }
+
+// IsFile reports whether id is a file.
+func (t *Tree) IsFile(id ID) bool { return t.at(id).file }

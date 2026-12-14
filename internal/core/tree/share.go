@@ -1,0 +1,212 @@
+package tree
+
+import (
+	"cmp"
+	"slices"
+)
+
+// link is one name of a file that has others.
+type link struct {
+	File
+	disk, length int64
+	// links is how many names the file has anywhere.
+	links uint64
+	node  ID
+}
+
+// shared collects the files with several names. A backup can hold each file under
+// dozens of them, so a name takes 8 bytes and the rest is kept once for the file.
+type shared struct {
+	at    map[File]uint32
+	files []sharedFile
+	names []sharedName
+}
+
+// sharedFile is one file. Its names are a list through shared.names, from last
+// backwards.
+type sharedFile struct {
+	File
+	disk, length int64
+	links        uint64
+	last         uint32
+}
+
+// sharedName is a folder that holds a name of a file. before is the place of the
+// file's name that was found before it, counted from 1, or 0 for none.
+type sharedName struct {
+	node   ID
+	before uint32
+}
+
+// add records one name.
+func (s *shared) add(l link) {
+	i, known := s.at[l.File]
+	if !known {
+		if s.at == nil {
+			s.at = map[File]uint32{}
+		}
+		i = uint32(len(s.files))
+		s.at[l.File] = i
+		s.files = append(s.files, sharedFile{File: l.File})
+	}
+	f := &s.files[i]
+	// The names are measured at different moments, and the file can have changed
+	// in between.
+	f.disk, f.length, f.links = max(f.disk, l.disk), max(f.length, l.length), max(f.links, l.links)
+	s.names = append(s.names, sharedName{l.node, f.last})
+	f.last = uint32(len(s.names))
+}
+
+// share counts the files that have several names. In every folder such a file
+// counts once, however many of its names are below it, and it is freed with the
+// folder only when all of its names are.
+//
+// For this, the file's size is added at each folder that holds a name. Where the
+// ways up from two of them meet, it would count twice from there on, so it is
+// taken away once. The result does not depend on the order the names were found
+// in.
+func (t *Tree) share() {
+	var c climber
+	var names []ID
+	for _, f := range t.shared.files {
+		names = names[:0]
+		for at := f.last; at > 0; at = t.shared.names[at-1].before {
+			names = append(names, t.shared.names[at-1].node)
+		}
+		// The deepest place first, as climber needs them.
+		slices.SortFunc(names, func(a, b ID) int { return cmp.Compare(b, a) })
+		t.place(c.spots(t, names), f)
+		if t.keepLinked {
+			t.linked = append(t.linked, Linked{f.File, f.disk, f.length})
+		}
+	}
+	// The sums hold everything now.
+	t.shared = shared{}
+}
+
+// place adds one file at the spots where its names meet.
+func (t *Tree) place(spots []spot, f sharedFile) {
+	for _, s := range spots {
+		add := amount{disk: f.disk, apparent: f.length, inodes: 1}
+		if uint64(s.names) >= f.links {
+			add.freed = f.disk
+		}
+		n := t.at(s.node)
+		n.over |= n.sum.add(add)
+		// The next spot up adds the file itself, so it must not arrive there
+		// from here.
+		if s.up >= 0 {
+			up := t.at(spots[s.up].node)
+			up.over |= up.sum.add(amount{-add.disk, -add.apparent, -add.freed, -add.inodes})
+		}
+	}
+}
+
+// spot is a folder that holds names of a file directly, or in which the ways up
+// from two such folders meet.
+type spot struct {
+	node ID
+	// names is how many of the file's names are in this folder and below.
+	names int
+	// up is the next spot above, or -1 for the highest.
+	up int
+}
+
+// climber finds the spots. It remembers the last answer, because files are often
+// linked together: in a backup with one folder per day, all files of a folder
+// have their names in the same places.
+type climber struct {
+	last  []ID
+	found []spot
+	// heap is the spots still climbing, the one at the highest ID first.
+	heap []climbing
+}
+
+// climbing is a spot on its way up: it is at node now.
+type climbing struct {
+	node ID
+	spot int
+}
+
+// spots returns where the names of one file meet. names are the folders that hold
+// them, the highest ID first.
+func (c *climber) spots(t *Tree, names []ID) []spot {
+	if slices.Equal(c.last, names) {
+		return c.found
+	}
+	c.last = append(c.last[:0], names...)
+	c.found, c.heap = c.found[:0], c.heap[:0]
+	for _, id := range names {
+		// Several names in one folder are one spot.
+		if i := len(c.found) - 1; i >= 0 && c.found[i].node == id {
+			c.found[i].names++
+			continue
+		}
+		c.found = append(c.found, spot{node: id, names: 1, up: -1})
+		// Sorted from the highest, which is already the order of a heap.
+		c.heap = append(c.heap, climbing{id, len(c.found) - 1})
+	}
+	// Always move the one with the highest ID. A parent's ID is lower than its
+	// child's, so two ways meet at the first folder they share.
+	for len(c.heap) > 1 {
+		a := c.heap[0]
+		a.node = t.at(a.node).parent
+		c.heap[0] = a
+		c.sink()
+		// Every way that has come to this folder is at the front of the heap.
+		for len(c.heap) > 1 && c.next() == c.heap[0].node {
+			c.join()
+		}
+	}
+	return c.found
+}
+
+// next is the node of the second in the heap.
+func (c *climber) next() ID {
+	if len(c.heap) > 2 {
+		return max(c.heap[1].node, c.heap[2].node)
+	}
+	return c.heap[1].node
+}
+
+// join makes one spot of the first two in the heap, which are at the same node.
+func (c *climber) join() {
+	a := c.heap[0]
+	// Take the first out, and the second moves to the front.
+	last := len(c.heap) - 1
+	c.heap[0], c.heap = c.heap[last], c.heap[:last]
+	c.sink()
+	b := c.heap[0]
+	// One of them may already be a spot at this node: one with a name right
+	// here, or one that others joined before.
+	if c.found[a.spot].node == a.node {
+		a, b = b, a
+	}
+	if c.found[b.spot].node != b.node {
+		c.found = append(c.found, spot{node: b.node, names: c.found[b.spot].names, up: -1})
+		c.found[b.spot].up = len(c.found) - 1
+		b.spot = len(c.found) - 1
+	}
+	c.found[a.spot].up = b.spot
+	c.found[b.spot].names += c.found[a.spot].names
+	c.heap[0] = b
+}
+
+// sink moves the first in the heap down to its place.
+func (c *climber) sink() {
+	h, i := c.heap, 0
+	for {
+		child := 2*i + 1
+		if child >= len(h) {
+			return
+		}
+		if child+1 < len(h) && h[child+1].node > h[child].node {
+			child++
+		}
+		if h[i].node >= h[child].node {
+			return
+		}
+		h[i], h[child] = h[child], h[i]
+		i = child
+	}
+}

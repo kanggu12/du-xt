@@ -1,0 +1,263 @@
+package tree
+
+import (
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/kanggu12/du-xt/internal/core/ledger"
+)
+
+// model is a made-up folder with everything below it.
+type model struct {
+	disk    int64
+	folders []*model
+	files   []Entry
+	// id is its place in the tree under test.
+	id ID
+}
+
+// random builds a model with n folders, and files of which about a third have
+// several names, some of them outside the model.
+func random(r *rand.Rand, n int) *model {
+	top := &model{disk: 4096}
+	all := []*model{top}
+	for range n - 1 {
+		m := &model{disk: 4096 * r.Int64N(4)}
+		// Mostly near the last one, so the tree is deep as well as wide.
+		in := all[len(all)-1-r.IntN(min(len(all), 5))]
+		in.folders = append(in.folders, m)
+		all = append(all, m)
+	}
+	for ino := range uint64(n * 3) {
+		e := Entry{Dev: 1 + ino%2, Ino: 1000 + ino/2, Links: 1, Disk: r.Int64N(100) * 512, Length: r.Int64N(50_000)}
+		names := 1
+		if r.IntN(3) == 0 {
+			names += r.IntN(6)
+		}
+		// Now and then a link that is not in the model.
+		e.Links = uint64(names + r.IntN(4)/3)
+		for k := range names {
+			e.Name = fmt.Appendf(nil, "file %d.%d", ino, k)
+			m := all[r.IntN(len(all))]
+			m.files = append(m.files, e)
+		}
+	}
+	return top
+}
+
+// fill puts the model into a tree with several readers at once, so the folders
+// get their IDs in a different order every time.
+func fill(top *model, readers int, keep bool) *Tree {
+	t := New(Entry{Name: []byte("top"), Folder: true, Disk: top.disk}, false)
+	queue := make(chan *model, 10_000)
+	var left sync.WaitGroup
+	left.Add(1)
+	queue <- top
+	for range readers {
+		go func() {
+			var c Contents
+			for m := range queue {
+				c.Reset()
+				for _, f := range m.files {
+					c.Add(f, keep)
+				}
+				before := c.Len()
+				for i, f := range m.folders {
+					c.Add(Entry{Name: fmt.Appendf(nil, "folder %d", i), Folder: true, Links: 2, Disk: f.disk}, false)
+				}
+				first, _ := t.Fill(m.id, &c)
+				left.Add(len(m.folders))
+				for i, f := range m.folders {
+					f.id = first + ID(before+i)
+					queue <- f
+				}
+				left.Done()
+			}
+		}()
+	}
+	left.Wait()
+	close(queue)
+	t.Finish(ledger.Interrupted)
+	return t
+}
+
+// plain is what a folder measures, worked out from a list of everything in it.
+func (m *model) plain() amount {
+	type file struct {
+		e     Entry
+		names uint64
+	}
+	files := map[[2]uint64]file{}
+	var sum amount
+	var visit func(m *model)
+	visit = func(m *model) {
+		sum.disk += m.disk
+		sum.freed += m.disk
+		sum.inodes++
+		for _, e := range m.files {
+			key := [2]uint64{e.Dev, e.Ino}
+			files[key] = file{e, files[key].names + 1}
+		}
+		for _, f := range m.folders {
+			visit(f)
+		}
+	}
+	visit(m)
+	for _, f := range files {
+		sum.disk += f.e.Disk
+		sum.apparent += f.e.Length
+		sum.inodes++
+		if f.names == f.e.Links {
+			sum.freed += f.e.Disk
+		}
+	}
+	return sum
+}
+
+func TestEveryFolderMeasuresAsIfAlone(t *testing.T) {
+	for seed := range uint64(60) {
+		r := rand.New(rand.NewPCG(seed, 7))
+		top := random(r, 1+r.IntN(120))
+		for _, keep := range []bool{false, true} {
+			tr := fill(top, 1+int(seed%8), keep)
+			var check func(m *model)
+			check = func(m *model) {
+				s, want := tr.Sizes(m.id), m.plain()
+				for _, v := range []struct {
+					what string
+					got  ledger.Bytes
+					want int64
+				}{{"disk", s.Disk, want.disk}, {"apparent", s.Apparent, want.apparent}, {"freed", s.Freed, want.freed}, {"inodes", s.Inodes, want.inodes}} {
+					if v.got != ledger.Exactly(v.want) {
+						t.Errorf("seed %d, keep %v, folder %d: %s is %v, want %d", seed, keep, m.id, v.what, v.got, v.want)
+					}
+				}
+				for _, f := range m.folders {
+					check(f)
+				}
+			}
+			check(top)
+			if t.Failed() {
+				return
+			}
+		}
+	}
+}
+
+func TestAKeptFileMeasuresAsItself(t *testing.T) {
+	tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 1}, true)
+	var c Contents
+	c.Add(Entry{Name: []byte("linked"), Dev: 1, Ino: 5, Links: 2, Disk: 10, Length: 7}, true)
+	c.Add(Entry{Name: []byte("also"), Dev: 1, Ino: 5, Links: 2, Disk: 10, Length: 7}, true)
+	first, _ := tr.Fill(Top, &c)
+	tr.Finish(ledger.Interrupted)
+	for i, name := range []string{"linked", "also"} {
+		id := first + ID(i)
+		if got := string(tr.Name(id)); got != name || !tr.IsFile(id) {
+			t.Errorf("child %d is %q, file %v", i, got, tr.IsFile(id))
+		}
+		// Removing one of the two names frees nothing.
+		if got, want := tr.Sizes(id), (Sizes{ledger.Exactly(10), ledger.Exactly(7), ledger.Exactly(0), ledger.Exactly(1)}); got != want {
+			t.Errorf("%s: %v, want %v", name, got, want)
+		}
+	}
+	if got, want := tr.Sizes(Top), (Sizes{ledger.Exactly(11), ledger.Exactly(7), ledger.Exactly(11), ledger.Exactly(2)}); got != want {
+		t.Errorf("the folder with both: %v, want %v", got, want)
+	}
+	if got, want := tr.Linked(), []Linked{{File{1, 5}, 10, 7}}; !slices.Equal(got, want) {
+		t.Errorf("linked files %v, want %v", got, want)
+	}
+}
+
+func TestAFileInPlaceOfAFolder(t *testing.T) {
+	for _, c := range []struct{ links, freed uint64 }{{1, 8}, {2, 0}} {
+		tr := New(Entry{Name: []byte("file"), Links: c.links, Disk: 8, Length: 3}, false)
+		tr.Finish(ledger.Interrupted)
+		if got, want := tr.Sizes(Top), (Sizes{ledger.Exactly(8), ledger.Exactly(3), ledger.Exactly(int64(c.freed)), ledger.Exactly(1)}); got != want {
+			t.Errorf("%d links: %v, want %v", c.links, got, want)
+		}
+	}
+}
+
+func TestWhatWasNotReadMakesTheFoldersAboveRanges(t *testing.T) {
+	tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 1}, false)
+	var c Contents
+	c.Add(Entry{Name: []byte("closed"), Folder: true, Disk: 2}, false)
+	c.Add(Entry{Name: []byte("not read"), Folder: true, Disk: 4}, false)
+	closed, _ := tr.Fill(Top, &c)
+	c.Reset()
+	c.Miss(ledger.Unreadable)
+	tr.Fill(closed, &c)
+	// The other one was never read.
+	if left := tr.Finish(ledger.Interrupted); left != 1 {
+		t.Errorf("%d folders left, want 1", left)
+	}
+	for id, want := range map[ID]ledger.Bytes{
+		Top:        ledger.AtLeast(7, ledger.Unreadable|ledger.Interrupted),
+		closed:     ledger.AtLeast(2, ledger.Unreadable),
+		closed + 1: ledger.AtLeast(4, ledger.Interrupted),
+	} {
+		if got := tr.Sizes(id).Disk; got != want {
+			t.Errorf("%s: %v, want %v", tr.Name(id), got, want)
+		}
+	}
+	// A reader that was still busy at the end changes nothing.
+	if _, ok := tr.Fill(closed+1, &c); ok {
+		t.Error("a folder was filled after the end")
+	}
+}
+
+func TestASumTooLargeForANumberIsOpen(t *testing.T) {
+	tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 1}, false)
+	var c Contents
+	// Sparse files can be as long as a number gets, and a damaged filesystem
+	// can report any number.
+	c.Add(Entry{Ino: 1, Links: 1, Disk: 2, Length: math.MaxInt64 - 1}, false)
+	c.Add(Entry{Ino: 2, Links: 1, Disk: 4, Length: math.MaxInt64 - 1}, false)
+	c.Add(Entry{Name: []byte("sub"), Folder: true, Disk: -1}, false)
+	sub, _ := tr.Fill(Top, &c)
+	tr.Fill(sub, &Contents{})
+	tr.Finish(ledger.Interrupted)
+	if got, want := tr.Sizes(Top).Apparent, ledger.AtLeast(0, ledger.TooLarge); got != want {
+		t.Errorf("apparent: %v, want %v", got, want)
+	}
+	if got, want := tr.Sizes(sub).Disk, ledger.AtLeast(0, ledger.TooLarge); got != want {
+		t.Errorf("disk below zero: %v, want %v", got, want)
+	}
+	// The other sums are not affected.
+	if got, want := tr.Sizes(Top).Inodes, ledger.Exactly(4); got != want {
+		t.Errorf("inodes: %v, want %v", got, want)
+	}
+}
+
+func TestNamesOfAnyLengthAreKept(t *testing.T) {
+	tr := New(Entry{Name: []byte("top"), Folder: true}, false)
+	var c Contents
+	var want []string
+	// Enough to fill several blocks, with one name as long as a name can be.
+	for i := range 3000 {
+		n := strings.Repeat("x", i%250) + fmt.Sprint(i)
+		if i == 1500 {
+			n = strings.Repeat("y", math.MaxUint16)
+		}
+		want = append(want, n)
+		c.Add(Entry{Name: []byte(n), Folder: true}, false)
+	}
+	first, _ := tr.Fill(Top, &c)
+	tr.Finish(ledger.Interrupted)
+	var got []string
+	for i := range want {
+		got = append(got, string(tr.Name(first+ID(i))))
+	}
+	if !slices.Equal(got, want) {
+		t.Error("the names came back different")
+	}
+	if from, n := tr.Children(Top); from != first || n != len(want) {
+		t.Errorf("children %d from %d, want %d from %d", n, from, len(want), first)
+	}
+}
