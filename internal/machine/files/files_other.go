@@ -1,0 +1,33 @@
+//go:build !linux
+
+package files
+
+import (
+	"errors"
+
+	"github.com/kanggu12/du-xt/internal/core/tree"
+)
+
+// Top is the folder or file asked about.
+type Top struct {
+	Entry   tree.Entry
+	Refused error
+}
+
+// Open fails: folders are read on Linux only so far.
+func Open(string, Options) (*Top, error) { return nil, errors.ErrUnsupported }
+
+// Close does nothing.
+func (*Top) Close() {}
+
+// Reader reads folders below a top.
+type Reader struct{}
+
+// Reader makes a reader.
+func (*Top) Reader() *Reader { return &Reader{} }
+
+// Read fails as Open does.
+func (*Reader) Read(string, Skip, Each) error { return errors.ErrUnsupported }
+
+// Close does nothing.
+func (*Reader) Close() {}
