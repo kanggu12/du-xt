@@ -2,30 +2,47 @@
 
 **Disk usage for a disk that is filling up.**
 
-du-xt (du, extended) will show which files are growing right now and which program writes them, and which folders grew
-in the last days. It needs no earlier scan for either. When part of a disk cannot be read, it says so and gives the size
-as "at least".
+du-xt (du, extended) shows what is in a folder, the largest first, and works in place of du in scripts. It will also show
+which files are growing right now and which program writes them, and which folders grew in the last days, without an
+earlier scan. When part of a disk cannot be read, it says so and gives the size as "at least".
 
 The command is `duxt`.
 
+```
+$ duxt /srv
+ DISK  LENGTH   ITEMS                         NAME
+ 182G    181G  92,228                         /srv
+ 120G    119G   1,204  ███████████░░░░░  66%  backup/
+44.1G   43.9G  91,022  ████░░░░░░░░░░░░  24%  git/
+18.0G   18.0G       1  ██░░░░░░░░░░░░░░  10%  old.img
+```
+
 ## Status
 
-In development, with nothing to install yet. The tests that compare duxt with GNU du are written; the scan is next.
+In development, with no release yet. Measuring folders works on Linux. What is growing (`duxt now`) and what grew
+(`duxt grew`) are next.
 
-## Build and test
+## Build and use
 
-Go (the version in `go.mod`), GNU du and shellcheck, on Linux:
+Go (the version in `go.mod`), on Linux:
 
 ```sh
-make check     # gofmt, vet, staticcheck, shellcheck and the tests
-make compare   # duxt compared with GNU du; fails until the scan is written
+make build                            # dist/duxt
+dist/duxt -x /                        # the root disk, without other disks mounted in it
+dist/duxt -sh /srv/*                  # as du -sh
+dist/duxt check --max=500G /srv       # exit code 3 when it is over the limit
+dist/duxt --json /srv                 # every folder, for a program; also --csv and --prom
 ```
+
+The sizes are the same as GNU du's to the byte, and `make compare` checks that on folders that disk usage tools have
+measured wrong. [Where it differs](docs/usage.md#where-it-differs-from-du) is on purpose.
 
 ## Documentation
 
 | Guide | What it covers |
 |:---|:---|
-| [Internals](docs/internals.md) | the layers, what each size means, exit codes, the JSON output, the tests |
+| [Usage](docs/usage.md) | the table, du's options, exit codes, JSON, CSV and Prometheus |
+| [Internals](docs/internals.md) | the layers, what each size means, how a scan works, the tests |
 
 ## Contributing
 

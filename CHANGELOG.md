@@ -6,4 +6,13 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+### Added
+
+- `duxt folder` shows what is in a folder, the largest first, with the space on disk, the length of the files, and the
+  space that removing each entry frees.
+- du's lines and its common options, for scripts and pipes.
+- `--json`, `--csv` and `--prom`.
+- `duxt check --max=SIZE` compares folders with a limit and ends with the exit code 3 when one is over it.
+- `--time-limit` and Ctrl-C end a scan with what was measured until then. Sizes that are not exact are marked.
+
 [Unreleased]: https://github.com/kanggu12/du-xt/commits/main

@@ -3,8 +3,7 @@
 - [Layout](#layout)
 - [Sizes](#sizes)
 - [Ranges](#ranges)
-- [Exit codes](#exit-codes)
-- [JSON](#json)
+- [Scanning](#scanning)
 - [Tests](#tests)
 
 ## Layout
@@ -15,23 +14,32 @@ The packages are in layers, and a package imports from its own layer and the one
 | Layer | Package | What it holds |
 |:---|:---|:---|
 | cmd | `cmd/duxt` | `main` |
-| front | `cli` | the commands and their exit codes |
-| core | `ledger` | sizes as ranges, and the comparison with what the filesystem reports; no I/O |
+| front | `cli` | the commands and their options |
+| | `report` | the table, du's lines, JSON, CSV and Prometheus |
+| | `i18n` | the words shown to people, in English and Korean |
+| engine | `scan` | reading a folder with everything below it, and the total of several |
+| machine | `files` | the names in a folder and their sizes |
+| core | `tree` | the folders of a scan and their sums; no I/O, like all of core |
+| | `ledger` | sizes as ranges, and the comparison with what the filesystem reports |
+| | `pattern` | `--exclude` |
+| | `units` | sizes as text |
+| | `visible` | names without control characters |
 | any | `version` | the version of the build |
 | tests only | `testutil/fstree` | folders of files for tests, by hand and at random |
 | | `testutil/reference` | the reference measurement, its faults, and GNU du |
 
-Between core and front come `machine`, `settings`, `engine` and `app`, which have no packages yet.
+Between machine and front there are also `settings` and `app`, which have no packages yet.
 
 ## Sizes
 
-Every folder has three sizes:
+Every folder has three sizes, and a number of files and folders:
 
 | Size | What it is | GNU du |
 |:---|:---|:---|
 | disk | the space the folder takes on disk; a file with several links in the folder counts once | `du -s folder` |
 | apparent | the length of its files and symbolic links | `du -s --apparent-size folder`, from coreutils 9.2 on |
 | freed | the space that removing the folder frees; files with a link elsewhere are left out | not shown |
+| inodes | the files and folders, the folder itself included; a file with several links counts once | `du -s --inodes folder` |
 
 Each folder is measured as if it were the only one given. In a single run GNU du counts a file with several links only
 in the folder it meets first, so a folder's size depends on the order. duxt reads in parallel and compares scans from
@@ -51,39 +59,41 @@ range has at least one.
 `ledger.Account` compares what was found with what the filesystem reports as used. The difference is shown as
 unexplained.
 
-## Exit codes
+## Scanning
 
-| Code | Meaning |
-|---:|:---|
-| 0 | everything asked for was measured |
-| 1 | part of it could not be measured, or the command failed, as with GNU du |
-| 2 | the command line is wrong; nothing was done |
-| 3 | `duxt check`: measured, and over the limit |
+Each reader takes a folder from a shared list, reads its names with `getdents64`, asks for the size of each with `statx`,
+and puts the folders it found on the list. The first two levels are read in order, so that a scan that is stopped early
+has seen the large folders. Below them the newest folder comes first, which keeps the list short. There are up to 16
+readers; the first starts the others when it finds folders for them.
 
-The output format does not change the code.
+A folder is opened by its path from the top with `openat2`, which refuses symbolic links in every part of it. Nobody can
+lead a running scan elsewhere by replacing a folder with a link. Without `statx` and `openat2` (Linux before 4.11 and 5.6,
+and some containers) duxt uses `fstatat`, and opens each part of the path on its own.
 
-## JSON
+Only folders are kept (`core/tree`), in pages without pointers. A folder takes 64 bytes and its name. A folder's ID is
+higher than its parent's, so adding every folder to its parent is one pass from the last to the first.
 
-`--json` prints one object. The folder asked about has the path `"."`.
+### Files with several names
 
-```json
-{
-  "schema": 1,
-  "complete": false,
-  "folders": [
-    {
-      "path": ".",
-      "disk": {"min": 110592, "max": null, "why": ["unreadable"]},
-      "apparent": {"min": 102400, "max": null, "why": ["unreadable"]},
-      "freed": {"min": 110592, "max": null, "why": ["unreadable"]}
-    }
-  ]
-}
+A file with several links has to count once in every folder, however many of its names are below it. Its size is added
+at each folder that holds a name. Where the ways up from two of them meet, it is taken away once:
+
+```
+      top          − size, where the ways from a and d meet
+     /   \
+    a     d        d: + size
+   / \             a: − size, where the ways from b and c meet
+  b   c            b: + size, c: + size
 ```
 
-An exact size has the same `min` and `max` and no `why`. An unknown end is `null`. A path that is not UTF-8 has its bytes
-in `path_base64` as well. `schema` goes up when a field is removed or changes its meaning. New fields can be added at any
-time.
+Every folder then has the size once. The space that a folder frees is the same sum, taken only at the places below
+which all links of the file were found. The result does not depend on the order of reading.
+
+### What is missing
+
+A folder that could not be opened has its reason in the tree, and so does every folder above it. A scan that is stopped
+gives its readers half a second. After that the tree is closed: a reader that comes back later changes nothing, and
+every folder that was never read counts as interrupted.
 
 ## Tests
 
@@ -95,7 +105,7 @@ cutting, linking, moving and deleting files. Each is measured by:
 1. **GNU du**, with one run per folder.
 2. **The reference** (`testutil/reference`), which lists every file and computes each folder from the whole list. Its
    sizes have to match GNU du's to the byte. It also computes `freed`.
-3. **duxt**, read from its JSON and its exit code.
+3. **duxt**, read from its JSON and its exit code. Its lines are also compared with du's own for some 60 command lines.
 
 Each case lists the faults it has to notice, such as a linked file counted twice, a mount crossed, or a name cut at a
 line break. The reference can make each of these mistakes, and the suite fails when a case does not notice one it lists.

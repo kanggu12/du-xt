@@ -29,6 +29,10 @@ jobs:
         run: make check
         env:
           COMPARE_ALL: 1
+      - name: duxt compared with GNU du
+        run: make compare
+        env:
+          COMPARE_ALL: 1
       - name: fuzzing, 10s per target
         run: make fuzz FUZZTIME=10s
       - name: known vulnerabilities in the code the program reaches
