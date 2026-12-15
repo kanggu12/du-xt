@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/kanggu12/du-xt/internal/core/ledger"
 	"github.com/kanggu12/du-xt/internal/core/units"
 	"github.com/kanggu12/du-xt/internal/core/visible"
@@ -40,8 +38,8 @@ type nowRow struct {
 	grew ledger.Bytes
 	disk int64
 	by   []now.Proc
-	// name is the path, with what is special about it.
-	name string
+	// name is the path, and note what is special about it.
+	name, note string
 }
 
 // Add writes one watch.
@@ -70,18 +68,26 @@ func (t NowTable) Add(r *now.Result) {
 		fmt.Fprintln(t.W, i18n.T("now.same", where, took))
 	}
 
+	// The deleted files that are still held have a third of the rows.
+	held, files := len(r.Held), t.Rows
+	if t.Rows > 0 {
+		if most := max(t.Rows/3, 2); held > most+1 {
+			held = most
+		}
+		files = max(t.Rows-held, 3)
+	}
 	rows := nowRows(r.Files)
 	if len(rows) > 0 {
 		shown := rows
-		if t.Rows > 0 && len(rows) > t.Rows+1 {
-			shown = rows[:t.Rows]
+		if files > 0 && len(rows) > files+1 {
+			shown = rows[:files]
 		}
-		cells := [][]string{{i18n.T("col.grew"), i18n.T("col.disk"), i18n.T("col.by"), i18n.T("col.name")}}
+		lines := []line{{[]string{i18n.T("col.grew"), i18n.T("col.disk"), i18n.T("col.by")}, i18n.T("col.name"), ""}}
 		for _, w := range shown {
-			cells = append(cells, []string{change(w.grew), units.Show(w.disk), programs(w.by), w.name})
+			lines = append(lines, line{[]string{change(w.grew), units.Show(w.disk), programs(w.by)}, w.name, w.note})
 		}
 		fmt.Fprintln(t.W)
-		t.table(cells, 2)
+		lay(t.W, t.Width, []column{{true, 0}, {true, 1}, {false, 2}}, lines)
 		if rest := rows[len(shown):]; len(rest) > 0 {
 			var sum ledger.Bytes
 			for _, w := range rest {
@@ -93,18 +99,23 @@ func (t NowTable) Add(r *now.Result) {
 	t.notes(r, a)
 
 	if len(r.Held) > 0 {
-		var sum int64
-		cells := [][]string{}
-		for _, f := range r.Held {
+		var sum, rest int64
+		var lines []line
+		for i, f := range r.Held {
 			sum += f.Disk
-			cells = append(cells, []string{units.Show(f.Disk), programs(f.By), fileName(f)})
-		}
-		if t.Rows > 0 && len(cells) > t.Rows+1 {
-			cells = cells[:t.Rows]
+			if i >= held {
+				rest += f.Disk
+				continue
+			}
+			name, note := fileName(f)
+			lines = append(lines, line{[]string{units.Show(f.Disk), programs(f.By)}, name, note})
 		}
 		fmt.Fprintln(t.W)
 		fmt.Fprintln(t.W, i18n.T("now.held", units.Show(sum)))
-		t.table(cells, 1)
+		lay(t.W, t.Width, []column{{true, 0}, {false, 1}}, lines)
+		if n := len(r.Held) - held; n > 0 {
+			fmt.Fprintln(t.W, i18n.T("table.more", Count(int64(n)), units.Show(rest)))
+		}
 	}
 }
 
@@ -115,6 +126,9 @@ func (t NowTable) notes(r *now.Result, a ledger.Account) {
 	most, _ := a.Total().Max()
 	switch {
 	case a.Reported <= 0:
+	// There is nothing above to speak of.
+	case len(r.Files) == 0:
+		lines = append(lines, i18n.T("now.found-none", units.Show(a.Reported)))
 	case found >= a.Reported:
 		lines = append(lines, i18n.T("now.found-all"))
 	case most >= a.Reported:
@@ -146,36 +160,6 @@ func (t NowTable) notes(r *now.Result, a ledger.Account) {
 	}
 }
 
-// table writes rows whose last cell is a path, and whose first numbers cells are
-// sizes. A path too long for the terminal loses its middle: its end names the
-// file.
-func (t NowTable) table(cells [][]string, numbers int) {
-	if t.Width > 0 {
-		lead := make([][]string, len(cells))
-		for i, row := range cells {
-			lead[i] = row[:len(row)-1]
-		}
-		room := t.Width - width(lead)
-		for _, row := range cells {
-			row[len(row)-1] = middle(row[len(row)-1], room)
-		}
-	}
-	columns(t.W, 0, cells, func(i int) bool { return i < numbers })
-}
-
-// middle cuts the middle out of a text to fit width, and keeps more of its end.
-func middle(s string, width int) string {
-	w := ansi.StringWidth(s)
-	if w <= width {
-		return s
-	}
-	if width < 8 {
-		return ansi.Truncate(s, max(width, 1), "…")
-	}
-	head := width / 3
-	return ansi.Truncate(s, head, "") + "…" + ansi.TruncateLeft(s, w-(width-head-1), "")
-}
-
 // nowRows turns the files into lines. The small files of a folder where many grew
 // are one line: a program that writes thousands of small files fills a disk as
 // surely as one that writes a large one.
@@ -201,7 +185,7 @@ func nowRows(files []now.File) []nowRow {
 			// A file that grew a quarter of the folder's growth, and a deleted
 			// one, has a line of its own.
 			if len(list) <= few || f.Deleted || (i < few && least(f.Grew) >= total/4) {
-				rows = append(rows, nowRow{grew: f.Grew, disk: f.Disk, by: f.By, name: fileName(f) + mark(f)})
+				rows = append(rows, rowOf(f))
 			} else {
 				rest = append(rest, f)
 			}
@@ -210,8 +194,7 @@ func nowRows(files []now.File) []nowRow {
 			continue
 		}
 		if len(rest) == 1 {
-			f := rest[0]
-			rows = append(rows, nowRow{grew: f.Grew, disk: f.Disk, by: f.By, name: fileName(f) + mark(f)})
+			rows = append(rows, rowOf(rest[0]))
 			continue
 		}
 		list := rest
@@ -230,7 +213,8 @@ func nowRows(files []now.File) []nowRow {
 			}
 		}
 		folder := now.File{Path: strings.TrimSuffix(path.Dir(list[0].Path), "/") + "/", Contained: list[0].Contained}
-		w.name = fileName(folder) + " " + i18n.T("now.files", Count(int64(len(list))), Count(int64(made)))
+		w.name, w.note = fileName(folder)
+		w.note += " " + i18n.T("now.files", Count(int64(len(list))), Count(int64(made)))
 		rows = append(rows, w)
 	}
 	slices.SortFunc(rows, func(a, b nowRow) int {
@@ -239,15 +223,21 @@ func nowRows(files []now.File) []nowRow {
 	return rows
 }
 
+// rowOf is the line of one file.
+func rowOf(f now.File) nowRow {
+	name, note := fileName(f)
+	return nowRow{grew: f.Grew, disk: f.Disk, by: f.By, name: name, note: note + mark(f)}
+}
+
 // few is how many files of one folder have a line each.
 const few = 3
 
-// fileName is a file's path for people.
-func fileName(f now.File) string {
+// fileName is a file's path for people, and a note when it leads elsewhere here.
+func fileName(f now.File) (name, note string) {
 	if f.Contained {
-		return visible.Text(f.Path) + " " + i18n.T("now.contained")
+		note = " " + i18n.T("now.contained")
 	}
-	return visible.Text(f.Path)
+	return visible.Text(f.Path), note
 }
 
 // mark says what is special about a file.

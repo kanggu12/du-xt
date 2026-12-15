@@ -6,9 +6,6 @@ import (
 	"io"
 	"slices"
 	"strconv"
-	"strings"
-
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
 	"github.com/kanggu12/du-xt/internal/core/tree"
@@ -17,9 +14,6 @@ import (
 	"github.com/kanggu12/du-xt/internal/engine/scan"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 )
-
-// barWidth is the width of the bar that shows a folder's share.
-const barWidth = 16
 
 // Table writes what is in a folder for people: the folder itself first, then what
 // is directly in it, the largest first.
@@ -30,8 +24,15 @@ type Table struct {
 	Width, Rows int
 }
 
-// cell is one entry as text.
-type cell struct{ disk, apparent, freed, inodes, bar, name string }
+// entryColumns are the columns of a folder or a file: its space, its length, what
+// removing it frees, how many files it is, and its share as a bar and a number. The
+// bar goes first where there is no room, and the number says the same.
+func entryColumns() []column {
+	return []column{{true, 0}, {true, 3}, {true, 4}, {true, 2}, {false, 1}, {true, 5}}
+}
+
+// freedColumn is the place of what removing a folder frees among them.
+const freedColumn = 2
 
 // Add writes the table of one folder.
 func (t Table) Add(r *scan.Result) {
@@ -54,27 +55,28 @@ func (t Table) Add(r *scan.Result) {
 		shown = ids[:t.Rows]
 	}
 
-	// A column for what removing a folder frees only says something when that is
-	// not its size.
-	freed := top.Freed != top.Disk
-	for _, id := range shown {
-		s := tr.Sizes(id)
-		freed = freed || s.Freed != s.Disk
-	}
 	whole := least(top.Disk)
-	cells := []cell{
-		{i18n.T("col.disk"), i18n.T("col.apparent"), i18n.T("col.freed"), i18n.T("col.inodes"), "", i18n.T("col.name")},
-		entry(top, "", visible.Text(r.Path)),
+	lines := []line{
+		{[]string{i18n.T("col.disk"), i18n.T("col.apparent"), i18n.T("col.freed"), i18n.T("col.inodes"), "", ""}, i18n.T("col.name"), ""},
+		entry(top, 0, 0, visible.Text(r.Path)),
 	}
+	// A column for what removing a folder frees only says something when that
+	// is another number than its size, as people see it.
+	freed := Size(top.Freed) != Size(top.Disk)
 	for _, id := range shown {
 		name := visible.Text(string(tr.Name(id)))
 		if !tr.IsFile(id) {
 			name += "/"
 		}
 		s := tr.Sizes(id)
-		cells = append(cells, entry(s, bar(least(s.Disk), whole), name))
+		freed = freed || Size(s.Freed) != Size(s.Disk)
+		lines = append(lines, entry(s, least(s.Disk), whole, name))
 	}
-	t.write(cells, freed)
+	columns := entryColumns()
+	if !freed {
+		columns = without(freedColumn, columns, lines)
+	}
+	lay(t.W, t.Width, columns, lines)
 	if rest := ids[len(shown):]; len(rest) > 0 {
 		// Added up from the entries: two that share a file are counted as they
 		// are shown.
@@ -101,57 +103,14 @@ func leastNotes(w io.Writer, r *scan.Result) {
 	}
 }
 
-// entry is the cells of one folder or file.
-func entry(s tree.Sizes, bar, name string) cell {
+// entry is the line of one folder or file. part of whole is its share.
+func entry(s tree.Sizes, part, whole int64, name string) line {
 	inodes := Count(least(s.Inodes))
 	if _, exact := s.Inodes.Exact(); !exact {
 		inodes = "≥" + inodes
 	}
-	return cell{Size(s.Disk), Size(s.Apparent), Size(s.Freed), inodes, bar, name}
-}
-
-// write lines the cells up and cuts names that do not fit.
-func (t Table) write(cells []cell, freed bool) {
-	columns := []func(cell) string{
-		func(c cell) string { return c.disk },
-		func(c cell) string { return c.apparent },
-		func(c cell) string { return c.freed },
-		func(c cell) string { return c.inodes },
-	}
-	if !freed {
-		columns = slices.Delete(columns, 2, 3)
-	}
-	widths := make([]int, len(columns))
-	for i, text := range columns {
-		for _, c := range cells {
-			widths[i] = max(widths[i], ansi.StringWidth(text(c)))
-		}
-	}
-	for _, c := range cells {
-		var b strings.Builder
-		for i, text := range columns {
-			s := text(c)
-			// Numbers end in line. A Korean letter takes two columns, which
-			// Printf does not know.
-			b.WriteString(strings.Repeat(" ", widths[i]-ansi.StringWidth(s)) + s + "  ")
-		}
-		b.WriteString(c.bar + strings.Repeat(" ", barWidth+5-ansi.StringWidth(c.bar)) + "  ")
-		line := b.String() + c.name
-		if t.Width > 0 {
-			line = ansi.Truncate(line, t.Width, "…")
-		}
-		fmt.Fprintln(t.W, line)
-	}
-}
-
-// bar shows part of whole as a bar and a percentage.
-func bar(part, whole int64) string {
-	if whole <= 0 {
-		return ""
-	}
-	share := float64(part) / float64(whole)
-	full := min(int(share*barWidth+0.5), barWidth)
-	return strings.Repeat("█", full) + strings.Repeat("░", barWidth-full) + fmt.Sprintf("%4.0f%%", share*100)
+	bar, percent := share(part, whole)
+	return line{[]string{Size(s.Disk), Size(s.Apparent), Size(s.Freed), inodes, bar, percent}, name, ""}
 }
 
 // Size writes a size for people, with "≥" in front when it is only the least the

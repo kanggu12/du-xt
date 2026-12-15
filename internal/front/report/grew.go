@@ -11,8 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/kanggu12/du-xt/internal/core/ledger"
 	"github.com/kanggu12/du-xt/internal/core/tree"
 	"github.com/kanggu12/du-xt/internal/core/visible"
@@ -92,9 +90,9 @@ func (t GrewTable) Add(r *scan.Result) {
 	if whole == 0 {
 		whole = score(top)
 	}
-	cells := [][]string{
-		{i18n.T("col.new"), i18n.T("col.written"), i18n.T("col.now"), "", i18n.T("col.name")},
-		{Size(top.New), Size(top.Written), Size(tr.Sizes(tree.Top).Disk), "", visible.Text(r.Path)},
+	lines := []line{
+		{[]string{i18n.T("col.new"), i18n.T("col.written"), i18n.T("col.now"), "", ""}, i18n.T("col.name"), ""},
+		{[]string{Size(top.New), Size(top.Written), Size(tr.Sizes(tree.Top).Disk), "", ""}, visible.Text(r.Path), ""},
 	}
 	for _, id := range shown {
 		end, name := t.deepest(tr, id)
@@ -103,9 +101,10 @@ func (t GrewTable) Add(r *scan.Result) {
 		if least(top.New) == 0 {
 			part = score(g)
 		}
-		cells = append(cells, []string{Size(g.New), Size(g.Written), Size(tr.Sizes(end).Disk), bar(part, whole), name})
+		bar, percent := share(part, whole)
+		lines = append(lines, line{[]string{Size(g.New), Size(g.Written), Size(tr.Sizes(end).Disk), bar, percent}, name, ""})
 	}
-	columns(t.W, t.Width, cells, func(i int) bool { return i < 3 })
+	lay(t.W, t.Width, []column{{true, 0}, {true, 0}, {true, 2}, {false, 1}, {true, 3}}, lines)
 	if rest := ids[len(shown):]; len(rest) > 0 {
 		var sum ledger.Bytes
 		for _, id := range rest {
@@ -133,20 +132,23 @@ func (t GrewTable) deepest(tr *tree.Tree, id tree.ID) (end tree.ID, name string)
 // timeline writes the growth of the whole folder over every period.
 func (t GrewTable) timeline(r *scan.Result) {
 	tr := r.Tree
-	cells := [][]string{{""}, {i18n.T("col.new")}, {i18n.T("col.written")}}
-	for _, m := range t.Period.Timeline {
+	lines := []line{{cells: []string{""}}, {cells: []string{i18n.T("col.new")}}, {cells: []string{i18n.T("col.written")}}}
+	columns := []column{{}}
+	for i, m := range t.Period.Timeline {
 		g := tr.Grew(tree.Top, m.At)
-		cells[0] = append(cells[0], Ago(m.Back))
-		cells[1] = append(cells[1], Size(g.New))
-		cells[2] = append(cells[2], Size(g.Written))
+		for j, c := range []string{Ago(m.Back), Size(g.New), Size(g.Written)} {
+			lines[j].cells = append(lines[j].cells, c)
+		}
+		// The longest periods leave a narrow terminal first, and one stays.
+		columns = append(columns, column{number: true, leaves: i})
 	}
-	// The longest periods go first when the terminal is narrow.
-	for len(cells[0]) > 2 && t.Width > 0 && width(cells) > t.Width {
-		for i := range cells {
-			cells[i] = cells[i][:len(cells[i])-1]
+	for i, n := 1, len(columns); i < n; i++ {
+		if columns[i].leaves > 0 {
+			columns[i].leaves = n - columns[i].leaves
 		}
 	}
-	columns(t.W, 0, cells, func(i int) bool { return i > 0 })
+	// No name follows, so the room behind the last column is not needed.
+	lay(t.W, t.Width+min(t.Width, 2), columns, lines)
 }
 
 // notes explains the table below it.
@@ -165,46 +167,6 @@ func (t GrewTable) notes(r *scan.Result, top tree.Growth) {
 		fmt.Fprintln(t.W, i18n.T("grew.undated"))
 	}
 	leastNotes(t.W, r)
-}
-
-// width is the width of cells written by columns.
-func width(cells [][]string) int {
-	total := 0
-	for i := range cells[0] {
-		w := 0
-		for _, row := range cells {
-			w = max(w, ansi.StringWidth(row[i]))
-		}
-		total += w + 2
-	}
-	return total
-}
-
-// columns writes rows of cells, each column as wide as its widest cell. Numbers
-// are aligned on the right, and the rest on the left. A line is cut at width.
-func columns(w io.Writer, width int, cells [][]string, number func(column int) bool) {
-	widths := make([]int, len(cells[0]))
-	for _, row := range cells {
-		for i, c := range row {
-			widths[i] = max(widths[i], ansi.StringWidth(c))
-		}
-	}
-	for _, row := range cells {
-		var b strings.Builder
-		for i, c := range row {
-			pad := strings.Repeat(" ", widths[i]-ansi.StringWidth(c))
-			if number(i) {
-				b.WriteString(pad + c + "  ")
-			} else {
-				b.WriteString(c + pad + "  ")
-			}
-		}
-		line := strings.TrimRight(b.String(), " ")
-		if width > 0 {
-			line = ansi.Truncate(line, width, "…")
-		}
-		fmt.Fprintln(w, line)
-	}
 }
 
 // Ago writes a length of time the way people say it: 90 minutes, 36 hours, 7 days.

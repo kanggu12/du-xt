@@ -73,6 +73,9 @@ terminal, `duxt browse` ends with an error, and `duxt` writes lines as du does.
 
 `-x` leaves out other disks mounted inside, so `duxt -x /` shows the root disk alone.
 
+In a narrow terminal the names come first: the bar leaves, and then ITEMS, LENGTH and FREED. A path that is still too
+long loses its middle.
+
 The words follow the locale, in English or Korean. `DUXT_LANG=en` or `ko` sets them.
 
 ## As du

@@ -1,0 +1,133 @@
+package report
+
+import (
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
+)
+
+// column is one column of a table, all but the last, which is the name.
+type column struct {
+	// number is set for what lines up on the right.
+	number bool
+	// leaves is the order in which the columns leave a table that is too wide, the
+	// lowest first. One with 0 stays.
+	leaves int
+}
+
+// line is one line of a table. note stands behind the name.
+type line struct {
+	cells      []string
+	name, note string
+}
+
+// leastName is the room that the names have at least, while there is a column that can
+// leave. The name is what people look for, and a size of nothing helps nobody.
+const leastName = 24
+
+// lay writes the lines of a table, each column as wide as its widest cell. width is that
+// of the terminal, and 0 is no limit. A name that does not fit loses its middle: its end
+// says which one it is.
+func lay(w io.Writer, width int, columns []column, lines []line) {
+	widths, names := make([]int, len(columns)), 0
+	for _, l := range lines {
+		for i, c := range l.cells {
+			widths[i] = max(widths[i], ansi.StringWidth(c))
+		}
+		names = max(names, ansi.StringWidth(l.name)+ansi.StringWidth(l.note))
+	}
+	// Two cells stand behind each column that is there.
+	room := func() int {
+		left := width
+		for _, n := range widths {
+			if n > 0 {
+				left -= n + 2
+			}
+		}
+		return left
+	}
+	for width > 0 && room() < min(names, leastName) {
+		next := -1
+		for i, c := range columns {
+			if c.leaves > 0 && widths[i] > 0 && (next < 0 || c.leaves < columns[next].leaves) {
+				next = i
+			}
+		}
+		if next < 0 {
+			break
+		}
+		widths[next] = 0
+	}
+	for _, l := range lines {
+		var b strings.Builder
+		for i, c := range l.cells {
+			if widths[i] == 0 {
+				continue
+			}
+			// A Korean letter takes two cells, which Printf does not know.
+			pad := strings.Repeat(" ", widths[i]-ansi.StringWidth(c))
+			if columns[i].number {
+				c = pad + c
+			} else {
+				c += pad
+			}
+			b.WriteString(c + "  ")
+		}
+		name := l.name + l.note
+		if n := room(); width > 0 && ansi.StringWidth(name) > n {
+			// The note is short, and says something of its own.
+			if left := n - ansi.StringWidth(l.note); left >= 8 {
+				name = Middle(l.name, left) + l.note
+			} else {
+				name = Middle(name, n)
+			}
+		}
+		fmt.Fprintln(w, strings.TrimRight(b.String()+name, " "))
+	}
+}
+
+// Middle shortens a path to w cells by cutting its middle, where the folders between the
+// start and the name are least needed.
+func Middle(s string, w int) string {
+	// Short enough, or too narrow to cut in two: the end is cut.
+	if ansi.StringWidth(s) <= w || w < 5 {
+		return ansi.Truncate(s, max(w, 0), "…")
+	}
+	// A third of the cells for the start, the rest for the end, and one for
+	// the "…". Everything is counted in cells: a letter of Hangul is two.
+	head := (w - 1) / 3
+	tail := w - 1 - head
+	start := ansi.Truncate(s, head, "")
+	// The end keeps the last cells: what is dropped is the width less them.
+	cut := ansi.StringWidth(s) - tail
+	end := ansi.TruncateLeft(s, cut, "")
+	// A wide letter across the cut is kept whole, so one cell more goes.
+	if ansi.StringWidth(end) > tail {
+		end = ansi.TruncateLeft(s, cut+1, "")
+	}
+	return start + "…" + end
+}
+
+// barWidth is the width of the bar that shows a folder's share.
+const barWidth = 16
+
+// share shows part of whole as a bar and as a percentage, in two cells.
+func share(part, whole int64) (bar, percent string) {
+	if whole <= 0 {
+		return "", ""
+	}
+	of := float64(part) / float64(whole)
+	full := min(int(of*barWidth+0.5), barWidth)
+	return strings.Repeat("█", full) + strings.Repeat("░", barWidth-full), fmt.Sprintf("%.0f%%", of*100)
+}
+
+// without drops a column from a table.
+func without(i int, columns []column, lines []line) []column {
+	for j := range lines {
+		lines[j].cells = slices.Delete(lines[j].cells, i, i+1)
+	}
+	return slices.Delete(columns, i, i+1)
+}

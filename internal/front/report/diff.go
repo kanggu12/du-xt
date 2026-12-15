@@ -69,9 +69,9 @@ func (t DiffTable) Add(c *Compared) {
 	if c.AfterNow {
 		later = i18n.T("col.now")
 	}
-	cells := [][]string{{i18n.T("col.before"), later, i18n.T("col.change"), i18n.T("col.name")}}
+	lines := []line{{[]string{i18n.T("col.before"), later, i18n.T("col.change")}, i18n.T("col.name"), ""}}
 	if top, ok := k.at(""); ok {
-		cells = append(cells, []string{sizeIf(top.Before.Disk, top.Was), sizeIf(top.After.Disk, top.Is), changed(top), visible.Text(c.Path)})
+		lines = append(lines, line{[]string{sizeIf(top.Before.Disk, top.Was), sizeIf(top.After.Disk, top.Is), changed(top)}, visible.Text(c.Path), ""})
 	}
 	rows := k.kids[""]
 	shown := rows
@@ -81,9 +81,9 @@ func (t DiffTable) Add(c *Compared) {
 	for _, i := range shown {
 		end, name := k.deepest(i)
 		ch := c.Changes[end]
-		cells = append(cells, []string{sizeIf(ch.Before.Disk, ch.Was), sizeIf(ch.After.Disk, ch.Is), changed(ch), name + state(ch)})
+		lines = append(lines, line{[]string{sizeIf(ch.Before.Disk, ch.Was), sizeIf(ch.After.Disk, ch.Is), changed(ch)}, name, state(ch)})
 	}
-	columns(t.W, t.Width, cells, func(i int) bool { return i < 3 })
+	lay(t.W, t.Width, []column{{true, 1}, {true, 2}, {true, 0}}, lines)
 	if rest := rows[len(shown):]; len(rest) > 0 {
 		// The two sizes of all of them, as one folder.
 		var sum snap.Change

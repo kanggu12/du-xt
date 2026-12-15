@@ -49,9 +49,9 @@ func (t OwnedTable) Add(o *Owned) {
 	if o.Group {
 		head = i18n.T("col.group")
 	}
-	cells := []cell{
-		{i18n.T("col.disk"), i18n.T("col.apparent"), "", i18n.T("col.inodes"), "", head},
-		entry(top, "", visible.Text(o.Result.Path)),
+	lines := []line{
+		{[]string{i18n.T("col.disk"), i18n.T("col.apparent"), "", i18n.T("col.inodes"), "", ""}, head, ""},
+		entry(top, 0, 0, visible.Text(o.Result.Path)),
 	}
 	shown := o.List
 	// A single owner is not worth a line that says it was left out.
@@ -61,9 +61,11 @@ func (t OwnedTable) Add(o *Owned) {
 	whole := least(top.Disk)
 	for _, w := range shown {
 		s := tree.Sizes{Disk: w.Disk, Apparent: w.Apparent, Inodes: w.Inodes}
-		cells = append(cells, entry(s, bar(least(w.Disk), whole), o.name(w.ID)))
+		lines = append(lines, entry(s, least(w.Disk), whole, o.name(w.ID)))
 	}
-	Table{W: t.W, Width: t.Width}.write(cells, false)
+	// What an owner's files free when they go is not added up.
+	columns := entryColumns()
+	lay(t.W, t.Width, without(freedColumn, columns, lines), lines)
 	if rest := o.List[len(shown):]; len(rest) > 0 {
 		var sum ledger.Bytes
 		for _, w := range rest {

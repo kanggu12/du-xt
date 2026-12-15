@@ -324,7 +324,7 @@ func (m model) leftPane(w, h int) []string {
 		if grown := m.grown(dir, room); len(grown) > 0 {
 			lines = append(lines, "", head.Render(i18n.T("tui.new-day")))
 			for _, g := range grown {
-				lines = append(lines, "  "+Fg(t.Mark).Render(fitRight("+"+units.Show(least(g.grew)), c.size))+"  "+middle(visible.Text(g.path), w-c.size-4))
+				lines = append(lines, "  "+Fg(t.Mark).Render(fitRight("+"+units.Show(least(g.grew)), c.size))+"  "+report.Middle(visible.Text(g.path), w-c.size-4))
 			}
 		}
 	}
@@ -453,7 +453,7 @@ func (m model) details(w, h int) []string {
 	for len(lines) < h-1 {
 		lines = append(lines, "")
 	}
-	return append(lines[:max(h-1, 0)], Fg(t.Muted).Render(middle(visible.Text(path), w)))
+	return append(lines[:max(h-1, 0)], Fg(t.Muted).Render(report.Middle(visible.Text(path), w)))
 }
 
 // labelW is the width of the labels of the details, and periodW of the
@@ -630,7 +630,7 @@ func (m model) scanView() string {
 		lipgloss.NewStyle().Bold(true).Foreground(t.Ink).Render(i18n.T("tui.measuring", visible.Text(m.top))),
 		Fg(t.Muted).Render(i18n.T("tui.so-far", report.Count(p.Inodes.Load()), units.Show(p.Disk.Load()), report.Ago(took))),
 		"",
-		Fg(t.Faint).Render(middle(visible.Text(p.Where()), m.width-8)),
+		Fg(t.Faint).Render(report.Middle(visible.Text(p.Where()), m.width-8)),
 	}
 	body := make([]string, m.bodyHeight())
 	top := max((len(body)-len(lines))/2, 0)

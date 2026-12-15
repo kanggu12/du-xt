@@ -154,27 +154,36 @@ func TestTable(t *testing.T) {
 		want        string
 	}{
 		{i18n.English, 100, 0, `
- DISK  LENGTH  FREED  ITEMS                         NAME
-≥4.0G   ≥4.0G  ≥3.0G     ≥6                         /data
- 4.0G    4.0G   3.0G      3  ████████████████ 100%  big/
- 8.0K    4.9K   8.0K      1  ░░░░░░░░░░░░░░░░   0%  file
-≥4.0K      ≥0  ≥4.0K     ≥1  ░░░░░░░░░░░░░░░░   0%  \x1b[31mred/
+ DISK  LENGTH  FREED  ITEMS                          NAME
+≥4.0G   ≥4.0G  ≥3.0G     ≥6                          /data
+ 4.0G    4.0G   3.0G      3  ████████████████  100%  big/
+ 8.0K    4.9K   8.0K      1  ░░░░░░░░░░░░░░░░    0%  file
+≥4.0K      ≥0  ≥4.0K     ≥1  ░░░░░░░░░░░░░░░░    0%  \x1b[31mred/
 ≥ means at least: part of it was not read.
 `},
 		{i18n.Korean, 100, 1, `
-디스크   길이  지우면  항목                         이름
- ≥4.0G  ≥4.0G   ≥3.0G    ≥6                         /data
-  4.0G   4.0G    3.0G     3  ████████████████ 100%  big/
+디스크   길이  지우면  항목                          이름
+ ≥4.0G  ≥4.0G   ≥3.0G    ≥6                          /data
+  4.0G   4.0G    3.0G     3  ████████████████  100%  big/
 ... 외 2개, ≥12.0K
 ≥는 최소값입니다. 읽지 못한 부분이 있습니다.
 `},
 		// Two entries, where leaving one out takes a line as well.
+		// The names come before the bar, and before the numbers but the first.
 		{i18n.English, 59, 2, `
- DISK  LENGTH  FREED  ITEMS                         NAME
-≥4.0G   ≥4.0G  ≥3.0G     ≥6                         /data
- 4.0G    4.0G   3.0G      3  ████████████████ 100%  big/
- 8.0K    4.9K   8.0K      1  ░░░░░░░░░░░░░░░░   0%  file
-≥4.0K      ≥0  ≥4.0K     ≥1  ░░░░░░░░░░░░░░░░   0%  \x1b[3…
+ DISK  LENGTH  FREED  ITEMS        NAME
+≥4.0G   ≥4.0G  ≥3.0G     ≥6        /data
+ 4.0G    4.0G   3.0G      3  100%  big/
+ 8.0K    4.9K   8.0K      1    0%  file
+≥4.0K      ≥0  ≥4.0K     ≥1    0%  \x1b[31mred/
+≥ means at least: part of it was not read.
+`},
+		{i18n.English, 30, 2, `
+ DISK        NAME
+≥4.0G        /data
+ 4.0G  100%  big/
+ 8.0K    0%  file
+≥4.0K    0%  \x1b[31mred/
 ≥ means at least: part of it was not read.
 `},
 	} {
@@ -185,7 +194,8 @@ func TestTable(t *testing.T) {
 			t.Errorf("%s, %d wide, %d rows:%s\nwant:%s", c.lang, c.width, c.rows, got, c.want)
 		}
 		for line := range strings.Lines(b.String()) {
-			if w := ansi.StringWidth(strings.TrimSuffix(line, "\n")); w > c.width {
+			// A sentence under the table goes on in the next line of the terminal.
+			if w := ansi.StringWidth(strings.TrimSuffix(line, "\n")); w > c.width && !strings.HasPrefix(line, "≥ means") {
 				t.Errorf("%d columns in %q", w, line)
 			}
 		}

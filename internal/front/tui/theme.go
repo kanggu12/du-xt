@@ -119,25 +119,3 @@ func fitRight(s string, w int) string {
 	}
 	return strings.Repeat(" ", max(w-ansi.StringWidth(s), 0)) + s
 }
-
-// middle shortens a path to w cells by cutting its middle, where the folders
-// between the start and the name are least needed.
-func middle(s string, w int) string {
-	// Short enough, or too narrow to cut in two: the end is cut.
-	if ansi.StringWidth(s) <= w || w < 5 {
-		return ansi.Truncate(s, max(w, 0), "…")
-	}
-	// A third of the cells for the start, the rest for the end, and one for
-	// the "…". Everything is counted in cells: a letter of Hangul is two.
-	head := (w - 1) / 3
-	tail := w - 1 - head
-	start := ansi.Truncate(s, head, "")
-	// The end keeps the last cells: what is dropped is the width less them.
-	cut := ansi.StringWidth(s) - tail
-	end := ansi.TruncateLeft(s, cut, "")
-	// A wide letter across the cut is kept whole, so one cell more goes.
-	if ansi.StringWidth(end) > tail {
-		end = ansi.TruncateLeft(s, cut+1, "")
-	}
-	return start + "…" + end
-}

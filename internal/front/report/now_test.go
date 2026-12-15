@@ -162,6 +162,26 @@ func TestNowTableKeepsTheEndOfALongPath(t *testing.T) {
 	}
 }
 
+// TestNowTableSaysWhatItLeavesOut shows a few of many deleted files that are held, and
+// a disk that grew with no file to show for it.
+func TestNowTableSaysWhatItLeavesOut(t *testing.T) {
+	r := watched()
+	r.Held = nil
+	for i := range 12 {
+		r.Held = append(r.Held, now.File{Path: fmt.Sprintf("/data/held/%d", i), Deleted: true, Disk: int64(12-i) << 20, By: []now.Proc{{PID: 9, Name: "worker"}}})
+	}
+	var b strings.Builder
+	NowTable{W: &b, Width: 100, Rows: 9}.Add(r)
+	// Three of the rows are for the held files, the largest first.
+	if out := b.String(); strings.Count(out, "/data/held/") != 3 || !strings.Contains(out, "take 78.0M") || !strings.HasSuffix(out, "\n... and 9 more, 45.0M\n") {
+		t.Errorf("%s", out)
+	}
+	r.Files, r.Held = nil, nil
+	if out := table(r, 100); !strings.Contains(out, "No file that was seen explains the 10.0M it grew.") || strings.Contains(out, "above") {
+		t.Errorf("%s", out)
+	}
+}
+
 func TestNowTableInKorean(t *testing.T) {
 	defer i18n.Set(i18n.English)
 	i18n.Set(i18n.Korean)
