@@ -175,6 +175,9 @@ func parseSince(s string, now time.Time) (time.Time, error) {
 		return time.Time{}, errors.New("not a time: use one like 7d or 36h, or a date like 2026-12-01")
 	case t.After(now):
 		return time.Time{}, errors.New("is in the future")
+	// The scan counts from 1970, and a much older time does not fit at all.
+	case t.Unix() < 0:
+		return time.Time{}, errors.New("is before 1970")
 	}
 	return t, nil
 }

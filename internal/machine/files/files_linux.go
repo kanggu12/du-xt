@@ -529,11 +529,13 @@ func (r *Reader) entry() tree.Entry {
 	e := entry(uint32(st.Mode), dev, st.Ino, uint64(st.Nlink), st.Size, st.Blocks)
 	e.UID, e.GID = st.Uid, st.Gid
 	if r.top.opts.Times {
-		// Many filesystems do not keep the birth, and say so in the mask.
+		// Many filesystems do not keep the birth, and say so in the mask. A
+		// birth from before 1970 is none either.
 		if st.Mask&unix.STATX_BTIME != 0 {
-			e.Born, e.Written = nanos(st.Btime), nanos(st.Mtime)
-		} else {
-			e.Written = max(nanos(st.Mtime), nanos(st.Ctime))
+			e.Born = nanos(st.Btime)
+		}
+		if e.Written = nanos(st.Mtime); e.Born == 0 {
+			e.Written = max(e.Written, nanos(st.Ctime))
 		}
 	}
 	return e

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/kanggu12/du-xt/internal/core/tree"
 	"github.com/kanggu12/du-xt/internal/testutil/fstree"
 )
@@ -324,6 +326,21 @@ func TestNumbersTooLargeAreBelowZero(t *testing.T) {
 		if got := entry(syscall.S_IFREG, 1, 2, 1, c.length, c.disk/512).Disk < 0; got != c.want {
 			t.Errorf("%d on disk, %d long: impossible %v", c.disk, c.length, got)
 		}
+	}
+}
+
+// TestABirthThatCannotBeIsNone reads the times of a file whose birth is at the start of
+// 1970, as a clock that was not set gives it. Its last change says when it came.
+func TestABirthThatCannotBeIsNone(t *testing.T) {
+	r := Reader{top: &Top{opts: Options{Times: true}}}
+	r.info.Mask = unix.STATX_BTIME
+	r.info.Mtime.Sec, r.info.Ctime.Sec = 100, 2000
+	if e := r.entry(); e.Born != 0 || e.Written != 2000e9 {
+		t.Errorf("born %d, written %d", e.Born, e.Written)
+	}
+	r.info.Btime.Sec = 1500
+	if e := r.entry(); e.Born != 1500e9 || e.Written != 100e9 {
+		t.Errorf("born %d, written %d", e.Born, e.Written)
 	}
 }
 

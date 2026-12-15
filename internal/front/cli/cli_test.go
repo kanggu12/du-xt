@@ -142,6 +142,7 @@ func TestCommandLines(t *testing.T) {
 		{"diff --from x --to y a", exitUsage, "", "no folder"},
 		{"diff --from x --since 7d a", exitUsage, "", "--since"},
 		{"diff --since soon a", exitUsage, "", "not a time"},
+		{"grew --since 1600-01-01 a", exitUsage, "", "before 1970"},
 		{"diff --json --csv a", exitUsage, "", "--csv"},
 		{"diff --from gone a", exitIncomplete, "", "gone"},
 		{"diff --from b.txt a", exitIncomplete, "", "b.txt: not a saved scan"},
