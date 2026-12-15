@@ -6,6 +6,27 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-15
+
+Has new guides, figures and a new logo, and gives the right side of the screen a little more room.
+
+### Added
+
+- Guides: one for a disk that is full, from the error to what is behind it, one for the screen with its parts numbered,
+  one for every command and option, and one for the output for programs, with an example of each JSON object.
+- Figures of what each command counts, of how duxt is put together and how it watches a disk, and the time of a first
+  scan beside GNU du, ncdu, gdu, dua and dust.
+
+### Changed
+
+- The logo has the colors of the bars on the screen: what was there, what is new, and what is free. The help of the
+  screen draws it too.
+- The right side of the screen is one column wider, so that its sentence stays on one line at 120 columns.
+
+### Fixed
+
+- The notes of 0.2.1 gave the time of another `du` on a hard disk as 143 seconds. GNU du takes 128.
+
 ## [0.2.1] - 2026-12-15
 
 Makes the first scan of a disk faster, when nothing of it is in the cache, and fixes what 0.2.0 left open.
@@ -17,7 +38,7 @@ Makes the first scan of a disk faster, when nothing of it is in the cache, and f
   millisecond takes a third of the time.
 - A slow scan tries one reader, and stays with it for as long as it is faster, as on a hard disk. A single reader takes
   the folders in the order they have on the disk. On a simulated hard disk 137,000 files and folders take 42 seconds in
-  place of 144, and `du` takes 143.
+  place of 144, and GNU du takes 128.
 - The numbers of a scan go on while it is in a large folder.
 - The details of the screen name what the space is a share of, and have bars twice as long at 100 columns.
 - `duxt save` of a file calls it a file.
@@ -99,7 +120,8 @@ The first release, for Linux on x64 and arm64: what fills a disk, what grew in i
 - `duxt doctor` says what duxt can see of a folder: whether the filesystem records when files are made, whether
   fanotify can watch it, the programs whose files cannot be read, the saved scans, and how fast it answers.
 
-[Unreleased]: https://github.com/kanggu12/du-xt/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/kanggu12/du-xt/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/kanggu12/du-xt/releases/tag/v0.2.2
 [0.2.1]: https://github.com/kanggu12/du-xt/releases/tag/v0.2.1
 [0.2.0]: https://github.com/kanggu12/du-xt/releases/tag/v0.2.0
 [0.1.0]: https://github.com/kanggu12/du-xt/releases/tag/v0.1.0
