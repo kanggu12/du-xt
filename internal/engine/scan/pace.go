@@ -35,13 +35,14 @@ const (
 // when more was read in the time than before and after it. It asks again later, as the next
 // folders can be on another disk. It ends with the scan, which all says.
 func (s *scan) pace(all <-chan struct{}, most func(int)) {
-	// pause waits, and says whether the scan goes on.
+	// pause waits, and says whether the scan goes on. One that was stopped can have a
+	// reader that hangs, on a server that does not answer.
 	pause := func(d time.Duration) bool {
 		select {
 		case <-all:
 			return false
 		case <-time.After(d):
-			return true
+			return !s.stopped.Load()
 		}
 	}
 	// rate is how many names a second were read in a trial: the middle one of its parts,

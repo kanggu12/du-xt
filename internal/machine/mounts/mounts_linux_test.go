@@ -140,3 +140,23 @@ func TestTheFolderOneIsInIsResolved(t *testing.T) {
 		}
 	}
 }
+
+// TestAFolderBelowAClosedOneIsFound is in a folder while one above it is closed to the user.
+func TestAFolderBelowAClosedOneIsFound(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("nothing is closed to root")
+	}
+	above := filepath.Join(t.TempDir(), "above")
+	in := filepath.Join(above, "in")
+	if err := os.MkdirAll(in, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(in)
+	if err := os.Chmod(above, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(above, 0o700)
+	if d, err := Find("."); err != nil || d.Mount == "" {
+		t.Errorf("%+v, %v", d, err)
+	}
+}

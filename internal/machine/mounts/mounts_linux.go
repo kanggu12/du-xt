@@ -25,8 +25,10 @@ func resolved(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if in, err = filepath.EvalSymlinks(in); err != nil {
-		return "", err
+	// One above it can be closed to this user, as with sudo -u in a folder of root's. The
+	// path is most often without links then too.
+	if to, err := filepath.EvalSymlinks(in); err == nil {
+		in = to
 	}
 	return filepath.Join(in, real), nil
 }

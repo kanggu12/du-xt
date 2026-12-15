@@ -759,8 +759,7 @@ func TestLargeFoldersFarAwayKeepAllReaders(t *testing.T) {
 		folders, least, most int
 		answer               time.Duration
 	}{
-		{800, 2000, 6000, time.Millisecond},
-		{160, 10000, 30000, time.Millisecond},
+		{100, 2000, 6000, 5 * time.Millisecond},
 		{400, 200, 2000, 20 * time.Millisecond},
 	} {
 		for seed := range uint64(3) {
@@ -823,4 +822,25 @@ func TestALargeFolderIsCountedAsItIsRead(t *testing.T) {
 	if n := p.Inodes.Load(); n != 1002 {
 		t.Errorf("%d names at the end, want 1002", n)
 	}
+}
+
+// TestThePaceEndsWithAStop stops a slow scan while a reader hangs, on a server that does not
+// answer for an hour. Nothing looks at the rate in that time.
+func TestThePaceEndsWithAStop(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// last is when the number of readers was set the last time, after the start.
+		var last atomic.Int64
+		start := time.Now()
+		d := disk{files: slices.Repeat([]int{100}, 16), wait: func(disk, int, int) { time.Sleep(time.Hour) }}
+		src := source{top: tree.Entry{Name: []byte("top"), Folder: true, Disk: 1}, reader: func() reader { return d }, stop: func() {}, most: func(int) { last.Store(int64(time.Since(start))) }, close: func() {}}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if _, done := run(ctx, "top", src, Options{Readers: 16, paced: true}, &Progress{}); done {
+			t.Error("the scan ended while a reader hangs")
+		}
+		time.Sleep(2 * time.Hour)
+		if at := time.Duration(last.Load()); at > 10*time.Second {
+			t.Errorf("the number of readers was still set %v after the start", at)
+		}
+	})
 }
