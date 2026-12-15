@@ -125,6 +125,12 @@ func TestThePathGivenCanBeExcluded(t *testing.T) {
 		{"*", "/", false},
 		{".*", ".cache", true},
 		{".*", "../src", false},
+		// The slash is part of what is compared, as in du.
+		{"log", "log", true},
+		{"log", "log/", false},
+		{"log", "/var/log/", false},
+		{"log/", "log/", true},
+		{"*/", "log", false},
 	} {
 		if got := (Options{Exclude: pattern.New([]string{c.pattern})}).Excluded(c.path); got != c.want {
 			t.Errorf("%q on %q: %v, want %v", c.pattern, c.path, got, c.want)

@@ -298,7 +298,8 @@ func TestALimitAndAPartNotRead(t *testing.T) {
 func TestPatternsFromAFile(t *testing.T) {
 	dir := folder(t)
 	list := filepath.Join(t.TempDir(), "list")
-	if err := os.WriteFile(list, []byte("*.txt\n\nlink"), 0o644); err != nil {
+	// White space at the end of a line is left out, as du does.
+	if err := os.WriteFile(list, []byte("*.txt\r\n  \n\nlink \t"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, out, _ := call(t, dir, 0, "-a", "--inodes", "-X", list, "--exclude=file", "."); out != "1\t./a\n2\t.\n" {

@@ -69,7 +69,9 @@ func (o *scanOptions) prepare() error {
 			return usageError{err}
 		}
 		for line := range strings.Lines(string(b)) {
-			if line = strings.TrimSuffix(line, "\n"); line != "" {
+			// White space at the end is no part of the pattern, as in du. It
+			// comes from an editor, or from Windows line ends.
+			if line = strings.TrimRight(line, " \t\r\n\v\f"); line != "" {
 				patterns = append(patterns, line)
 			}
 		}

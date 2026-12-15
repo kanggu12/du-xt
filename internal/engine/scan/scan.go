@@ -102,11 +102,12 @@ func (p *Progress) Where() string {
 func DefaultReaders() int { return min(max(runtime.GOMAXPROCS(0), 4), 16) }
 
 // Excluded reports whether the folder given is itself left out. du compares it
-// with the patterns as well, so `--exclude='*.log' *` does what it looks like.
+// with the patterns as well, so `--exclude='*.log' *` does what it looks like. A
+// slash at the end is part of the name there: "logs" leaves out logs, and not logs/.
 // "." and ".." are not names, and no pattern leaves them out.
 func (o Options) Excluded(path string) bool {
 	dir, name := pathpkg.Split(strings.TrimRight(path, "/"))
-	return name != "" && name != "." && name != ".." && o.Exclude.Match(dir, []byte(name))
+	return name != "" && name != "." && name != ".." && o.Exclude.Match(dir, []byte(path[len(dir):]))
 }
 
 // Run measures the folder or file at path. The error is for a path with nothing to
