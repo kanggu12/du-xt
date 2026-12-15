@@ -242,6 +242,9 @@ A folder that was moved or renamed is shown where it is now, with where it was. 
 the time it was made, so it finds moves only on filesystems that record that time, as ext4, XFS, Btrfs and tmpfs do. On
 others a moved folder is gone from one place and new in the other.
 
+`diff` takes the newest saved scan that ran to its end. One that was stopped, with Ctrl-C or `--time-limit`, is passed
+over, with a line under the table that says so, unless there is no other.
+
 When a scan could not read a part, or was stopped, the sizes are what it measured, and CHANGE is the change between the
 two. `≥+900K` means the folder grew by at least that: the later scan missed a part. `≤+900K` is at most that, when the
 earlier one did, and `~+900K` can be off either way. A folder that one of the scans did not reach is not listed, as

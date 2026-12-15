@@ -281,15 +281,6 @@ func TestTheStoreFindsTheScanForATime(t *testing.T) {
 	if !saved[0].At.Equal(now.Add(-9*day)) || !saved[2].At.Equal(now.Add(-time.Hour)) {
 		t.Errorf("%+v", saved)
 	}
-	for _, c := range []struct {
-		back time.Duration
-		want int
-	}{{0, 2}, {day, 1}, {2 * day, 1}, {3 * day, 0}, {9 * day, 0}, {10 * day, -1}} {
-		got, ok := Before(saved, now.Add(-c.back))
-		if c.want < 0 && ok || c.want >= 0 && (!ok || got != saved[c.want]) {
-			t.Errorf("%v back: %+v %v", c.back, got, ok)
-		}
-	}
 	if none, err := s.List("/elsewhere"); err != nil || none != nil {
 		t.Errorf("%+v, %v", none, err)
 	}
@@ -341,6 +332,69 @@ func TestAFolderIsOneNameInTheStore(t *testing.T) {
 		t.Fatal(err)
 	} else {
 		f.Close()
+	}
+}
+
+// TestAStoppedScanDoesNotHideAWholeOne chooses among scans that ended, that could
+// not read a folder, and that were stopped.
+func TestAStoppedScanDoesNotHideAWholeOne(t *testing.T) {
+	s := Store{t.TempDir()}
+	day := 24 * time.Hour
+	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.Local)
+	// save keeps a scan with a folder that was not read for a reason, or was.
+	save := func(back time.Duration, why ledger.Reason) {
+		t.Helper()
+		tr := tree.New(tree.Entry{Name: []byte("/data"), Folder: true}, tree.Options{})
+		c := tr.Contents()
+		c.Add(tree.Entry{Name: []byte("in"), Folder: true, Disk: 10}, false)
+		first, _ := tr.Fill(tree.Top, &c)
+		c.Reset()
+		if why == 0 {
+			tr.Fill(first, &c)
+		}
+		tr.Finish(why | ledger.Unreadable)
+		f, keep, err := s.Create("/data", now.Add(-back))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Write(f, Header{Top: "/data"}, Walk(tr)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := keep(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(9*day, ledger.Interrupted)
+	save(8*day, ledger.Unreadable)
+	save(5*day, 0)
+	save(2*day, ledger.Interrupted)
+	save(day, ledger.Interrupted)
+	saved, err := s.List("/data")
+	if err != nil || len(saved) != 5 {
+		t.Fatalf("%+v, %v", saved, err)
+	}
+	for _, c := range []struct {
+		back time.Duration
+		// want is the scan taken and passed the one passed over, as places in
+		// the list, or -1.
+		want, passed int
+	}{
+		{0, 2, 4},
+		{2 * day, 2, 3},
+		{5 * day, 2, -1},
+		// One that could not read a folder ran to its end.
+		{6 * day, 1, -1},
+		// Nothing older ended, so the stopped one is all there is.
+		{9 * day, 0, -1},
+		{10 * day, -1, -1},
+	} {
+		got, passed, ok := Choose(saved, now.Add(-c.back))
+		if ok != (c.want >= 0) || ok && got != saved[c.want] {
+			t.Errorf("%v back: took %+v %v", c.back, got, ok)
+		}
+		if (passed != Saved{}) != (c.passed >= 0) || c.passed >= 0 && passed != saved[c.passed] {
+			t.Errorf("%v back: passed over %+v", c.back, passed)
+		}
 	}
 }
 

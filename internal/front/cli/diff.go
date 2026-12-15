@@ -64,6 +64,7 @@ folders were made. The scan now counts as the saved one did: with its -x,
 			return err
 		}
 		// The earlier scan: the file given, or one saved of the folder.
+		var passed snap.Saved
 		if from == "" {
 			at := now
 			if since.set {
@@ -71,7 +72,7 @@ folders were made. The scan now counts as the saved one did: with its -x,
 					return usageError{err}
 				}
 			}
-			if from, err = savedScan(top, at); err != nil {
+			if from, passed, err = savedScan(top, at); err != nil {
 				return err
 			}
 		}
@@ -80,7 +81,7 @@ folders were made. The scan now counts as the saved one did: with its -x,
 			return err
 		}
 		defer before.close()
-		cmp := &report.Compared{Path: paths[0], Before: before.Header(), Now: now}
+		cmp := &report.Compared{Path: paths[0], Before: before.Header(), Passed: passed.At, Now: now}
 		if len(args) == 0 && to != "" {
 			cmp.Path = cmp.Before.Top
 		}
@@ -130,25 +131,26 @@ folders were made. The scan now counts as the saved one did: with its -x,
 	return c
 }
 
-// savedScan is the newest scan of top in the store from at or before.
-func savedScan(top string, at time.Time) (string, error) {
+// savedScan is the file of the scan of top in the store to compare with, from at
+// or before, and the newer scan that was passed over for it, if any.
+func savedScan(top string, at time.Time) (name string, passed snap.Saved, err error) {
 	store, err := snap.DefaultStore()
 	if err != nil {
-		return "", err
+		return "", passed, err
 	}
 	saved, err := store.List(top)
 	if err != nil {
-		return "", err
+		return "", passed, err
 	}
 	if len(saved) == 0 {
-		return "", fmt.Errorf("no saved scan of %s; duxt save %s makes one", top, top)
+		return "", passed, fmt.Errorf("no saved scan of %s; duxt save %s makes one", top, top)
 	}
-	found, ok := snap.Before(saved, at)
+	found, passed, ok := snap.Choose(saved, at)
 	if !ok {
-		return "", fmt.Errorf("no scan of %s saved at %s or before; the oldest is from %s", top,
+		return "", passed, fmt.Errorf("no scan of %s saved at %s or before; the oldest is from %s", top,
 			at.Format("2006-01-02 15:04"), saved[0].At.Local().Format("2006-01-02 15:04"))
 	}
-	return found.Path, nil
+	return found.Path, passed, nil
 }
 
 // openedScan is a saved scan being read, with its file.

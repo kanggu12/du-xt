@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/kanggu12/du-xt/internal/core/ledger"
 )
 
 // Store is a folder of saved scans: one folder in it for each folder scanned,
@@ -122,13 +124,46 @@ func (s Store) List(top string) ([]Saved, error) {
 	return saved, nil
 }
 
-// Before returns the newest saved scan of top made at the time or before it, and
-// false when there is none.
-func Before(saved []Saved, at time.Time) (Saved, bool) {
+// Choose returns the scan to compare with: the newest one made at the time or
+// before it that ran to its end. A scan that was stopped has only part of the
+// folders, and would hide the whole one before it. It is taken when there is no
+// other. ok is false when there is none from that time.
+//
+// passed is the newest scan that was passed over, with no Path when none was. A
+// scan that ran to its end and could not read a folder is not passed over: for
+// many people every scan is like that.
+func Choose(saved []Saved, at time.Time) (found, passed Saved, ok bool) {
 	for i := len(saved) - 1; i >= 0; i-- {
-		if !saved[i].At.After(at) {
-			return saved[i], true
+		if saved[i].At.After(at) {
+			continue
+		}
+		if !ok {
+			// The answer if every older one was stopped as well.
+			found, ok = saved[i], true
+		}
+		if ended(saved[i].Path) {
+			if found != saved[i] {
+				passed = found
+			}
+			return saved[i], passed, true
 		}
 	}
-	return Saved{}, false
+	return found, Saved{}, ok
+}
+
+// ended reports whether the scan in a file ran to its end. The top folder is the
+// first in the file, and has the reasons of everything in it. A file that cannot
+// be read was not a scan that ended.
+func ended(name string) bool {
+	f, err := os.Open(name)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	r, err := Open(f)
+	if err != nil {
+		return false
+	}
+	top, ok := r.Next()
+	return ok && top.Disk.Why()&ledger.Interrupted == 0
 }

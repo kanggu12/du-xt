@@ -31,6 +31,9 @@ type Compared struct {
 	Before, After snap.Header
 	AfterNow      bool
 	Now           time.Time
+	// Passed is when a newer saved scan was made that was passed over because
+	// it was stopped before its end, or the zero time.
+	Passed time.Time
 	// Changes are the folders that differ, sorted as snap.Compare sorts them.
 	Changes []snap.Change
 }
@@ -95,6 +98,9 @@ func (t DiffTable) Add(c *Compared) {
 
 // notes explain the table above them.
 func (t DiffTable) notes(c *Compared) {
+	if !c.Passed.IsZero() {
+		fmt.Fprintln(t.W, i18n.T("diff.passed", c.Passed.Local().Format("2006-01-02 15:04")))
+	}
 	if !c.Before.Options.Equal(c.After.Options) {
 		fmt.Fprintln(t.W, i18n.T("diff.options", options(c.Before.Options), options(c.After.Options)))
 	}

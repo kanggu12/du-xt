@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -412,6 +413,50 @@ func TestDiffComparesWithTheSavedScan(t *testing.T) {
 	_, out, _ = call(t, tr.Path, 0, "diff", "--from", "texts.duxt", "--to", "texts.duxt")
 	if !strings.Contains(out, "Nothing in "+filepath.Join(tr.Path, "a")+" changed.") {
 		t.Errorf("%s", out)
+	}
+}
+
+// stopped is a scan of a folder that was stopped before it read anything in it.
+func stopped(path string) *scan.Result {
+	t := tree.New(tree.Entry{Name: []byte(path), Folder: true, Disk: 4096}, tree.Options{Identity: true})
+	return &scan.Result{Path: path, Tree: t, Left: t.Finish(ledger.Interrupted)}
+}
+
+// TestDiffWithAScanThatWasStopped compares with saved scans of which one was
+// stopped. A whole scan is taken before it, and without one the code is 1.
+func TestDiffWithAScanThatWasStopped(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	dir := folder(t)
+	top := filepath.Join(dir, "a")
+	// keep saves the stopped scan as duxt save does after Ctrl-C.
+	keep := func() {
+		t.Helper()
+		r := stopped(top)
+		h := header(top, time.Now(), r, scanOptions{})
+		if h.Complete {
+			t.Error("a stopped scan is saved as a whole one")
+		}
+		if err := save(streams{out: io.Discard, err: io.Discard}, r, h, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep()
+	if code, out, _ := call(t, dir, 0, "diff", "a"); code != exitIncomplete || !strings.Contains(out, "A part was not read") {
+		t.Errorf("only a stopped scan: exit %d, %s", code, out)
+	}
+	if code, out, _ := call(t, dir, 0, "save", "a"); code != exitDone {
+		t.Errorf("exit %d, %s", code, out)
+	}
+	keep()
+	code, out, _ := call(t, dir, 0, "diff", "a")
+	if code != exitDone || !strings.Contains(out, "Nothing in a changed.") || !strings.Contains(out, "was stopped before its end") {
+		t.Errorf("a whole scan before a stopped one: exit %d, %s", code, out)
+	}
+	// With no time to scan there is nothing to save and nothing to compare.
+	for _, command := range []string{"save", "diff"} {
+		if code, out, _ := call(t, dir, 0, command, "--time-limit", "1ns", "a"); code != exitIncomplete || out != "" {
+			t.Errorf("%s with no time: exit %d, %s", command, code, out)
+		}
 	}
 }
 
