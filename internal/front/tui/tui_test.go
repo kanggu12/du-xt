@@ -130,6 +130,38 @@ func cellsOf(line string, letter rune) []int {
 	return list
 }
 
+// TestALongPathIsCutInTheMiddle cuts paths of wide and narrow letters to
+// widths from the least to the most: never wider than asked, the start and
+// the end where they were, and "…" between them.
+func TestALongPathIsCutInTheMiddle(t *testing.T) {
+	paths := []string{
+		strings.Repeat("가", 24),
+		"k/" + strings.Repeat("가", 24),
+		"/srv/backup/daily/" + strings.Repeat("나다", 12) + "/db",
+		strings.Repeat("a", 100),
+		"/srv/" + strings.Repeat("👨‍👩‍👧", 10) + "/x",
+	}
+	for _, p := range paths {
+		for w := 0; w <= ansi.StringWidth(p)+1; w++ {
+			got := middle(p, w)
+			if n := ansi.StringWidth(got); n > w {
+				t.Errorf("middle(%q, %d) is %d wide: %q", p, w, n, got)
+			}
+			if w < 5 || ansi.StringWidth(p) <= w {
+				continue
+			}
+			start, end, ok := strings.Cut(got, "…")
+			if !ok || !strings.HasPrefix(p, start) || !strings.HasSuffix(p, end) {
+				t.Errorf("middle(%q, %d) = %q", p, w, got)
+			}
+			// Only a wide letter across a cut leaves a cell empty.
+			if n := ansi.StringWidth(got); n < w-2 {
+				t.Errorf("middle(%q, %d) is %d wide", p, w, n)
+			}
+		}
+	}
+}
+
 // TestASmallScreenSaysSo draws screens too small for anything else.
 func TestASmallScreenSaysSo(t *testing.T) {
 	for _, size := range [][2]int{{39, 30}, {120, 11}, {20, 5}, {1, 1}} {
