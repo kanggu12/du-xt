@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -382,8 +384,17 @@ func TestTheNowScreenListsEachLook(t *testing.T) {
 			t.Errorf("no %q in\n%s", s, frame)
 		}
 	}
-	if n := strings.Count(frame, "15:02:"); n != 3 {
-		t.Errorf("%d looks, want 3:\n%s", n, frame)
+	times := regexp.MustCompile(`15:02:(\d\d)`).FindAllStringSubmatch(frame, -1)
+	if len(times) != 3 {
+		t.Fatalf("%d looks, want 3:\n%s", len(times), frame)
+	}
+	// Newest first, each a look's length after the one under it.
+	for i := 1; i < len(times); i++ {
+		a, _ := strconv.Atoi(times[i-1][1])
+		b, _ := strconv.Atoi(times[i][1])
+		if a-b != int(watchFor/time.Second) {
+			t.Errorf("looks at :%02d and :%02d, not %s apart", b, a, watchFor)
+		}
 	}
 	back := ansi.Strip(frameOf(t, 120, 40, true, []string{"n", "wait", "esc"}))
 	if !strings.Contains(back, "backup/") || strings.Contains(back, "Each look") {

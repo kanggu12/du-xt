@@ -13,7 +13,8 @@ import (
 
 // Demo is a made-up server's /srv, for the README's pictures and the tests: a
 // backup that came in the night, a git server that writes its packs, and a
-// disk filling at 2 MB a second. Its clock moves a second at each look.
+// disk filling at 2 MB a second. Its clock moves a second at each reading of
+// the time, and the length of a look at each look.
 type Demo struct {
 	// At is when the demo stands, and ticks how many seconds have gone.
 	At    time.Time
@@ -142,6 +143,10 @@ func (d *Demo) Watch(_ context.Context, path string, o now.Options) (*now.Result
 	// The disk fills by 1 to 4 MB a second, a different rate at each look.
 	d.looks++
 	took := o.For
+	// A look takes its length on the demo's clock, so the looks on the now
+	// screen are as far apart as they say: the call to Now that dates it adds
+	// the last second.
+	d.ticks += int(took/time.Second) - 1
 	grew := int64(took/time.Second) * []int64{2, 3, 1, 2, 4, 2}[d.looks%6] * mb
 	r := &now.Result{
 		Disk:   mounts.Disk{Path: path, Mount: "/srv", Type: "ext4", Source: "/dev/sdb1"},
@@ -159,7 +164,7 @@ func (d *Demo) Watch(_ context.Context, path string, o now.Options) (*now.Result
 	return r, nil
 }
 
-// Now is the demo's clock, a second later at each look.
+// Now is the demo's clock, a second later at each call.
 func (d *Demo) Now() time.Time {
 	d.ticks++
 	return d.At.Add(time.Duration(d.ticks) * time.Second)
