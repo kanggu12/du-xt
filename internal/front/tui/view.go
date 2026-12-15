@@ -151,12 +151,13 @@ func (m model) header() string {
 		right = append(right, Fg(t.Muted).Render(i18n.T("tui.free", units.Show(free))))
 		if r, ok := m.rate(); ok && r >= 1 {
 			right = append(right, Fg(t.Mark).Render(i18n.T("tui.filling", units.Show(int64(r)))))
-			left := time.Duration(float64(free) / r * float64(time.Second))
-			c := t.Warn
-			if left < 24*time.Hour {
-				c = t.Bad
+			if left, ok := fullIn(free, r); ok {
+				c := t.Warn
+				if left < 24*time.Hour {
+					c = t.Bad
+				}
+				right = append(right, Fg(c).Render(i18n.T("tui.full-in", report.Ago(left))))
 			}
-			right = append(right, Fg(c).Render(i18n.T("tui.full-in", report.Ago(left))))
 		}
 	}
 	// fit lays out the left side and pieces of the right, if they fit with
@@ -633,4 +634,16 @@ func (m model) scanView() string {
 		}
 	}
 	return m.page(body, "", m.keys())
+}
+
+// fullIn is the time until free bytes are gone at r bytes a second, when it is
+// within a year. Ten seconds of writing say nothing of the years after, and a
+// time past 292 years does not fit in a Duration at all.
+func fullIn(free int64, r float64) (time.Duration, bool) {
+	// Worked out in seconds of a float, which hold any free space and rate.
+	secs := float64(free) / r
+	if r <= 0 || secs > 365*24*3600 {
+		return 0, false
+	}
+	return time.Duration(secs * float64(time.Second)), true
 }

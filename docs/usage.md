@@ -34,7 +34,7 @@ month and year with each bar against its size now, and the largest folders in it
 the right side is left out, and its sentence is on the status line.
 
 The header has the free space of the filesystem, how fast it filled in the last ten seconds, and when it is full at that
-rate. The folders are those of that filesystem too: the screen leaves out other filesystems mounted inside, as `du -x`
+rate, if that is within a year. The folders are those of that filesystem too: the screen leaves out other filesystems mounted inside, as `du -x`
 does, so `duxt browse /` shows the root disk without `/proc` or a network share. `--cross-file-system` goes into them.
 
 | Key | What it does | The same as |

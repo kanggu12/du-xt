@@ -162,6 +162,31 @@ func TestALongPathIsCutInTheMiddle(t *testing.T) {
 	}
 }
 
+// TestTheTimeUntilFullIsWithinAYear works out the header's "full in" for a
+// small disk and a big one: a time within a year, and none past it, where
+// the hours no longer fit in a Duration.
+func TestTheTimeUntilFullIsWithinAYear(t *testing.T) {
+	cases := []struct {
+		free int64
+		rate float64
+		want time.Duration
+		ok   bool
+	}{
+		{100 << 20, 1 << 20, 100 * time.Second, true},
+		{86400 << 20, 1 << 20, 24 * time.Hour, true},
+		{200 << 30, 409.6, 0, false},
+		{10 << 40, 800, 0, false},
+		{1 << 62, 1, 0, false},
+		{1 << 30, 0, 0, false},
+	}
+	for _, c := range cases {
+		got, ok := fullIn(c.free, c.rate)
+		if ok != c.ok || got != c.want {
+			t.Errorf("fullIn(%d, %g) = %v, %v; want %v, %v", c.free, c.rate, got, ok, c.want, c.ok)
+		}
+	}
+}
+
 // TestASmallScreenSaysSo draws screens too small for anything else.
 func TestASmallScreenSaysSo(t *testing.T) {
 	for _, size := range [][2]int{{39, 30}, {120, 11}, {20, 5}, {1, 1}} {
