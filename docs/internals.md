@@ -79,10 +79,11 @@ with few CPUs gains as much as a larger one.
 
 A hard disk has one arm, which many readers send back and forth. Nothing tells such a disk apart, as the disks of most
 virtual machines say that they turn as well. So a scan that gets fewer than 3,000 names a second lets one reader work
-alone for a few seconds, and leaves it at that when the disk gave more than before and after. A single reader takes the
-folders by their inode numbers, from the lowest to the highest and again: filesystems such as ext4 put a folder near the
-place that its number stands for, so the arm goes one way. On a simulated hard disk with 137,000 files and folders that
-takes a quarter of the time of `du`. With `-j` the number is the one given.
+alone for a few seconds, and leaves it at that when the disk gave more than before and after. It looks again after 40
+seconds, and then after twice the time, as the next folders can be on another disk. A single reader takes the folders by
+their inode numbers, from the lowest to the highest and again: filesystems such as ext4 put a folder near the place that
+its number stands for, so the arm goes one way. On a simulated hard disk with 137,000 files and folders that takes a
+quarter of the time of `du`. With `-j` the number is the one given.
 
 A folder that goes on after the first buffer of names, about 1,000 of them, is a large one. Its reader shares the names
 of each further buffer out among helpers, and passes the answers on in their order. A helper starts only while fewer

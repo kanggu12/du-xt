@@ -588,6 +588,17 @@ func TestLookingForFoldersHasAnEnd(t *testing.T) {
 	if list, _, err := names(t, r, in[0]); err != ErrMoved {
 		t.Errorf("%q, %v", list, err)
 	}
+	// There is as much for each reader that may be at work, and only for those.
+	top.opts.Readers = 1000
+	top.searched.Store(int64(10 * time.Second))
+	top.Most(1)
+	if list, _, err := names(t, r, in[0]); err != ErrMoved {
+		t.Errorf("%q, %v", list, err)
+	}
+	top.Most(0)
+	if list, _, err := names(t, r, in[0]); err != nil {
+		t.Errorf("%q, %v", list, err)
+	}
 }
 
 // TestAStoppedReaderGivesWhatItHas stops a reader in the middle of a large folder whose

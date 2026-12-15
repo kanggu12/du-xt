@@ -19,31 +19,44 @@ const (
 	// the readers have to come to rest in between.
 	trial  = 3 * time.Second
 	settle = time.Second
-	// again is the time to the next try when one was not clear.
+	// leave is the longest wait for the other readers to finish the folders they are in.
+	// One with a million files can take minutes, and the trial has to be another time.
+	leave = 10 * time.Second
+	// again is the time to the next try when one was not clear, and sure when one reader
+	// was faster. Each wait is twice the one before it, so the tries of a long scan take a
+	// small part of it.
 	again = 10 * time.Second
+	sure  = 40 * time.Second
 	// parts is how many times the names are counted in a trial.
 	parts = 5
 )
 
 // pace lets one reader work alone for a while when the scan is slow, and leaves it at that
-// when more was read in the time than before and after it. It ends with the scan, which all
-// says.
+// when more was read in the time than before and after it. It asks again later, as the next
+// folders can be on another disk. It ends with the scan, which all says.
 func (s *scan) pace(all <-chan struct{}, most func(int)) {
+	// pause waits, and says whether the scan goes on.
+	pause := func(d time.Duration) bool {
+		select {
+		case <-all:
+			return false
+		case <-time.After(d):
+			return true
+		}
+	}
 	// rate is how many names a second were read in a trial: the middle one of its parts,
 	// as one large folder in it says nothing of the disk.
-	rate := func(d time.Duration) (names int64, ok bool) {
+	rate := func() (names int64, ok bool) {
 		var list [parts]int64
 		for i := range list {
 			before := s.progress.Inodes.Load()
-			select {
-			case <-all:
+			if !pause(trial / parts) {
 				return 0, false
-			case <-time.After(d / parts):
-				list[i] = s.progress.Inodes.Load() - before
 			}
+			list[i] = s.progress.Inodes.Load() - before
 		}
 		slices.Sort(list[:])
-		return list[parts/2] * parts * int64(time.Second) / int64(d), true
+		return list[parts/2] * parts * int64(time.Second) / int64(trial), true
 	}
 	// limit sets how many may read.
 	limit := func(n int) {
@@ -61,51 +74,92 @@ func (s *scan) pace(all <-chan struct{}, most func(int)) {
 		}
 		s.ready.Broadcast()
 	}
+	// left waits until no more than one is reading. Before that a trial of one would count
+	// what the others read.
+	left := func() (alone, ok bool) {
+		for range leave / settle {
+			if !pause(settle) {
+				return false, false
+			}
+			s.mu.Lock()
+			busy := s.busy
+			s.mu.Unlock()
+			if busy <= 1 {
+				return true, true
+			}
+		}
+		return false, true
+	}
 	// try looks at many readers, at one, and at many again: a scan gets faster as it goes
 	// on, with more of the disk in the cache, and one reader would look better for that
-	// alone. better says which way was, and 0 that it is not clear.
-	try := func() (better int, ok bool) {
-		before, ok := rate(trial)
+	// alone. It leaves many at work, and says how many names a second one gave.
+	try := func() (better answer, one int64, ok bool) {
+		before, ok := rate()
 		// The first part can be in the cache, and the disk comes after it.
 		for ok && before > slow {
-			before, ok = rate(trial)
+			before, ok = rate()
 		}
 		if !ok {
-			return 0, false
+			return unclear, 0, false
 		}
 		limit(1)
-		_, ok = rate(settle)
-		one, ok1 := rate(trial)
+		alone, ok := left()
+		if alone {
+			one, ok = rate()
+		}
 		limit(0)
-		_, ok2 := rate(settle)
-		after, ok3 := rate(trial)
+		if !ok || !alone {
+			return unclear, 0, ok
+		}
+		if !pause(settle) {
+			return unclear, 0, false
+		}
+		after, ok := rate()
 		switch {
-		case !ok || !ok1 || !ok2 || !ok3:
-			return 0, false
 		// A little more can be chance, as folders differ.
 		case one > after+after/10 && one > before:
-			return 1, true
+			return oneReader, one, ok
 		case one < min(before, after)*2/3:
-			return many, true
+			return manyReaders, one, ok
 		}
-		return 0, true
+		return unclear, one, ok
 	}
-	for range 3 {
-		better, ok := try()
-		if better == 1 {
+	for wait := again; ; wait *= 2 {
+		better, one, ok := try()
+		if !ok || better == manyReaders {
+			return
+		}
+		if better == oneReader {
 			limit(1)
+			wait = max(wait, sure)
 		}
-		if better != 0 || !ok {
-			return
+		for waited := time.Duration(0); waited < wait; waited += trial {
+			now, ok := rate()
+			if !ok {
+				return
+			}
+			// So much more is another disk, and many can be better there.
+			if better == oneReader && now > 4*one {
+				break
+			}
 		}
-		if _, ok = rate(again); !ok {
-			return
+		if better == oneReader {
+			limit(0)
+			if !pause(settle) {
+				return
+			}
 		}
 	}
 }
 
-// many stands for all readers.
-const many = 2
+// answer is what a try found out.
+type answer int
+
+const (
+	unclear answer = iota
+	oneReader
+	manyReaders
+)
 
 // sweep is the folders that wait for a single reader, taken by their inode numbers as an arm
 // passes over them. Filesystems put a folder near the place that its number stands for. ahead

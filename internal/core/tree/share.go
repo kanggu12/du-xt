@@ -119,7 +119,9 @@ func (t *Tree) place(spots []spot, f sharedFile) {
 	for i, s := range spots {
 		add := amount{disk: f.disk, apparent: f.length, inodes: 1}
 		names := s.names
-		if f.again {
+		// Names that two mounts show are in there twice, so it is this many at most. To
+		// tell them apart takes a look at each, which is for where it matters only.
+		if f.again && uint64(names) >= f.links {
 			names = t.namesIn(s.node, f)
 		}
 		if uint64(names) >= f.links {

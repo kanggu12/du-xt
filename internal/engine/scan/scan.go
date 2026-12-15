@@ -582,6 +582,12 @@ func (w *worker) folder(j job, found []job) []job {
 		}
 		inodes++
 		disk += share(e)
+		// A large folder takes its time, and people and pace look at the numbers.
+		if inodes == 100 {
+			w.progress.Inodes.Add(inodes)
+			w.progress.Disk.Add(disk)
+			inodes, disk = 0, 0
+		}
 		if w.stopped.Load() {
 			w.contents.Miss(ledger.Interrupted)
 			return false

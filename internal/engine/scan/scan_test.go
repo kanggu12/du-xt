@@ -7,10 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -698,5 +700,127 @@ func TestASweepGoesOneWay(t *testing.T) {
 	}
 	if want := []uint64{20, 50, 50, 60, 70, 90, 10}; !slices.Equal(got, want) {
 		t.Errorf("%v, want %v", got, want)
+	}
+}
+
+// disk is a made-up one for larger trees: the top has folders with so many files each, and
+// wait takes the time that some names of a folder need. arm is for a disk that has one.
+type disk struct {
+	files []int
+	arm   chan struct{}
+	wait  func(d disk, folder, names int)
+}
+
+func (d disk) Close() {}
+
+func (d disk) Read(at files.Place, _ files.Skip, each files.Each) (*files.Folder, error) {
+	if at.Path == "" {
+		for i := range d.files {
+			each(tree.Entry{Name: []byte(fmt.Sprint(i)), Folder: true, Ino: uint64(i + 10)}, nil)
+		}
+		return nil, nil
+	}
+	i, _ := strconv.Atoi(at.Path)
+	// Some names at a time, so that the test is quick.
+	for n := 0; n < d.files[i]; n += 100 {
+		names := min(100, d.files[i]-n)
+		d.wait(d, i, names)
+		for k := range names {
+			each(tree.Entry{Name: []byte(fmt.Sprint(n + k)), Links: 1}, nil)
+		}
+	}
+	return nil, nil
+}
+
+// took is how long a scan of the disk takes with 16 readers, and with the pace.
+func (d disk) took(t *testing.T) (plain, paced time.Duration) {
+	for _, with := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			// Time stands still for a channel from outside the test.
+			d.arm = make(chan struct{}, 1)
+			src := source{top: tree.Entry{Name: []byte("top"), Folder: true, Disk: 1}, reader: func() reader { return d }, stop: func() {}, most: func(int) {}, close: func() {}}
+			start := time.Now()
+			run(t.Context(), "top", src, Options{Readers: 16, paced: with}, &Progress{})
+			if plain == 0 {
+				plain = time.Since(start)
+			} else {
+				paced = time.Since(start)
+			}
+		})
+	}
+	return plain, paced
+}
+
+// TestLargeFoldersFarAwayKeepAllReaders scans a disk over a network with folders that take
+// longer than a trial. What the other readers finish in it is not the work of the one, also
+// when the disk is faster just then, as others use it too.
+func TestLargeFoldersFarAwayKeepAllReaders(t *testing.T) {
+	for _, c := range []struct {
+		folders, least, most int
+		answer               time.Duration
+	}{
+		{800, 2000, 6000, time.Millisecond},
+		{160, 10000, 30000, time.Millisecond},
+		{400, 200, 2000, 20 * time.Millisecond},
+	} {
+		for seed := range uint64(3) {
+			r := rand.New(rand.NewPCG(seed, 1))
+			d := disk{wait: func(_ disk, _, names int) {
+				took := time.Duration(names) * c.answer
+				// It is slow for four seconds, and fast for the next four.
+				if time.Now().Unix()/4%2 == 0 {
+					took *= 2
+				}
+				time.Sleep(took)
+			}}
+			for range c.folders {
+				d.files = append(d.files, c.least+r.IntN(c.most-c.least))
+			}
+			if plain, paced := d.took(t); paced > plain+plain/20 {
+				t.Errorf("%d folders of %d to %d files, seed %d: %v, and %v without the pace", c.folders, c.least, c.most, seed, paced, plain)
+			}
+		}
+	}
+}
+
+// TestASecondDiskIsLookedAtAgain scans a disk with an arm and then one that answers many at
+// once, as for a computer with both.
+func TestASecondDiskIsLookedAtAgain(t *testing.T) {
+	const onArm = 3000
+	d := disk{files: slices.Repeat([]int{20}, onArm+100_000)}
+	d.wait = func(d disk, folder, _ int) {
+		if folder >= onArm {
+			time.Sleep(2 * time.Millisecond)
+			return
+		}
+		took := 10 * time.Millisecond
+		// It comes from the place of another reader.
+		if len(d.arm) > 0 {
+			took *= 2
+		}
+		d.arm <- struct{}{}
+		time.Sleep(took)
+		<-d.arm
+	}
+	// It is seen at once, and not at the next try.
+	if plain, paced := d.took(t); paced > plain*3/4 {
+		t.Errorf("%v, and %v without the pace", paced, plain)
+	}
+}
+
+// TestALargeFolderIsCountedAsItIsRead looks at the progress in the middle of one folder.
+func TestALargeFolderIsCountedAsItIsRead(t *testing.T) {
+	var p Progress
+	read := 0
+	d := disk{files: []int{1000}, wait: func(_ disk, _, names int) {
+		if n := p.Inodes.Load(); n < int64(read) {
+			t.Errorf("%d names are counted, and %d were read", n, read)
+		}
+		read += names
+	}}
+	src := source{top: tree.Entry{Name: []byte("top"), Folder: true, Disk: 1}, reader: func() reader { return d }, stop: func() {}, most: func(int) {}, close: func() {}}
+	run(t.Context(), "top", src, Options{Readers: 1}, &p)
+	if n := p.Inodes.Load(); n != 1002 {
+		t.Errorf("%d names at the end, want 1002", n)
 	}
 }
