@@ -164,9 +164,7 @@ func (t GrewTable) notes(r *scan.Result, top tree.Growth) {
 	if undated || top.Undated {
 		fmt.Fprintln(t.W, i18n.T("grew.undated"))
 	}
-	if !Complete(r) {
-		fmt.Fprintln(t.W, i18n.T("table.at-least"))
-	}
+	leastNotes(t.W, r)
 }
 
 // width is the width of cells written by columns.

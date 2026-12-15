@@ -203,6 +203,10 @@ func (p *Progress) count(e tree.Entry) {
 // share is the part of a file's space that one of its names stands for. Over all
 // names it adds up to the file.
 func share(e tree.Entry) int64 {
+	// Not known, and nothing to add.
+	if e.Disk < 0 {
+		return 0
+	}
 	if e.Folder || e.Links < 2 {
 		return e.Disk
 	}

@@ -453,11 +453,15 @@ func TestASumTooLargeForANumberIsOpen(t *testing.T) {
 	sub, _ := tr.Fill(Top, &c)
 	tr.Fill(sub, &Contents{})
 	tr.Finish(ledger.Interrupted)
-	if got, want := tr.Sizes(Top).Apparent, ledger.AtLeast(0, ledger.TooLarge); got != want {
+	if got, want := tr.Sizes(Top).Apparent, ledger.AtLeast(ledger.Limit, ledger.TooLarge); got != want {
 		t.Errorf("apparent: %v, want %v", got, want)
 	}
-	if got, want := tr.Sizes(sub).Disk, ledger.AtLeast(0, ledger.TooLarge); got != want {
+	if got, want := tr.Sizes(sub).Disk, ledger.AtLeast(0, ledger.Impossible); got != want {
 		t.Errorf("disk below zero: %v, want %v", got, want)
+	}
+	// The rest is still told, without the one that cannot be.
+	if got, want := tr.Sizes(Top).Disk, ledger.AtLeast(7, ledger.Impossible); got != want {
+		t.Errorf("disk above it: %v, want %v", got, want)
 	}
 	// The other sums are not affected.
 	if got, want := tr.Sizes(Top).Inodes, ledger.Exactly(4); got != want {

@@ -84,8 +84,20 @@ func (t Table) Add(r *scan.Result) {
 		}
 		fmt.Fprintln(t.W, i18n.T("table.more", Count(int64(len(rest))), Size(sum)))
 	}
-	if !Complete(r) {
-		fmt.Fprintln(t.W, i18n.T("table.at-least"))
+	leastNotes(t.W, r)
+}
+
+// leastNotes explains the ≥ in a table, with a line for each thing it can mean there.
+func leastNotes(w io.Writer, r *scan.Result) {
+	why := Why(r)
+	if why&ledger.Unread != 0 {
+		fmt.Fprintln(w, i18n.T("table.at-least"))
+	}
+	if why&ledger.Impossible != 0 {
+		fmt.Fprintln(w, i18n.T("table.impossible"))
+	}
+	if why&ledger.TooLarge != 0 {
+		fmt.Fprintln(w, i18n.T("table.too-large"))
 	}
 }
 

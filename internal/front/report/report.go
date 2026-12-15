@@ -76,9 +76,12 @@ func byName(t *tree.Tree, id tree.ID) []tree.ID {
 }
 
 // Complete reports whether everything in the folder was measured.
-func Complete(r *scan.Result) bool {
+func Complete(r *scan.Result) bool { return Why(r) == 0 }
+
+// Why is everything that keeps the sizes of the folder from being exact.
+func Why(r *scan.Result) ledger.Reason {
 	s := r.Tree.Sizes(tree.Top)
-	return s.Disk.Why()|s.Apparent.Why()|s.Freed.Why()|s.Inodes.Why() == 0
+	return s.Disk.Why() | s.Apparent.Why() | s.Freed.Why() | s.Inodes.Why()
 }
 
 // least is the size as a single number, for the formats that have room for one:

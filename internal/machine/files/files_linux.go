@@ -558,12 +558,20 @@ func entry(mode uint32, dev, ino, links, size, blocks uint64) tree.Entry {
 		e.Length = number(size)
 	}
 	// A block is 512 bytes here, whatever the filesystem uses.
-	if blocks > math.MaxInt64/512 {
+	if impossible(blocks, size) {
 		e.Disk = -1
 	} else {
 		e.Disk = int64(blocks) * 512
 	}
 	return e
+}
+
+// impossible reports whether a file cannot take the blocks that it is said to. No disk
+// has 2^60 bytes. From 2^50 on, the file would have to be about as long: the driver of
+// Windows drives in WSL gives such numbers for files of a few hundred bytes, whose data
+// Windows keeps in the place of the size.
+func impossible(blocks, size uint64) bool {
+	return blocks > 1<<60/512 || blocks > 1<<50/512 && size>>10 < blocks>>11
 }
 
 // number is n as a signed number, or -1 when it does not fit.

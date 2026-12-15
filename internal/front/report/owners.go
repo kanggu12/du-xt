@@ -71,9 +71,7 @@ func (t OwnedTable) Add(o *Owned) {
 		}
 		fmt.Fprintln(t.W, i18n.T("table.more", Count(int64(len(rest))), Size(sum)))
 	}
-	if !Complete(o.Result) {
-		fmt.Fprintln(t.W, i18n.T("table.at-least"))
-	}
+	leastNotes(t.W, o.Result)
 }
 
 // OwnedJSON writes one folder as one object on one line.

@@ -42,7 +42,8 @@ type trail struct {
 }
 
 // step is one folder on a trail: the length of its path, and for a folder that was
-// not read whole, what is known of that.
+// not read whole, what is known of that. The other reasons for an open size do not
+// matter here: everything in the folder was read.
 type step struct {
 	n    int
 	open *open
@@ -68,8 +69,7 @@ func (t *trail) take(f Folder) {
 		t.way = t.way[:len(t.way)-1]
 	}
 	s := step{n: len(f.Path)}
-	// A sum too large for a number is open as well, and was read.
-	if f.Disk.Why()&^ledger.TooLarge != 0 {
+	if f.Disk.Why()&ledger.Unread != 0 {
 		s.open = &open{}
 		if n := len(t.way); n > 0 && t.way[n-1].open != nil {
 			t.way[n-1].open.below = true

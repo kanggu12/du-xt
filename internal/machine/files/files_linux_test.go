@@ -308,6 +308,23 @@ func TestNumbersTooLargeAreBelowZero(t *testing.T) {
 	if e.Length != -1 || e.Disk != -1 {
 		t.Errorf("length %d and disk %d, want -1", e.Length, e.Disk)
 	}
+	for _, c := range []struct {
+		disk, length uint64
+		want         bool
+	}{
+		{1 << 40, 0, false},
+		// As seen on a Windows drive in WSL.
+		{27866495147377152, 348, true},
+		{8094949907740455936, 384, true},
+		// A file can take more than it is long, and one this large may be real.
+		{2 << 50, 1 << 50, false},
+		{2 << 50, 1 << 30, true},
+		{1 << 61, 1 << 61, true},
+	} {
+		if got := entry(syscall.S_IFREG, 1, 2, 1, c.length, c.disk/512).Disk < 0; got != c.want {
+			t.Errorf("%d on disk, %d long: impossible %v", c.disk, c.length, got)
+		}
+	}
 }
 
 func TestReadClosesWhatItOpens(t *testing.T) {

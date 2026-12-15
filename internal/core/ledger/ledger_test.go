@@ -33,8 +33,8 @@ func TestMakingARange(t *testing.T) {
 		{"a range of one value is exact", Between(4, 4, Rewritten), Bytes{min: 4, max: 4}},
 		{"nothing known", Unknown(Unwatched), Bytes{min: noFloor, max: noCeiling, why: Unwatched}},
 		// A damaged filesystem can report sizes like these.
-		{"past any disk", Exactly(math.MaxInt64), Bytes{min: noFloor, max: noCeiling, why: TooLarge}},
-		{"past any disk, down", Exactly(math.MinInt64), Bytes{min: noFloor, max: noCeiling, why: TooLarge}},
+		{"past any disk", Exactly(math.MaxInt64), Bytes{min: limit, max: noCeiling, why: TooLarge}},
+		{"past any disk, down", Exactly(math.MinInt64), Bytes{min: noFloor, max: -limit, why: TooLarge}},
 	}
 	for _, c := range cases {
 		if c.got != c.want {
@@ -67,9 +67,10 @@ func TestAddingKeepsWhatIsUncertain(t *testing.T) {
 		{"taking away a range", Exactly(9).Minus(Between(0, 5, Rewritten)), Between(4, 9, Rewritten)},
 		// "At least 4" taken away leaves "at most 5", open below.
 		{"taking away an open range", Exactly(9).Minus(AtLeast(4, Unreadable)), Bytes{min: noFloor, max: 5, why: Unreadable}},
-		// Sums past the limit open up instead of wrapping to a negative size.
-		{"too large a sum", Exactly(limit).Plus(Exactly(1)), Bytes{min: noFloor, max: noCeiling, why: TooLarge}},
-		{"too large downwards", Exactly(-limit).Minus(Exactly(1)), Bytes{min: noFloor, max: noCeiling, why: TooLarge}},
+		// Sums past the limit open up on that side, instead of wrapping to a
+		// negative size, and are at least the limit.
+		{"too large a sum", Exactly(limit).Plus(Exactly(1)), Bytes{min: limit, max: noCeiling, why: TooLarge}},
+		{"too large downwards", Exactly(-limit).Minus(Exactly(1)), Bytes{min: noFloor, max: -limit, why: TooLarge}},
 	}
 	for _, c := range cases {
 		if c.got != c.want {

@@ -32,7 +32,8 @@ type Entry struct {
 	Dev, Ino uint64
 	// Links is how many names the file has anywhere.
 	Links uint64
-	// Disk is the space it takes, and Length the length of its data.
+	// Disk is the space it takes, and Length the length of its data. One below 0
+	// is not known: what the filesystem said cannot be.
 	Disk, Length int64
 	// Born is when the file was made, and Written when its data last changed,
 	// in nanoseconds since 1970. Only a tree with Options.Since looks at them.
@@ -52,14 +53,33 @@ func (e Entry) File() File { return File{e.Dev, e.Ino} }
 // amount is the sizes of one folder as plain numbers.
 type amount struct{ disk, apparent, freed, inodes int64 }
 
-// Bits for the sums of an amount that are too large for a number.
+// Bits for the sums of an amount that are too large for a number, and for those that
+// lack a file whose own number cannot be.
 const (
 	overDisk = 1 << iota
 	overApparent
 	overFreed
 	overInodes
 	overAges
+	oddDisk
+	oddApparent
 )
+
+// ranged is a sum with what its bits say: over for one that did not fit, odd for one
+// that lacks a file, and why for what was not read. None of them can make the true
+// sum smaller, as no part of it is below zero.
+func ranged(sum int64, bits, over, odd uint8, why ledger.Reason) ledger.Bytes {
+	if bits&odd != 0 {
+		why |= ledger.Impossible
+	}
+	if bits&over != 0 {
+		return ledger.AtLeast(ledger.Limit, why|ledger.TooLarge)
+	}
+	if why != 0 {
+		return ledger.AtLeast(sum, why)
+	}
+	return ledger.Exactly(sum)
+}
 
 // add adds b and returns the bits of the sums that did not fit.
 func (a *amount) add(b amount) (over uint8) {
@@ -403,13 +423,13 @@ func (c *Contents) Add(e Entry, keep bool) {
 	if !e.Folder {
 		size.apparent = e.Length
 	}
-	// A damaged filesystem can report a size below zero.
+	// What cannot be is left out, and the sums say so.
 	var over uint8
 	if size.disk < 0 {
-		size.disk, size.freed, over = 0, 0, over|overDisk|overFreed
+		size.disk, size.freed, over = 0, 0, over|oddDisk
 	}
 	if size.apparent < 0 {
-		size.apparent, over = 0, over|overApparent
+		size.apparent, over = 0, over|oddApparent
 	}
 	a := c.age(e, size.disk)
 	// A folder's link count is about its subfolders.
@@ -487,22 +507,11 @@ type Sizes struct {
 // Sizes returns what a folder measures. Call it after Finish.
 func (t *Tree) Sizes(id ID) Sizes {
 	n := t.at(id)
-	size := func(v int64, over uint8) ledger.Bytes {
-		switch {
-		// Nothing is known of a sum that did not fit, except its sign.
-		case n.over&over != 0:
-			return ledger.AtLeast(0, n.why|ledger.TooLarge)
-		// What was not read can only add to a size.
-		case n.why != 0:
-			return ledger.AtLeast(v, n.why)
-		}
-		return ledger.Exactly(v)
-	}
 	return Sizes{
-		Disk:     size(n.sum.disk, overDisk),
-		Apparent: size(n.sum.apparent, overApparent),
-		Freed:    size(n.sum.freed, overFreed),
-		Inodes:   size(n.sum.inodes, overInodes),
+		Disk:     ranged(n.sum.disk, n.over, overDisk, oddDisk, n.why),
+		Apparent: ranged(n.sum.apparent, n.over, overApparent, oddApparent, n.why),
+		Freed:    ranged(n.sum.freed, n.over, overFreed, oddDisk, n.why),
+		Inodes:   ranged(n.sum.inodes, n.over, overInodes, 0, n.why),
 	}
 }
 
@@ -533,20 +542,20 @@ func (t *Tree) Files(id ID) Sizes {
 		own.inodes += m.sum.inodes
 		over |= m.over
 	}
-	size := func(v int64, bit uint8) ledger.Bytes {
-		switch {
-		// Nothing is known of a sum that did not fit.
-		case over&bit != 0:
+	size := func(v int64, bit, odd uint8) ledger.Bytes {
+		// Nothing is known of a difference of sums that did not fit.
+		if over&bit != 0 {
 			return ledger.AtLeast(0, n.why|ledger.TooLarge)
-		case n.why != 0:
-			return ledger.AtLeast(max(v, 0), n.why)
 		}
-		return ledger.Exactly(v)
+		if n.why != 0 {
+			v = max(v, 0)
+		}
+		return ranged(v, over, 0, odd, n.why)
 	}
 	return Sizes{
-		Disk:     size(own.disk, overDisk),
-		Apparent: size(own.apparent, overApparent),
-		Inodes:   size(own.inodes, overInodes),
+		Disk:     size(own.disk, overDisk, oddDisk),
+		Apparent: size(own.apparent, overApparent, oddApparent),
+		Inodes:   size(own.inodes, overInodes, 0),
 	}
 }
 
@@ -617,18 +626,13 @@ type Owned struct {
 // was found.
 func (t *Tree) Owners() []Owned {
 	why := t.at(Top).why
-	size := func(v int64, over, bit uint8) ledger.Bytes {
-		switch {
-		case over&bit != 0:
-			return ledger.AtLeast(0, why|ledger.TooLarge)
-		case why != 0:
-			return ledger.AtLeast(v, why)
-		}
-		return ledger.Exactly(v)
-	}
 	list := make([]Owned, 0, len(t.owned))
 	for id, o := range t.owned {
-		list = append(list, Owned{id, size(o.sum.disk, o.over, overDisk), size(o.sum.apparent, o.over, overApparent), size(o.sum.inodes, o.over, overInodes)})
+		list = append(list, Owned{id,
+			ranged(o.sum.disk, o.over, overDisk, oddDisk, why),
+			ranged(o.sum.apparent, o.over, overApparent, oddApparent, why),
+			ranged(o.sum.inodes, o.over, overInodes, 0, why),
+		})
 	}
 	slices.SortFunc(list, func(a, b Owned) int {
 		da, _ := a.Disk.Min()

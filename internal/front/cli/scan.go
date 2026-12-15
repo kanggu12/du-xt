@@ -163,8 +163,12 @@ func (o *scanOptions) tell(r *scan.Result, s streams, limit bool) {
 			say(i18n.TN("stopped.asked", r.Left, path, left))
 		}
 	}
-	if (top.Disk.Why()|top.Apparent.Why())&ledger.TooLarge != 0 {
+	why := top.Disk.Why() | top.Apparent.Why()
+	if why&ledger.TooLarge != 0 {
 		say(i18n.T("too-large", path))
+	}
+	if why&ledger.Impossible != 0 {
+		say(i18n.T("impossible", path))
 	}
 }
 

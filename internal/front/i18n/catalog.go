@@ -167,8 +167,10 @@ var en = map[string]string{
 	"time.years.one":   "%d year",
 
 	// Below the table.
-	"table.more":     "... and %s more, %s",
-	"table.at-least": "≥ means at least: part of it was not read.",
+	"table.more":       "... and %s more, %s",
+	"table.at-least":   "≥ means at least: part of it was not read.",
+	"table.impossible": "≥ means at least: a file says it takes more space than any disk has, and is left out.",
+	"table.too-large":  "≥ means at least: the sum is too large for a number.",
 
 	// duxt check.
 	"check.over":    "%s: %s, over the limit of %s",
@@ -192,7 +194,8 @@ var en = map[string]string{
 	"unstarted.limit": "the time limit is over, with %s of the folders given not measured",
 	"unstarted.asked": "stopped, with %s of the folders given not measured",
 
-	"too-large": "%s: the sum is too large for a number",
+	"too-large":  "%s: the sum is too large for a number",
+	"impossible": "%s: a file in it says it takes more space than any disk has, and is left out of the sizes",
 }
 
 // ko is the Korean catalog.
@@ -342,8 +345,10 @@ var ko = map[string]string{
 	"time.days":    "%d일",
 	"time.years":   "%d년",
 
-	"table.more":     "... 외 %s개, %s",
-	"table.at-least": "≥는 최소값입니다. 읽지 못한 부분이 있습니다.",
+	"table.more":       "... 외 %s개, %s",
+	"table.at-least":   "≥는 최소값입니다. 읽지 못한 부분이 있습니다.",
+	"table.impossible": "≥는 최소값입니다. 어떤 디스크보다 크다고 하는 파일이 있어, 그 파일은 뺐습니다.",
+	"table.too-large":  "≥는 최소값입니다. 합계가 숫자로 나타낼 수 있는 범위를 넘습니다.",
 
 	"check.over":    "%s: %s, 한도 %s 초과",
 	"check.within":  "%s: %s, 한도 %s 이내",
@@ -361,5 +366,6 @@ var ko = map[string]string{
 	"unstarted.limit": "시간 제한에 걸려 지정한 폴더 중 %s개를 재지 못함",
 	"unstarted.asked": "중단되어 지정한 폴더 중 %s개를 재지 못함",
 
-	"too-large": "%s: 합계가 숫자로 나타낼 수 있는 범위를 넘음",
+	"too-large":  "%s: 합계가 숫자로 나타낼 수 있는 범위를 넘음",
+	"impossible": "%s: 어떤 디스크보다 크다고 하는 파일이 있어, 그 파일은 크기에서 뺌",
 }

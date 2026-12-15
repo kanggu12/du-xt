@@ -31,12 +31,15 @@ const (
 	// Unwatched: part of the machine could not be observed, such as other
 	// users' processes without root.
 	Unwatched
-	// TooLarge: a size no filesystem can hold, as a damaged one can claim. The
-	// sum is left open instead of wrapping around to a wrong number.
+	// TooLarge: a sum past what a number holds, as a few sparse files can be
+	// long. It is left open instead of wrapping around to a wrong number.
 	TooLarge
 	// Undated: the filesystem does not record when a file was made. A file
 	// written in the period asked about may be new as well.
 	Undated
+	// Impossible: a file says that it takes more space than any disk has, as a
+	// damaged filesystem or a faulty driver can. The rest is counted without it.
+	Impossible
 
 	// reasonEnd is one past the last reason: the loops below stop at it.
 	reasonEnd
@@ -52,7 +55,12 @@ var reasonNames = map[Reason]string{
 	Unwatched:   "unwatched",
 	TooLarge:    "too-large",
 	Undated:     "undated",
+	Impossible:  "impossible",
 }
+
+// Unread are the reasons that mean a part was not read. For the others everything was,
+// and a file did not say what it takes.
+const Unread = Unreadable | Interrupted
 
 // Names lists the reasons in r, always in the same order.
 func (r Reason) Names() []string {
@@ -79,6 +87,10 @@ const (
 	// limit is the largest size accepted, positive or negative. It keeps real
 	// values apart from the two numbers that stand for open ends.
 	limit = math.MaxInt64 - 1
+
+	// Limit is the largest size that can be told. A sum of sizes that goes past
+	// it is at least this much.
+	Limit = limit
 )
 
 // Bytes is a size, or a change in size, as a range of bytes: the true value is
@@ -94,8 +106,11 @@ type Bytes struct {
 
 // Exactly is a measured size.
 func Exactly(n int64) Bytes {
-	if n > limit || n < -limit {
-		return Unknown(TooLarge)
+	switch {
+	case n > limit:
+		return Bytes{min: limit, max: noCeiling, why: TooLarge}
+	case n < -limit:
+		return Bytes{min: noFloor, max: -limit, why: TooLarge}
 	}
 	return Bytes{min: n, max: n}
 }
@@ -161,15 +176,25 @@ func (b Bytes) Minus(c Bytes) Bytes { return b.Plus(c.negated()) }
 func (b Bytes) negated() Bytes { return Bytes{min: negEnd(b.max), max: negEnd(b.min), why: b.why} }
 
 // addEnd adds two ends of a range. open is the value this end has when the
-// range is open there: open plus anything stays open. A sum past the limit
-// opens the end too, and fits is false for it.
+// range is open there: open plus anything stays open. For a sum past the limit
+// fits is false. It opens an end on its own side: a highest value past the
+// limit is none. The other end stays at the limit, which the sum is beyond.
 func addEnd(a, b, open int64) (sum int64, fits bool) {
 	if a == open || b == open {
 		return open, true
 	}
 	// Both parts are within the limit, so these differences cannot overflow.
-	if (b > 0 && a > limit-b) || (b < 0 && a < -limit-b) {
-		return open, false
+	switch {
+	case b > 0 && a > limit-b:
+		if open == noCeiling {
+			return open, false
+		}
+		return limit, false
+	case b < 0 && a < -limit-b:
+		if open == noFloor {
+			return open, false
+		}
+		return -limit, false
 	}
 	return a + b, true
 }

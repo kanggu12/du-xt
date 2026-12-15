@@ -353,7 +353,8 @@ The output format does not change the code.
 
 - `top` is the folder as it was given, and `path` is from there, with `"."` for the folder itself.
 - An exact size has the same `min` and `max` and no `why`. An unknown end is `null`.
-- The reasons are `unreadable`, `interrupted` (the scan was stopped) and `too-large` (the sum does not fit in 64 bits).
+- The reasons are `unreadable`, `interrupted` (the scan was stopped), `too-large` (the sum does not fit in 64 bits)
+  and `impossible` (a file says that it takes more space than any disk has, and is left out).
   `duxt grew` and `duxt now` add `rewritten` (older files were written to) and `undated` (the filesystem does not record
   when files were made).
 - A path that is not UTF-8 has its bytes in `path_base64` or `top_base64` as well.
