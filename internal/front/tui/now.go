@@ -68,7 +68,9 @@ func (m model) looksList(n int) []string {
 	for i := len(m.looks) - 1; i >= 0 && len(lines) < n; i-- {
 		l := m.looks[i]
 		rate := ""
-		if s := l.took.Seconds(); s > 0 {
+		// A rate only for a look the disk grew in, as the column before it:
+		// a disk that shrank says so with its "-".
+		if s := l.took.Seconds(); s > 0 && l.grew > 0 {
 			rate = i18n.T("tui.rate", units.Show(int64(float64(l.grew)/s)))
 		}
 		grew := Fg(t.Faint).Render(fitRight("-", 7))

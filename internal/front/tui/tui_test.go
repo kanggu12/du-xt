@@ -645,3 +645,14 @@ func TestEscBeforeTheScanStarts(t *testing.T) {
 		t.Error("Esc started something")
 	}
 }
+
+// TestALookTheDiskShrankInHasNoRate lists a look in which the disk shrank:
+// "-" as its growth, and no rate of bytes below zero.
+func TestALookTheDiskShrankInHasNoRate(t *testing.T) {
+	m := screen(t, 120, 32)
+	m.looks = []look{{at: time.Now(), grew: -165502, took: time.Second}, {at: time.Now(), grew: 2 << 20, took: time.Second}}
+	list := ansi.Strip(strings.Join(m.looksList(5), "\n"))
+	if strings.Contains(list, "-165502") || !strings.Contains(list, "2.0M/s") {
+		t.Errorf("the looks:\n%s", list)
+	}
+}
