@@ -24,6 +24,9 @@ func (*Top) Close() {}
 // Stop does nothing.
 func (*Top) Stop() {}
 
+// Most does nothing.
+func (*Top) Most(int) {}
+
 // Reader reads folders below a top.
 type Reader struct{}
 

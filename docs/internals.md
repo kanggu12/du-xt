@@ -70,11 +70,17 @@ unexplained.
 
 ## Scanning
 
-Each reader takes a folder from a shared list, reads its names with `getdents64`, asks for the size of each with `statx`,
-and puts the folders it found on the list. The first two levels are read in order, so that a scan that is stopped early
-has seen the large folders. Below them the newest folder comes first, which keeps the list short. By default there is a
-reader for each CPU, from 4 to 16, and `-j` sets the number; the first starts the others when it finds folders for
-them.
+Each reader takes a folder from a shared list, reads its names with `getdents64`, asks for the size of each with
+`statx`, and puts the folders it found on the list. The first two levels are read in order, so that a scan that is
+stopped early has seen the large folders. Below them the newest folder comes first, which keeps the list short. The
+first starts the others when it finds folders for them. `-j` sets how many there are. By default it is 16, and up to 32
+with more CPUs: with nothing in the cache a scan waits for its disk, which answers many questions at once, so a computer
+with few CPUs gains as much as a larger one.
+
+A hard disk has one arm, which many readers send back and forth. Nothing tells such a disk apart, as the disks of most
+virtual machines say that they turn as well. So a scan that gets fewer than 3,000 names a second lets one reader work
+alone for a few seconds, and leaves it at that when the disk gave more than before and after. With `-j` the number is
+the one given.
 
 A folder that goes on after the first buffer of names, about 1,000 of them, is a large one. Its reader shares the names
 of each further buffer out among helpers, and passes the answers on in their order. A helper starts only while fewer

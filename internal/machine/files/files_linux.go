@@ -36,6 +36,8 @@ type Top struct {
 	// busy is how many readers and helpers are at work. Helpers only come while
 	// there are fewer than Options.Readers.
 	busy atomic.Int32
+	// most is how many may be at work instead, or 0.
+	most atomic.Int32
 	// room is how many more folders can be kept open now, and later how many
 	// more once there are numbers for them. grown is set when grow was started,
 	// and opened is when the top was.
@@ -197,6 +199,9 @@ func Open(path string, o Options) (*Top, error) {
 
 // Stop makes the readers come back soon, with ErrStopped from a large folder.
 func (t *Top) Stop() { t.stopped.Store(true) }
+
+// Most bounds how many readers and helpers are at work. 0 is Options.Readers again.
+func (t *Top) Most(n int) { t.most.Store(int32(n)) }
 
 // Close releases the folder.
 func (t *Top) Close() {
@@ -380,7 +385,8 @@ func (r *Reader) search(in int, at Place) (int, error) {
 	t := r.top
 	// More than one try: names can change places again and again.
 	for range 4 {
-		if time.Duration(t.searched.Load()) > searchFirst+time.Since(t.opened)/searchPart {
+		// The readers look at the same time, and each has its part of the limit.
+		if time.Duration(t.searched.Load()) > (searchFirst+time.Since(t.opened)/searchPart)*time.Duration(max(t.opts.Readers, 1)) {
 			return -1, ErrMoved
 		}
 		start := time.Now()
@@ -634,8 +640,12 @@ func (r *Reader) shared(here *Folder, b []byte, skip Skip, each Each) bool {
 	}
 	most := len(r.places)/share - 1
 	helpers := 0
+	readers := r.top.opts.Readers
+	if n := int(r.top.most.Load()); n > 0 {
+		readers = n
+	}
 	for helpers < most {
-		if int(r.top.busy.Add(1)) > r.top.opts.Readers {
+		if int(r.top.busy.Add(1)) > readers {
 			r.top.busy.Add(-1)
 			break
 		}

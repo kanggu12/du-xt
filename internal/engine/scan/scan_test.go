@@ -193,7 +193,7 @@ type made struct {
 }
 
 func (m made) source() source {
-	return source{top: tree.Entry{Name: []byte("top"), Folder: true, Disk: 1}, reader: func() reader { return m }, stop: func() {}, close: func() {}}
+	return source{top: tree.Entry{Name: []byte("top"), Folder: true, Disk: 1}, reader: func() reader { return m }, stop: func() {}, most: func(int) {}, close: func() {}}
 }
 
 func (m made) Close() {}
@@ -387,7 +387,7 @@ func hooked(t *testing.T, path string, before func(path string)) source {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return source{top: top.Entry, reader: func() reader { return hook{top.Reader(), before} }, stop: top.Stop, close: top.Close}
+	return source{top: top.Entry, reader: func() reader { return hook{top.Reader(), before} }, stop: top.Stop, most: top.Most, close: top.Close}
 }
 
 // TestAFolderRenamedDuringTheScanIsMeasured renames a folder high up between the
@@ -601,5 +601,70 @@ func TestPlacesOfOtherFilesystemsAreCounted(t *testing.T) {
 	res, err = Run(t.Context(), "/dev", Options{Options: files.Options{OneFilesystem: true}}, &Progress{})
 	if err != nil || res.Elsewhere[tree.Top] == 0 {
 		t.Errorf("/dev: %v, %v", res.Elsewhere, err)
+	}
+}
+
+// TestASlowDiskIsReadTheFasterWay scans made-up disks. One has an arm: it answers one
+// question at a time, and takes longer when the next one is of another reader. One is far
+// away: each answer takes its time, however many are asked at once. And one is quick.
+func TestASlowDiskIsReadTheFasterWay(t *testing.T) {
+	const folders = 6000
+	m := made{folders: map[string][]string{}}
+	for i := range folders {
+		name := fmt.Sprint(i)
+		m.folders[""] = append(m.folders[""], name+"/")
+		m.folders[name] = []string{"a", "b"}
+	}
+	for _, c := range []struct {
+		name string
+		// disk gives what is called for each folder that is read.
+		disk func() func(path string) error
+		// one is whether a single reader has to be left at work, and within how long
+		// the scan has to end.
+		one    bool
+		within time.Duration
+		// asked is set when the number of readers was given on the command line.
+		asked bool
+	}{
+		{"with an arm", func() func(string) error {
+			// A channel, as time in the test stands still while a Mutex is waited for.
+			arm := make(chan struct{}, 1)
+			var asking atomic.Int32
+			return func(string) error {
+				asking.Add(1)
+				defer asking.Add(-1)
+				arm <- struct{}{}
+				defer func() { <-arm }()
+				if asking.Load() > 1 {
+					time.Sleep(10 * time.Millisecond)
+				}
+				time.Sleep(10 * time.Millisecond)
+				return nil
+			}
+		}, true, 75 * time.Second, false},
+		{"far away", func() func(string) error {
+			return func(string) error { time.Sleep(50 * time.Millisecond); return nil }
+		}, false, 25 * time.Second, false},
+		{"far away, with a number given", func() func(string) error {
+			return func(string) error { time.Sleep(50 * time.Millisecond); return nil }
+		}, false, 19 * time.Second, true},
+		{"quick", func() func(string) error { return nil }, false, time.Second, false},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			m.before = c.disk()
+			src, last := m.source(), -1
+			src.most = func(n int) { last = n }
+			start := time.Now()
+			res, done := run(t.Context(), "top", src, Options{Readers: 16, paced: !c.asked}, &Progress{})
+			took := time.Since(start)
+			if n, _ := res.Tree.Sizes(tree.Top).Inodes.Exact(); !done || n != 1+3*folders {
+				t.Errorf("%s: %d names, want %d", c.name, n, 1+3*folders)
+			}
+			if c.one != (last == 1) || took > c.within {
+				t.Errorf("%s: one reader %v, want %v; %v", c.name, last == 1, c.one, took)
+			}
+			// Nothing of the pace is left when the scan is over.
+			synctest.Wait()
+		})
 	}
 }

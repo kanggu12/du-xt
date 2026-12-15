@@ -26,8 +26,10 @@ type Options struct {
 	files.Options
 	// Exclude leaves out what matches, with everything below it.
 	Exclude pattern.Set
-	// Readers is how many folders are read at once. 0 is the default.
+	// Readers is how many folders are read at once. 0 is the default, and a scan of a
+	// slow disk then tries whether one is faster.
 	Readers int
+	paced   bool
 	// FilesTo keeps the files down to this depth on their own, for showing them:
 	// 1 for the files directly in the top. Others only count in their folder.
 	FilesTo int
@@ -111,8 +113,11 @@ func (p *Progress) Where() string {
 }
 
 // DefaultReaders is how many folders are read at once when nothing else is asked
-// for.
-func DefaultReaders() int { return min(max(runtime.GOMAXPROCS(0), 4), 16) }
+// for. With nothing in the cache a scan waits for the disk, and a disk answers many
+// questions at once, so a computer with few CPUs has as many readers as a larger one:
+// with 4 CPUs an SSD took 2.3 s for what 4 readers took 5.2 s for, and a disk over a
+// network with answers after 1 ms took 0.5 s in place of 1.7 s.
+func DefaultReaders() int { return min(max(runtime.GOMAXPROCS(0), 16), 32) }
 
 // Excluded reports whether the folder given is itself left out. du compares it
 // with the patterns as well, so `--exclude='*.log' *` does what it looks like. A
@@ -129,7 +134,7 @@ func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, err
 	// The tree only counts times that the reader asked for.
 	o.Times = o.Times || len(o.Since) > 0 || o.Identity
 	if o.Readers <= 0 {
-		o.Readers = DefaultReaders()
+		o.Readers, o.paced = DefaultReaders(), true
 	}
 	o.Options.Readers = o.Readers
 	top, err := files.Open(path, o.Options)
@@ -142,6 +147,7 @@ func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, err
 		twice:   top.Entry.Folder && mounts.Repeated(path),
 		reader:  func() reader { return top.Reader() },
 		stop:    top.Stop,
+		most:    top.Most,
 		close:   top.Close,
 	}, o, p)
 	return res, nil
@@ -165,8 +171,9 @@ type source struct {
 	twice bool
 	// reader makes a reader. Each goroutine has its own.
 	reader func() reader
-	// stop makes the readers come back soon.
+	// stop makes the readers come back soon, and most bounds how many are at work.
 	stop func()
+	most func(n int)
 	// close ends the source. It is called once, when the last reader is done,
 	// which can be after the result is out.
 	close func()
@@ -264,6 +271,8 @@ type scan struct {
 	// waiting is how many have nothing to do, running how many there are, and
 	// unused how many can still be started.
 	busy, waiting, running, unused int
+	// most is how many may read at once, or 0 for all of them.
+	most int
 	// start starts one more reader. The caller holds mu.
 	start func()
 
@@ -340,6 +349,9 @@ func (s *scan) read(ctx context.Context, src source) (done bool) {
 	s.mu.Lock()
 	s.start()
 	s.mu.Unlock()
+	if n > 1 && s.o.paced {
+		go s.pace(all, src.most)
+	}
 	select {
 	case <-all:
 		return true
@@ -378,7 +390,7 @@ func (s *scan) next(found []job, first bool) (j job, ok bool) {
 			s.deep = append(s.deep, found...)
 		}
 	}
-	for len(s.shallow) == 0 && len(s.deep) == 0 && s.busy > 0 && !s.stopped.Load() {
+	for !s.stopped.Load() && s.busy > 0 && (len(s.shallow) == 0 && len(s.deep) == 0 || s.most > 0 && s.busy >= s.most) {
 		s.waiting++
 		s.ready.Wait()
 		s.waiting--
@@ -396,7 +408,7 @@ func (s *scan) next(found []job, first bool) (j job, ok bool) {
 	}
 	s.busy++
 	// One more folder is for one more reader, which does the same for the next.
-	if len(s.shallow)+len(s.deep) > 0 {
+	if len(s.shallow)+len(s.deep) > 0 && (s.most == 0 || s.busy < s.most) {
 		if s.waiting > 0 {
 			s.ready.Signal()
 		} else if s.unused > 0 {
