@@ -40,7 +40,7 @@ func on(t *testing.T, path string, o Options, noStatx, noOpenat2 bool) *Top {
 func read(t *testing.T, r *Reader, path string) map[string]tree.Entry {
 	t.Helper()
 	found := map[string]tree.Entry{}
-	err := r.Read(path, nil, func(e tree.Entry, err error) bool {
+	here, err := r.Read(Place{Path: path}, nil, func(e tree.Entry, err error) bool {
 		if err != nil {
 			t.Errorf("%q: %v", e.Name, err)
 		}
@@ -52,6 +52,7 @@ func read(t *testing.T, r *Reader, path string) map[string]tree.Entry {
 		found[name] = e
 		return true
 	})
+	here.Keep(0)
 	if err != nil {
 		t.Errorf("%q: %v", path, err)
 	}
@@ -134,10 +135,11 @@ func TestALinkInThePathIsNotFollowed(t *testing.T) {
 		t.Run(s.name, func(t *testing.T) {
 			r := on(t, filepath.Join(tr.Path, "top"), Options{}, s.noStatx, s.noOpenat2).Reader()
 			for _, p := range []string{"a/b", "a/b/secret"} {
-				_ = r.Read(p, nil, func(e tree.Entry, _ error) bool {
+				here, _ := r.Read(Place{Path: p}, nil, func(e tree.Entry, _ error) bool {
 					t.Errorf("%s: read %q behind the link", p, e.Name)
 					return true
 				})
+				here.Keep(0)
 			}
 		})
 	}
@@ -158,15 +160,109 @@ func TestWhatIsDeletedDuringTheScanIsLeftOut(t *testing.T) {
 		return false
 	}
 	var got []string
-	err := r.Read("", skip, func(e tree.Entry, err error) bool {
+	here, err := r.Read(Place{}, skip, func(e tree.Entry, err error) bool {
 		got = append(got, fmt.Sprint(string(e.Name), err))
 		return true
 	})
 	if err != nil || len(got) != 1 || got[0] != "a<nil>" {
 		t.Errorf("found %q (%v), want only a", got, err)
 	}
-	if got := read(t, r, "never/there"); len(got) != 0 {
-		t.Errorf("found %v in a folder that is gone", got)
+	here.Keep(0)
+}
+
+// names lists a folder and the places of the folders in it.
+func names(t *testing.T, r *Reader, at Place) (list []string, in []Place, err error) {
+	t.Helper()
+	here, err := r.Read(at, nil, func(e tree.Entry, err error) bool {
+		if err != nil {
+			t.Errorf("%q: %v", e.Name, err)
+		}
+		list = append(list, string(e.Name))
+		if e.Folder {
+			in = append(in, Place{Path: strings.TrimPrefix(at.Path+"/"+string(e.Name), "/"), Name: string(e.Name), File: e.File()})
+		}
+		return true
+	})
+	for i := range in {
+		in[i].In = here
+	}
+	here.Keep(len(in))
+	return list, in, err
+}
+
+// TestAFolderIsFoundWhereItWasMoved renames folders between the reading of one and of
+// those in it. With room to keep them open, each is found by the folder it is in.
+// Without, a path that leads nowhere is an error, and only a folder that was deleted
+// from where it was is none.
+func TestAFolderIsFoundWhereItWasMoved(t *testing.T) {
+	tr := fstree.New(t)
+	tr.File("top/a/b/c/file", 1)
+	tr.File("top/a/b/gone/file", 1)
+	at := func(p string) string { return filepath.Join(tr.Path, p) }
+	do := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	top := on(t, at("top"), Options{}, false, false)
+	r := top.Reader()
+	_, in, err := names(t, r, Place{})
+	do(err)
+	a := in[0]
+	// Renamed in the folder it is in, which is looked through for it.
+	do(os.Rename(at("top/a"), at("top/a2")))
+	_, in, err = names(t, r, a)
+	if err != nil || len(in) != 1 {
+		t.Fatalf("a folder with another name: %v, %v", in, err)
+	}
+	b := in[0]
+	// Renamed above, and out of the top altogether: it is still read from a.
+	do(os.Rename(at("top/a2"), at("elsewhere")))
+	_, in, err = names(t, r, b)
+	if err != nil || len(in) != 2 {
+		t.Fatalf("a folder that moved along: %v, %v", in, err)
+	}
+	for _, p := range in {
+		if p.Name == "gone" {
+			do(os.RemoveAll(at("elsewhere/b/gone")))
+		}
+		list, _, err := names(t, r, p)
+		if want := map[string]int{"c": 1, "gone": 0}[p.Name]; err != nil || len(list) != want {
+			t.Errorf("%s: %q, %v", p.Name, list, err)
+		}
+	}
+
+	// The same with no room: the path is all there is.
+	do(os.Rename(at("elsewhere"), at("top/a")))
+	tr.File("top/a/b/gone/file", 1)
+	top.room.Store(0)
+	top.later = 0
+	_, in, err = names(t, r, Place{})
+	do(err)
+	_, in, err = names(t, r, in[0])
+	do(err)
+	b = in[0]
+	_, in, err = names(t, r, b)
+	if err != nil || len(in) != 2 {
+		t.Fatalf("by path: %v, %v", in, err)
+	}
+	for _, p := range in {
+		if p.Name == "gone" {
+			do(os.RemoveAll(at("top/a/b/gone")))
+			if list, _, err := names(t, r, p); err != nil || list != nil {
+				t.Errorf("a deleted folder: %q, %v", list, err)
+			}
+		}
+	}
+	do(os.Rename(at("top/a"), at("top/a2")))
+	if list, _, err := names(t, r, b); err != ErrMoved {
+		t.Errorf("a path that leads nowhere: %q, %v", list, err)
+	}
+	// A link in its place is not followed, and is no folder.
+	do(os.Symlink("a2", at("top/a")))
+	if list, _, err := names(t, r, b); err != ErrMoved {
+		t.Errorf("a link in the path: %q, %v", list, err)
 	}
 }
 
@@ -229,7 +325,8 @@ func TestReadClosesWhatItOpens(t *testing.T) {
 		before := open()
 		for range 20 {
 			read(t, r, "a/b/c")
-			_ = r.Read("a/b/gone", nil, nil)
+			here, _ := r.Read(Place{Path: "a/b/gone"}, nil, nil)
+			here.Keep(0)
 		}
 		if after := open(); after != before {
 			t.Errorf("%s: %d files open, %d before", s.name, after, before)
@@ -243,10 +340,11 @@ func TestReadStopsWhenToldTo(t *testing.T) {
 		tr.File(fmt.Sprint(i), 1)
 	}
 	n := 0
-	err := on(t, tr.Path, Options{}, false, false).Reader().Read("", nil, func(tree.Entry, error) bool {
+	here, err := on(t, tr.Path, Options{}, false, false).Reader().Read(Place{}, nil, func(tree.Entry, error) bool {
 		n++
 		return n < 3
 	})
+	here.Keep(0)
 	if err != nil || n != 3 {
 		t.Errorf("read %d names (%v), want 3", n, err)
 	}
@@ -273,5 +371,58 @@ func TestTimesAreReadOnlyWhenAskedFor(t *testing.T) {
 				t.Errorf("born %v", born)
 			}
 		})
+	}
+}
+
+// TestALongScanMakesRoomForMoreFolders keeps more folders open than there is room for
+// at first: the rest are opened by their paths, and after a while there is more room.
+func TestALongScanMakesRoomForMoreFolders(t *testing.T) {
+	tr := fstree.New(t)
+	tr.Dir("a/b")
+	top := on(t, tr.Path, Options{}, false, false)
+	if top.later <= 0 {
+		t.Skip("this process may not open more files")
+	}
+	r := top.Reader()
+	_, in, err := names(t, r, Place{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// keep reads the folder again and again, and leaves it open each time.
+	keep := func(n int) (kept []*Folder) {
+		for range n {
+			here, err := r.Read(Place{Path: "a", Name: "a", File: in[0].File, In: in[0].In}, nil, func(tree.Entry, error) bool { return true })
+			if err != nil {
+				t.Fatal(err)
+			}
+			here.Keep(1)
+			kept = append(kept, here)
+		}
+		return kept
+	}
+	all := keep(fewKept + 5)
+	if top.room.Load() != 0 || all[fewKept-1].fd < 0 || all[fewKept].fd >= 0 {
+		t.Errorf("room for %d more, the last two at %d and %d", top.room.Load(), all[fewKept-1].fd, all[fewKept].fd)
+	}
+	if top.grown.Load() {
+		t.Error("a short scan made more room")
+	}
+	top.opened = top.opened.Add(-2 * shortScan)
+	all = append(all, keep(1)...)
+	for wait := 0; top.room.Load() == 0; wait++ {
+		if wait > 5000 {
+			t.Fatal("no more room")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	all = append(all, keep(3)...)
+	if last := all[len(all)-1]; last.fd < 0 {
+		t.Error("the folder was not kept open with room for it")
+	}
+	for _, f := range all {
+		f.Leave()
+	}
+	if got := top.room.Load(); got != top.later+fewKept {
+		t.Errorf("room for %d after all were left, want %d", got, top.later+fewKept)
 	}
 }

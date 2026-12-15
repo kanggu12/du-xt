@@ -27,7 +27,16 @@ type Reader struct{}
 func (*Top) Reader() *Reader { return &Reader{} }
 
 // Read fails as Open does.
-func (*Reader) Read(string, Skip, Each) error { return errors.ErrUnsupported }
+func (*Reader) Read(Place, Skip, Each) (*Folder, error) { return nil, errors.ErrUnsupported }
+
+// Folder is a folder that was read.
+type Folder struct{}
+
+// Keep does nothing.
+func (*Folder) Keep(int) {}
+
+// Leave does nothing.
+func (*Folder) Leave() {}
 
 // Close does nothing.
 func (*Reader) Close() {}

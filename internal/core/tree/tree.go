@@ -46,6 +46,9 @@ type Entry struct {
 	UID, GID uint32
 }
 
+// File says which file it is.
+func (e Entry) File() File { return File{e.Dev, e.Ino} }
+
 // amount is the sizes of one folder as plain numbers.
 type amount struct{ disk, apparent, freed, inodes int64 }
 

@@ -76,9 +76,18 @@ has seen the large folders. Below them the newest folder comes first, which keep
 reader for each CPU, from 4 to 16, and `-j` sets the number; the first starts the others when it finds folders for
 them.
 
-A folder is opened by its path from the top with `openat2`, which refuses symbolic links in every part of it. Nobody can
-lead a running scan elsewhere by replacing a folder with a link. Without `statx` and `openat2` (Linux before 4.11 and 5.6,
-and some containers) duxt uses `fstatat`, and opens each part of the path on its own.
+A folder that has folders in it stays open until each of them was opened from it, by name and without following a
+symbolic link. So a scan finds them when a folder above gets another name meanwhile, as an unpacking program or a log
+rotation gives it, and nobody can lead it elsewhere by replacing a folder with a link. A folder whose own name is gone
+is looked for by its inode number in the folder it is in.
+
+That takes a file descriptor for each folder with others waiting in it. Up to 32 fit in the table that a program starts
+with. A scan that takes longer than 0.1 seconds and needs more makes room for 8,192, or a quarter of the limit for open
+files. It does so once and beside the readers, as the kernel waits for every processor when the table of a program with
+threads grows. Where there is no room, a folder is opened by its path from the top with `openat2`, which refuses links
+in every part of it. If that path leads nowhere and the folder above is not there either, what was in it may be
+anywhere, and the size is marked `≥`. Without `statx` and `openat2` (Linux before 4.11 and 5.6, and some containers)
+duxt uses `fstatat`, and opens each part of the path on its own.
 
 Only folders are kept (`core/tree`), in pages without pointers. A folder takes 64 bytes and its name. A folder's ID is
 higher than its parent's, so adding every folder to its parent is one pass from the last to the first.

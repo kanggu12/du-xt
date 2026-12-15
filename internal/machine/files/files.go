@@ -1,7 +1,11 @@
 // Package files reads folders: the names in them and the size of each.
 package files
 
-import "github.com/kanggu12/du-xt/internal/core/tree"
+import (
+	"errors"
+
+	"github.com/kanggu12/du-xt/internal/core/tree"
+)
 
 // Options say how to read.
 type Options struct {
@@ -14,6 +18,21 @@ type Options struct {
 	// Times asks for when each file was made and last written.
 	Times bool
 }
+
+// Place says where a folder below the top is. The zero value is the top.
+type Place struct {
+	// Path is the way to it from the top, and Name the last part.
+	Path, Name string
+	// File says which folder it was when its name was read.
+	File tree.File
+	// In is the folder that has it, as Read returned it.
+	In *Folder
+}
+
+// ErrMoved is for a folder that its path does not lead to any more, while the folder
+// it was in is not there either. It was deleted with that one, or is somewhere else
+// now.
+var ErrMoved = errors.New("moved or deleted during the scan, or a folder above it was")
 
 // Skip is asked about every name before it is measured, and leaves it out when it
 // returns true.

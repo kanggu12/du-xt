@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -28,12 +29,111 @@ type Top struct {
 	// readers can find out about openat2 at the same time.
 	noStatx   bool
 	noOpenat2 atomic.Bool
+	// room is how many more folders can be kept open now, and later how many
+	// more once there are numbers for them. grown is set when grow was started,
+	// and opened is when the top was.
+	room   atomic.Int64
+	later  int64
+	grown  atomic.Bool
+	opened time.Time
+}
+
+// Folder is a folder that was read. Those in it are opened from it by their names, so
+// that they are found when it, or a folder above it, gets another name in the
+// meantime. A path from the top would lead nowhere then.
+type Folder struct {
+	top *Top
+	// file says which folder it is, and first whether it is the top.
+	file  tree.File
+	first bool
+	// fd is the open folder. It is -1 when there was no room to keep it, and for
+	// the top, which is open for the whole scan as it is.
+	fd int
+	// left is how many of the folders in it are still to be opened, and searches
+	// how often it was looked through for one that had another name.
+	left, searches atomic.Int32
+}
+
+// maxKept is the most folders that are kept open, however many files a program may
+// have open. fewKept is how many fit beside the readers in the 64 that a program
+// starts with. For more, the kernel has to wait for every processor, which takes
+// longer than most scans.
+const (
+	maxKept = 8192
+	fewKept = 32
+)
+
+// shortScan is how long a scan has run before it makes room for more. A program waits
+// at its end for the kernel to be done, so a short scan would take twice as long.
+const shortScan = 100 * time.Millisecond
+
+// maxSearches limits how often one folder is looked through again. Every folder of a
+// large one can be deleted while it is read, and each would be a search.
+const maxSearches = 8
+
+// Keep says that n of the folders in it are still to be read. Each of them has to be
+// read, or given to Leave. It is called once, after Read.
+func (f *Folder) Keep(n int) {
+	if f == nil || f.fd < 0 {
+		return
+	}
+	if n > 0 && !f.first {
+		if f.top.room.Add(-1) >= 0 {
+			f.left.Store(int32(n))
+			return
+		}
+		f.top.room.Add(1)
+		f.top.grow(f.fd)
+	}
+	unix.Close(f.fd)
+	f.fd = -1
+}
+
+// grow makes room for more folders, once, beside the scan. Until it is there, folders
+// are opened by their paths. fd is any open file.
+func (t *Top) grow(fd int) {
+	if t.later == 0 || t.grown.Load() || time.Since(t.opened) < shortScan || t.grown.Swap(true) {
+		return
+	}
+	// One of its own: fd is closed by the time this runs.
+	fd, err := unix.FcntlInt(uintptr(fd), unix.F_DUPFD_CLOEXEC, 0)
+	if err != nil {
+		return
+	}
+	go func() {
+		defer unix.Close(fd)
+		// A number above all that are needed: the table grows to it in one
+		// step, and the readers go on meanwhile.
+		high, err := unix.FcntlInt(uintptr(fd), unix.F_DUPFD_CLOEXEC, int(t.later)+2*fewKept)
+		if err != nil {
+			return
+		}
+		unix.Close(high)
+		t.room.Add(t.later)
+	}()
+}
+
+// Leave says that a folder in it will not be read, or was opened.
+func (f *Folder) Leave() {
+	// Only one that is kept open counts them. The last closes it.
+	if f != nil && f.fd >= 0 && f.left.Add(-1) == 0 {
+		unix.Close(f.fd)
+		f.top.room.Add(1)
+	}
 }
 
 // Open measures the folder or file at path. It returns an error when there is
 // nothing to measure.
 func Open(path string, o Options) (*Top, error) {
-	t := &Top{opts: o, fd: -1}
+	t := &Top{opts: o, fd: -1, opened: time.Now()}
+	// A quarter of what the program may have open: the readers need some, and
+	// so does whoever runs several scans.
+	var limit unix.Rlimit
+	if unix.Getrlimit(unix.RLIMIT_NOFILE, &limit) == nil {
+		all := int64(min(limit.Cur/4, maxKept))
+		t.room.Store(min(all, fewKept))
+		t.later = max(all-fewKept, 0)
+	}
 	flags := unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC
 	nofollow := unix.AT_SYMLINK_NOFOLLOW
 	if o.Follow {
@@ -115,6 +215,92 @@ func (t *Top) cut(path string) (piece, rest string) {
 	return path[:at], path[at+1:]
 }
 
+// enter opens a folder. fd is -1 without an error for one that was deleted, or
+// replaced by something else, after its name was read.
+func (r *Reader) enter(at Place) (fd int, err error) {
+	t := r.top
+	if at.Path == "" {
+		return t.open("")
+	}
+	if at.In == nil {
+		return t.byPath(at)
+	}
+	// The folder it is in can be closed once this one is open.
+	defer at.In.Leave()
+	in := at.In.fd
+	if at.In.first {
+		in = t.fd
+	}
+	if in < 0 {
+		return t.byPath(at)
+	}
+	// One name from an open folder. O_NOFOLLOW is enough for one part.
+	const flags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
+	fd, err = retry(func() (int, error) { return unix.Openat(in, at.Name, flags, 0) })
+	if !gone(err) {
+		return fd, err
+	}
+	// It can have another name in the same folder.
+	if at.In.searches.Add(1) > maxSearches {
+		return -1, nil
+	}
+	name := r.find(in, at.File.Ino)
+	if name == "" {
+		return -1, nil
+	}
+	fd, err = retry(func() (int, error) { return unix.Openat(in, name, flags, 0) })
+	if gone(err) {
+		return -1, nil
+	}
+	return fd, err
+}
+
+// byPath opens a folder by its path from the top, for when there was no room to keep
+// open the one it is in.
+func (t *Top) byPath(at Place) (int, error) {
+	fd, err := t.open(at.Path)
+	// ELOOP is a part of the path that is a link now.
+	if !gone(err) && err != unix.ELOOP {
+		return fd, err
+	}
+	// When the folder it is in is still where it was, then this one is gone.
+	// Otherwise it may be anywhere, and so may be what is in it.
+	in, err := t.open(strings.TrimSuffix(strings.TrimSuffix(at.Path, at.Name), "/"))
+	if err != nil {
+		return -1, ErrMoved
+	}
+	defer unix.Close(in)
+	r := Reader{top: t}
+	if err := r.stat(in, "", unix.AT_EMPTY_PATH); err != nil || at.In == nil || at.In.file != r.entry().File() {
+		return -1, ErrMoved
+	}
+	return -1, nil
+}
+
+// find looks through an open folder for a folder by its inode number, and returns its
+// name, or "".
+func (r *Reader) find(in int, ino uint64) string {
+	// Not in itself: an open folder remembers how far it was read.
+	fd, err := retry(func() (int, error) { return unix.Openat(in, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0) })
+	if err != nil {
+		return ""
+	}
+	defer unix.Close(fd)
+	for {
+		n, err := retry(func() (int, error) { return unix.Getdents(fd, r.buf[:]) })
+		if err != nil || n == 0 {
+			return ""
+		}
+		for rest := r.buf[:n]; len(rest) > 0; {
+			size := binary.NativeEndian.Uint16(rest[direntSize:])
+			if name := unix.ByteSliceToString(rest[direntName:size]); binary.NativeEndian.Uint64(rest) == ino && name != "." && name != ".." {
+				return name
+			}
+			rest = rest[size:]
+		}
+	}
+}
+
 // open opens a folder by its path from the top.
 func (t *Top) open(path string) (int, error) {
 	if path == "" {
@@ -179,41 +365,42 @@ const (
 	direntName = 19
 )
 
-// Read calls each for every name in the folder at path, which is from the top and
-// empty for the top itself. skip may be nil. An error means that the folder could
-// not be read, or not to its end.
+// Read calls each for every name in a folder. skip may be nil. An error means that
+// the folder could not be read, or not to its end.
+//
+// here is the folder, for the places of those in it. It is open until its Keep is
+// called, and can be nil, which Keep takes as well.
 //
 // What is deleted during the scan is left out and is no error.
-func (r *Reader) Read(path string, skip Skip, each Each) error {
-	fd, err := r.top.open(path)
-	if gone(err) {
-		return nil
+func (r *Reader) Read(at Place, skip Skip, each Each) (here *Folder, err error) {
+	fd, err := r.enter(at)
+	if err != nil || fd < 0 {
+		return nil, err
 	}
-	if err != nil {
-		return err
-	}
-	defer unix.Close(fd)
 	if r.top.opts.OneFilesystem {
 		// Opening a folder can mount a filesystem on it.
-		if err := r.stat(fd, "", unix.AT_EMPTY_PATH); err != nil {
-			return err
+		err := r.stat(fd, "", unix.AT_EMPTY_PATH)
+		if err != nil || r.entry().Dev != r.top.Entry.Dev {
+			unix.Close(fd)
+			return nil, err
 		}
-		if r.entry().Dev != r.top.Entry.Dev {
-			return nil
-		}
+	}
+	here = &Folder{top: r.top, file: at.File, fd: fd}
+	if at.Path == "" {
+		here.first, here.file = true, r.top.Entry.File()
 	}
 	for {
 		n, err := retry(func() (int, error) { return unix.Getdents(fd, r.buf[:]) })
 		if gone(err) || (n == 0 && err == nil) {
-			return nil
+			return here, nil
 		}
 		if err != nil {
-			return err
+			return here, err
 		}
 		for rest := r.buf[:n]; len(rest) > 0; {
 			size := binary.NativeEndian.Uint16(rest[direntSize:])
-			if !r.name(fd, rest[:size], skip, each) {
-				return nil
+			if !r.name(here, rest[:size], skip, each) {
+				return here, nil
 			}
 			rest = rest[size:]
 		}
@@ -224,9 +411,9 @@ func (r *Reader) Read(path string, skip Skip, each Each) error {
 // replaced by something else, after its name was read.
 func gone(err error) bool { return err == unix.ENOENT || err == unix.ENOTDIR }
 
-// name measures one name in the folder fd and passes it on. d is its entry in the
-// folder. It returns false when each does.
-func (r *Reader) name(fd int, d []byte, skip Skip, each Each) bool {
+// name measures one name in a folder and passes it on. d is its entry in the folder.
+// It returns false when each does.
+func (r *Reader) name(here *Folder, d []byte, skip Skip, each Each) bool {
 	name := d[direntName:]
 	end := 0
 	for name[end] != 0 {
@@ -236,7 +423,7 @@ func (r *Reader) name(fd int, d []byte, skip Skip, each Each) bool {
 	if string(name) == "." || string(name) == ".." || (skip != nil && skip(name)) {
 		return true
 	}
-	err := r.measure(fd, name)
+	err := r.measure(here.fd, name)
 	if gone(err) {
 		return true
 	}

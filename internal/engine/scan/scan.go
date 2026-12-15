@@ -118,16 +118,12 @@ func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, err
 	if err != nil {
 		return nil, err
 	}
-	res, done := run(ctx, path, source{
+	res, _ := run(ctx, path, source{
 		top:     top.Entry,
 		refused: top.Refused,
 		reader:  func() reader { return top.Reader() },
+		close:   top.Close,
 	}, o, p)
-	// A reader that is still waiting for an answer needs the open folder. It
-	// stays open then, until the program ends.
-	if done {
-		top.Close()
-	}
 	return res, nil
 }
 
@@ -147,11 +143,14 @@ type source struct {
 	refused error
 	// reader makes a reader. Each goroutine has its own.
 	reader func() reader
+	// close ends the source. It is called once, when the last reader is done,
+	// which can be after the result is out.
+	close func()
 }
 
 // reader reads one folder at a time, as files.Reader does.
 type reader interface {
-	Read(path string, skip files.Skip, each files.Each) error
+	Read(at files.Place, skip files.Skip, each files.Each) (*files.Folder, error)
 	Close()
 }
 
@@ -175,7 +174,9 @@ func run(ctx context.Context, path string, src source, o Options, p *Progress) (
 	done = true
 	switch {
 	case !src.top.Folder:
+		src.close()
 	case src.refused != nil:
+		src.close()
 		var c tree.Contents
 		c.Miss(ledger.Unreadable)
 		s.tree.Fill(tree.Top, &c)
@@ -250,6 +251,9 @@ type job struct {
 	// dir is the path of the folder it is in, from the top. All folders found
 	// there share the one string.
 	dir, name string
+	// in is the folder it is in, and file says which folder this one is.
+	in   *files.Folder
+	file tree.File
 }
 
 // path is the folder's path from the top.
@@ -264,6 +268,7 @@ func (j job) path() string {
 func (s *scan) read(ctx context.Context, src source) (done bool) {
 	// Told now and not only by the goroutine below: ctx may have ended already.
 	if ctx.Err() != nil {
+		src.close()
 		return true
 	}
 	defer context.AfterFunc(ctx, s.stop)()
@@ -284,6 +289,14 @@ func (s *scan) read(ctx context.Context, src source) (done bool) {
 			defer s.mu.Unlock()
 			// The last one ends the scan. Only a running reader starts another.
 			if s.running--; s.running == 0 {
+				// A scan that was stopped leaves folders that nobody reads.
+				for _, list := range [][]job{s.shallow, s.deep} {
+					for _, j := range list {
+						j.in.Leave()
+					}
+				}
+				s.shallow, s.deep = nil, nil
+				src.close()
 				close(all)
 			}
 		}()
@@ -388,6 +401,7 @@ type worker struct {
 	names    []byte
 	ends     []int
 	places   []int
+	files    []tree.File
 	missed   Problem
 }
 
@@ -407,7 +421,7 @@ func (w *worker) run() {
 func (w *worker) folder(j job, found []job) []job {
 	path := j.path()
 	w.contents.Reset()
-	w.names, w.ends, w.places, w.missed = w.names[:0], w.ends[:0], w.places[:0], Problem{}
+	w.names, w.ends, w.places, w.files, w.missed = w.names[:0], w.ends[:0], w.places[:0], w.files[:0], Problem{}
 	keep := j.depth < w.o.FilesTo
 	var inodes, disk int64
 	var skip files.Skip
@@ -415,7 +429,7 @@ func (w *worker) folder(j job, found []job) []job {
 		dir := strings.TrimRight(Join(w.path, path), "/") + "/"
 		skip = func(name []byte) bool { return w.o.Exclude.Match(dir, name) }
 	}
-	err := w.src.Read(path, skip, func(e tree.Entry, err error) bool {
+	here, err := w.src.Read(files.Place{Path: path, Name: j.name, File: j.file, In: j.in}, skip, func(e tree.Entry, err error) bool {
 		if err != nil {
 			w.contents.Miss(ledger.Unreadable)
 			if w.missed.Names++; w.missed.Err == nil {
@@ -427,9 +441,10 @@ func (w *worker) folder(j job, found []job) []job {
 			w.places = append(w.places, w.contents.Len())
 			w.names = append(w.names, e.Name...)
 			w.ends = append(w.ends, len(w.names))
+			w.files = append(w.files, e.File())
 		}
 		// A mount can show the top inside itself.
-		if f := (tree.File{Dev: e.Dev, Ino: e.Ino}); w.o.Others != nil && w.o.Others[f] && f != w.top {
+		if f := e.File(); w.o.Others != nil && w.o.Others[f] && f != w.top {
 			w.meet(f)
 		}
 		w.contents.Add(e, keep)
@@ -451,15 +466,17 @@ func (w *worker) folder(j job, found []job) []job {
 	}
 	first, ok := w.tree.Fill(j.id, &w.contents)
 	if !ok {
+		here.Keep(0)
 		return found
 	}
+	here.Keep(len(w.ends))
 	w.progress.Inodes.Add(inodes)
 	w.progress.Disk.Add(disk)
 	w.progress.where.Store(&path)
 	// One string for all names, which the jobs take their parts of.
 	names, from := string(w.names), 0
 	for i, end := range w.ends {
-		found = append(found, job{id: first + tree.ID(w.places[i]), depth: j.depth + 1, dir: path, name: names[from:end]})
+		found = append(found, job{id: first + tree.ID(w.places[i]), depth: j.depth + 1, dir: path, name: names[from:end], in: here, file: w.files[i]})
 		from = end
 	}
 	return found

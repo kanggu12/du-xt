@@ -185,18 +185,18 @@ type made struct {
 }
 
 func (m made) source() source {
-	return source{top: tree.Entry{Name: []byte("top"), Folder: true, Disk: 1}, reader: func() reader { return m }}
+	return source{top: tree.Entry{Name: []byte("top"), Folder: true, Disk: 1}, reader: func() reader { return m }, close: func() {}}
 }
 
 func (m made) Close() {}
 
-func (m made) Read(path string, skip files.Skip, each files.Each) error {
+func (m made) Read(at files.Place, skip files.Skip, each files.Each) (*files.Folder, error) {
 	if m.before != nil {
-		if err := m.before(path); err != nil {
-			return err
+		if err := m.before(at.Path); err != nil {
+			return nil, err
 		}
 	}
-	for _, n := range m.folders[path] {
+	for _, n := range m.folders[at.Path] {
 		var err error
 		if strings.HasPrefix(n, "!") {
 			err = syscall.EACCES
@@ -206,7 +206,7 @@ func (m made) Read(path string, skip files.Skip, each files.Each) error {
 			break
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 func TestTheFirstLevelsAreReadFirst(t *testing.T) {
@@ -356,5 +356,104 @@ func TestRunOnAClosedFolder(t *testing.T) {
 	}
 	if len(res.Problems) != 1 || res.Problems[0].Path != p || !errors.Is(res.Problems[0].Err, syscall.EACCES) || res.Left != 0 {
 		t.Errorf("problems %v, left %d", res.Problems, res.Left)
+	}
+}
+
+// hook is the real reader with something done before each folder.
+type hook struct {
+	*files.Reader
+	before func(path string)
+}
+
+func (h hook) Read(at files.Place, skip files.Skip, each files.Each) (*files.Folder, error) {
+	h.before(at.Path)
+	return h.Reader.Read(at, skip, each)
+}
+
+// hooked is a folder as a source that does something before each folder in it is read.
+func hooked(t *testing.T, path string, before func(path string)) source {
+	t.Helper()
+	top, err := files.Open(path, files.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return source{top: top.Entry, reader: func() reader { return hook{top.Reader(), before} }, close: top.Close}
+}
+
+// TestAFolderRenamedDuringTheScanIsMeasured renames a folder high up between the
+// reading of it and of what is in it. Nothing left the folder that is measured.
+func TestAFolderRenamedDuringTheScanIsMeasured(t *testing.T) {
+	tr := fstree.New(t)
+	for _, name := range []string{"one", "two", "three"} {
+		tr.File("work/data/"+name+"/deep/file", 50_000)
+	}
+	tr.Settle()
+	whole, err := Run(t.Context(), tr.Path, Options{}, &Progress{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Before each of these is read, the folder above has another name.
+	for _, at := range []string{"work", "work/data", "work/data/two", "work/data/two/deep"} {
+		from, to := filepath.Join(tr.Path, "work"), filepath.Join(tr.Path, "done")
+		src := hooked(t, tr.Path, func(p string) {
+			if p == at {
+				if err := os.Rename(from, to); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+		res, _ := run(t.Context(), tr.Path, src, Options{Readers: 1}, &Progress{})
+		if got, want := res.Tree.Sizes(tree.Top).Disk, whole.Tree.Sizes(tree.Top).Disk; got != want || len(res.Problems) > 0 {
+			t.Errorf("renamed before %s was read: %v, want %v (%v)", at, got, want, res.Problems)
+		}
+		if err := os.Rename(to, from); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestAScanLeavesNoFolderOpen counts the open files after scans that ended, that were
+// stopped with folders left to read, and that had a reader come back late.
+func TestAScanLeavesNoFolderOpen(t *testing.T) {
+	tr := fstree.New(t)
+	for i := range 60 {
+		tr.File(fmt.Sprintf("a%d/b/c/d/file", i), 1)
+		tr.File(fmt.Sprintf("a%d/b/e/file", i), 1)
+	}
+	open := func() int {
+		names, err := os.ReadDir("/proc/self/fd")
+		if err != nil {
+			t.Skip(err)
+		}
+		return len(names)
+	}
+	before := open()
+	if _, err := Run(t.Context(), tr.Path, Options{}, &Progress{}); err != nil {
+		t.Fatal(err)
+	}
+	if after := open(); after != before {
+		t.Errorf("a whole scan: %d files open, %d before", after, before)
+	}
+
+	ctx, stop := context.WithCancel(t.Context())
+	var late sync.WaitGroup
+	late.Add(1)
+	closed := make(chan struct{})
+	src := hooked(t, tr.Path, func(p string) {
+		if p == "a7/b/c" {
+			stop()
+			// Back only when the result is out.
+			late.Wait()
+		}
+	})
+	end := src.close
+	src.close = func() { end(); close(closed) }
+	if _, done := run(ctx, tr.Path, src, Options{Readers: 3}, &Progress{}); done {
+		t.Error("the scan waited for the reader")
+	}
+	late.Done()
+	<-closed
+	if after := open(); after != before {
+		t.Errorf("a stopped scan: %d files open, %d before", after, before)
 	}
 }
