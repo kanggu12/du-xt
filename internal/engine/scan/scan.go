@@ -435,11 +435,17 @@ type ranked struct {
 	e    tree.Entry
 }
 
+// after reports whether a file comes after another one. Files of one rank go by name, so
+// that the same ones are kept whatever order the folder has them in.
+func (a ranked) after(b ranked) bool {
+	return a.rank < b.rank || a.rank == b.rank && bytes.Compare(a.e.Name, b.e.Name) > 0
+}
+
 // keep counts a file, and keeps it on its own when it is one of the first by its rank.
 // The one that has to go for it is counted in the folder.
 func (w *worker) keep(e tree.Entry) {
 	rank := w.o.Rank(e)
-	if n := len(w.first); rank <= 0 || n == w.o.FilesMost && rank <= w.first[0].rank {
+	if n := len(w.first); rank <= 0 || n == w.o.FilesMost && !w.first[0].after(ranked{rank, e}) {
 		if rank > 0 {
 			w.dropped.Add(1)
 		}
@@ -451,7 +457,7 @@ func (w *worker) keep(e tree.Entry) {
 	// first is a heap with the last of them on top.
 	if len(w.first) < w.o.FilesMost {
 		w.first = append(w.first, ranked{rank, e})
-		for i := len(w.first) - 1; i > 0 && w.first[i].rank < w.first[(i-1)/2].rank; i = (i - 1) / 2 {
+		for i := len(w.first) - 1; i > 0 && w.first[i].after(w.first[(i-1)/2]); i = (i - 1) / 2 {
 			w.first[i], w.first[(i-1)/2] = w.first[(i-1)/2], w.first[i]
 		}
 		return
@@ -460,17 +466,17 @@ func (w *worker) keep(e tree.Entry) {
 	w.contents.Add(w.first[0].e, false)
 	w.first[0] = ranked{rank, e}
 	for i := 0; ; {
-		least := i
+		last := i
 		for _, kid := range []int{2*i + 1, 2*i + 2} {
-			if kid < len(w.first) && w.first[kid].rank < w.first[least].rank {
-				least = kid
+			if kid < len(w.first) && w.first[kid].after(w.first[last]) {
+				last = kid
 			}
 		}
-		if least == i {
+		if last == i {
 			return
 		}
-		w.first[i], w.first[least] = w.first[least], w.first[i]
-		i = least
+		w.first[i], w.first[last] = w.first[last], w.first[i]
+		i = last
 	}
 }
 

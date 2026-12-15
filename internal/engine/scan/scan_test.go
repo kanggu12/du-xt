@@ -520,8 +520,8 @@ func TestOnlyTheFirstFilesAreKept(t *testing.T) {
 		var sum int64
 		for i, f := range kept {
 			sum += f.disk
-			// Files of one size can stand for each other.
-			if f.disk != whole[i].disk {
+			// Of files of one size, the first by name.
+			if f != whole[i] {
 				t.Errorf("most %d: %v in place %d, want %v", most, f, i, whole[i])
 			}
 		}
