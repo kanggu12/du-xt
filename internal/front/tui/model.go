@@ -360,9 +360,20 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 	case "s":
 		m.order = (m.order + 1) % 3
 		m.sel[dir], m.off[dir] = 0, 0
+		// Each folder above keeps the one opened from it selected, wherever
+		// the new order puts it.
+		for i, id := range m.stack[:len(m.stack)-1] {
+			for j, r := range m.rowsOf(id) {
+				if !r.files && r.id == m.stack[i+1] {
+					m.sel[id] = j
+				}
+			}
+		}
 	case "n":
 		m.mode, m.watch, m.watchErr, m.looks = modeNow, nil, nil, nil
-		return m, m.look()
+		// The command changes m, so it is made before m is returned.
+		cmd := m.look()
+		return m, cmd
 	case "?":
 		m.mode, m.helpOff = modeHelp, 0
 	case "r":

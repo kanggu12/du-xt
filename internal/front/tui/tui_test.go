@@ -605,3 +605,15 @@ func TestTheRowsAreWorkedOutOnce(t *testing.T) {
 		t.Error("another scan kept the rows of the last")
 	}
 }
+
+// TestSortingKeepsTheWayBack sorts in a folder opened from another: back in
+// that one, the folder opened is still the one selected.
+func TestSortingKeepsTheWayBack(t *testing.T) {
+	m := screen(t, 120, 32)
+	m, _ = press(t, m, "down", "down", "right")
+	opened := m.dir()
+	m, _ = press(t, m, "s", "left")
+	if r, _ := m.selected(); r.id != opened {
+		t.Errorf("back from %q, %q is selected", m.res.Tree.Name(opened), r.name)
+	}
+}
