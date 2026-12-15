@@ -617,3 +617,22 @@ func TestSortingKeepsTheWayBack(t *testing.T) {
 		t.Errorf("back from %q, %q is selected", m.res.Tree.Name(opened), r.name)
 	}
 }
+
+// TestOneReadOfTheDiskAtATime asks for reads of the disk while one is out,
+// as a filesystem that stops answering leaves it.
+func TestOneReadOfTheDiskAtATime(t *testing.T) {
+	m := screen(t, 120, 32)
+	m.diskOK = true
+	if m.readUsage() == nil {
+		t.Fatal("no read")
+	}
+	if m.readUsage() != nil {
+		t.Error("a second read while the first is out")
+	}
+	// A read that failed comes back too, and the next can start.
+	next, _ := m.Update(usageMsg{err: errors.New("stale file handle")})
+	m = next.(model)
+	if m.readUsage() == nil || len(m.samples) != 0 {
+		t.Errorf("after a failed read: %d samples", len(m.samples))
+	}
+}

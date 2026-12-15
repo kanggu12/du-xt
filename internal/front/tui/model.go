@@ -59,8 +59,9 @@ type (
 	}
 	// usageMsg is how full it was at a moment.
 	usageMsg struct {
-		at time.Time
-		u  mounts.Usage
+		at  time.Time
+		u   mounts.Usage
+		err error
 	}
 	// watchedMsg is one look of the now screen, of the round it was asked in.
 	watchedMsg struct {
@@ -116,6 +117,9 @@ type model struct {
 	unwatch  context.CancelFunc
 	// looks are what each look so far grew.
 	looks []look
+	// reading is set while a read of the disk's space is out: a filesystem
+	// that stops answering then holds one goroutine, not one a second.
+	reading bool
 	// cache keeps the rows of each folder in each order for one tree: the
 	// table, the pane and every key ask for them, and a folder can have a
 	// hundred thousand.
@@ -197,18 +201,18 @@ func (m model) findDisk() tea.Cmd {
 	}
 }
 
-// readUsage reads how full the disk is.
-func (m model) readUsage() tea.Cmd {
-	if !m.diskOK {
+// readUsage reads how full the disk is, unless a read is still out. It is
+// called on a model that is then kept, which knows the read is out.
+func (m *model) readUsage() tea.Cmd {
+	if !m.diskOK || m.reading {
 		return nil
 	}
+	m.reading = true
 	b, d := m.b, m.disk
 	return func() tea.Msg {
 		u, err := b.Usage(d)
-		if err != nil {
-			return nil
-		}
-		return usageMsg{b.Now(), u}
+		// A failed read comes back too, so the next can start.
+		return usageMsg{b.Now(), u, err}
 	}
 }
 
@@ -255,8 +259,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.stack, m.sel, m.off = []tree.ID{tree.Top}, map[tree.ID]int{}, map[tree.ID]int{}
 	case diskMsg:
 		m.disk, m.diskOK = msg.d, msg.err == nil
-		return m, m.readUsage()
+		// The command changes m, so it is made before m is returned.
+		cmd := m.readUsage()
+		return m, cmd
 	case usageMsg:
+		m.reading = false
+		if msg.err != nil {
+			return m, nil
+		}
 		m.samples = append(m.samples, sample{msg.at, msg.u.Used, msg.u.Free})
 		// Ten seconds back are enough for a rate, and keep it current.
 		for len(m.samples) > 11 {

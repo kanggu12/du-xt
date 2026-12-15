@@ -16,10 +16,14 @@ func Snapshot(b Backend, top string, w, h int, dark bool, keys []string) (string
 	m.width, m.height, m.th = w, h, NewTheme(dark)
 	m = step(m, m.measure())
 	m = step(m, m.findDisk())
+	// step leaves the read the disk asks for untaken: the reads below are
+	// the ones the frame shows.
+	m.reading = false
 	// Eleven reads, a second apart on the demo's clock: the rate needs ten
 	// seconds.
 	for range 11 {
-		m = step(m, m.readUsage())
+		cmd := m.readUsage()
+		m = step(m, cmd)
 	}
 	for _, k := range keys {
 		// wait lets the now screen take one more look.
