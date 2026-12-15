@@ -18,6 +18,7 @@ import (
 	"hash/crc32"
 	"io"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
@@ -190,7 +191,10 @@ func Write(out io.Writer, h Header, folders Source) (n int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	e := &encoder{w: bufio.NewWriterSize(z, 64<<10), sum: crc32.NewIEEE()}
+	// Half of the work is the compression, which another CPU can do meanwhile.
+	b := newBeside(z)
+	defer b.end()
+	e := &encoder{w: bufio.NewWriterSize(b, 64<<10), sum: crc32.NewIEEE()}
 	e.text([]byte(h.Top))
 	e.varint(h.At.UnixNano())
 	e.flag(h.Complete)
@@ -239,7 +243,62 @@ func Write(out io.Writer, h Header, folders Source) (n int, err error) {
 	if err := e.w.Flush(); err != nil {
 		return 0, err
 	}
+	if err := b.end(); err != nil {
+		return 0, err
+	}
 	return n, z.Close()
+}
+
+// besideWriter is a writer that hands what it is given to another one in a goroutine of its own.
+type besideWriter struct {
+	// full are the parts to write, and free those that can be filled again.
+	full, free chan []byte
+	done       chan struct{}
+	// err is the first error, to be read after done or from failed.
+	err    error
+	failed atomic.Bool
+	closed bool
+}
+
+// newBeside starts writing to out. end has to be called.
+func newBeside(out io.Writer) *besideWriter {
+	const parts = 4
+	b := &besideWriter{full: make(chan []byte, parts), free: make(chan []byte, parts), done: make(chan struct{})}
+	for range parts {
+		b.free <- nil
+	}
+	go func() {
+		defer close(b.done)
+		for part := range b.full {
+			// After an error the rest is only taken, so that nobody waits.
+			if b.err == nil {
+				if _, b.err = out.Write(part); b.err != nil {
+					b.failed.Store(true)
+				}
+			}
+			b.free <- part
+		}
+	}()
+	return b
+}
+
+// Write hands a copy on. An error is one of an earlier part.
+func (b *besideWriter) Write(p []byte) (int, error) {
+	if b.failed.Load() {
+		return 0, b.end()
+	}
+	b.full <- append((<-b.free)[:0], p...)
+	return len(p), nil
+}
+
+// end waits until everything is written, and returns the first error.
+func (b *besideWriter) end() error {
+	if !b.closed {
+		b.closed = true
+		close(b.full)
+	}
+	<-b.done
+	return b.err
 }
 
 // encoder writes the parts of a file and keeps its check.

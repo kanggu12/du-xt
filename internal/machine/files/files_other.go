@@ -4,6 +4,7 @@ package files
 
 import (
 	"errors"
+	"os"
 
 	"github.com/kanggu12/du-xt/internal/core/tree"
 )
@@ -49,3 +50,9 @@ func (*Reader) Close() {}
 
 // Dated fails as Open does.
 func Dated(string) (bool, error) { return false, errors.ErrUnsupported }
+
+// Unnamed fails as Open does: the caller gives the file a name then.
+func Unnamed(string, uint32, string) (*os.File, error) { return nil, errors.ErrUnsupported }
+
+// Name is not reached without Unnamed.
+func Name(*os.File, string) error { return errors.ErrUnsupported }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
+	"github.com/kanggu12/du-xt/internal/machine/files"
 )
 
 // Store is a folder of saved scans: one folder in it for each folder scanned,
@@ -77,9 +78,9 @@ func escape(path string) string {
 	return name[:longest-33] + "~" + hex.EncodeToString(sum[:16])
 }
 
-// Draft is a saved scan being written. It is under a temporary name until Keep gives
-// it its own, so that a write that fails, most often on a full disk, harms no older
-// file and leaves nothing behind.
+// Draft is a saved scan being written. It has no name until Keep gives it one, or a
+// temporary one where the filesystem knows no files without, so that a write that fails,
+// most often on a full disk, harms no older file and leaves nothing behind.
 type Draft struct {
 	*os.File
 	// path is the name it gets, and temp whether it has another until then.
@@ -88,6 +89,8 @@ type Draft struct {
 	// stored is set in the store, where the folder it is in is duxt's own, and over
 	// when there is a file that it is to be copied into.
 	stored, over bool
+	// unnamed is set while it has no name at all.
+	unnamed bool
 }
 
 // drafting starts the name of a draft in the store, and stale is the age at which one
@@ -112,11 +115,15 @@ func (s Store) Create(top string, at time.Time) (*Draft, error) {
 			}
 		}
 	}
+	path := filepath.Join(dir, at.UTC().Format(stamp)+ext)
+	if f, err := files.Unnamed(dir, 0o600, path); err == nil {
+		return &Draft{File: f, path: path, stored: true, unnamed: true}, nil
+	}
 	f, err := os.CreateTemp(dir, drafting+"*")
 	if err != nil {
 		return nil, err
 	}
-	return &Draft{File: f, path: filepath.Join(dir, at.UTC().Format(stamp)+ext), temp: true, stored: true}, nil
+	return &Draft{File: f, path: path, temp: true, stored: true}, nil
 }
 
 // CreateAt starts the file for a scan under a name of the caller's. A file that is there
@@ -136,15 +143,16 @@ func CreateAt(name string) (*Draft, error) {
 			return nil, &fs.PathError{Op: "create", Path: name, Err: reason(err)}
 		}
 		old.Close()
-		f, err := beside(name)
+		f, temp, err := beside(name)
 		if errors.Is(err, fs.ErrPermission) {
+			temp = true
 			// A file can be writable in a folder that is not.
 			f, err = os.CreateTemp("", drafting+"*")
 		}
 		if err != nil {
 			return nil, &fs.PathError{Op: "create", Path: name, Err: reason(err)}
 		}
-		return &Draft{File: f, path: name, temp: true, over: true}, nil
+		return &Draft{File: f, path: name, temp: temp, over: true}, nil
 	case !errors.Is(err, fs.ErrNotExist):
 		return nil, err
 	}
@@ -159,19 +167,23 @@ func CreateAt(name string) (*Draft, error) {
 		}
 		name = to
 	}
-	f, err := beside(name)
+	f, temp, err := beside(name)
 	if err != nil {
 		return nil, &fs.PathError{Op: "create", Path: name, Err: reason(err)}
 	}
-	return &Draft{File: f, path: name, temp: true}, nil
+	return &Draft{File: f, path: name, temp: temp, unnamed: !temp}, nil
 }
 
-// beside makes a draft in the folder of a file. The program and the time make a name of its
-// own. os.CreateTemp would let only the owner read it, and this is to be a file as any
-// other.
-func beside(name string) (*os.File, error) {
+// beside makes a draft in the folder of a file. temp is set when it needs a name there. The
+// program and the time make one of its own then. os.CreateTemp would let only the owner
+// read it, and this is to be a file as any other.
+func beside(name string) (f *os.File, temp bool, err error) {
+	if f, err := files.Unnamed(filepath.Dir(name), 0o666, name); err == nil {
+		return f, false, nil
+	}
 	draft := filepath.Join(filepath.Dir(name), fmt.Sprintf("%s%d-%d", drafting, os.Getpid(), time.Now().UnixNano()))
-	return os.OpenFile(draft, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
+	f, err = os.OpenFile(draft, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
+	return f, true, err
 }
 
 // reason is the system's own word in an error about a file.
@@ -240,7 +252,7 @@ func (d *Draft) Write(b []byte) (int, error) {
 
 // Keep gives the file its name, and returns it.
 func (d *Draft) Keep() (string, error) {
-	if !d.temp {
+	if !d.temp && !d.over && !d.unnamed {
 		return d.path, d.Close()
 	}
 	if d.over {
@@ -254,6 +266,16 @@ func (d *Draft) Keep() (string, error) {
 	// What was written is on the disk before it has its name, so a crash leaves
 	// a whole file or a draft. A full disk can say so only here.
 	err := d.Sync()
+	if d.unnamed {
+		if err == nil {
+			err = d.name()
+		}
+		d.Close()
+		if err != nil {
+			return "", d.named(err)
+		}
+		return d.path, nil
+	}
 	if closing := d.Close(); err == nil {
 		err = closing
 	}
@@ -265,6 +287,20 @@ func (d *Draft) Keep() (string, error) {
 		return "", d.named(err)
 	}
 	return d.path, nil
+}
+
+// name gives a draft without one its name. Another file can have it by now, and without
+// /proc there is no way to it: the scan is copied then.
+func (d *Draft) name() error {
+	if files.Name(d.File, d.path) == nil {
+		return nil
+	}
+	f, err := os.OpenFile(d.path, os.O_WRONLY|os.O_CREATE, 0o666)
+	if err != nil {
+		return err
+	}
+	f.Close()
+	return d.copyOver()
 }
 
 // Drop ends a draft that could not be written, and takes its space back.

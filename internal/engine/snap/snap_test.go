@@ -651,21 +651,103 @@ func TestAFailedSaveHarmsNothing(t *testing.T) {
 	if got := left(s.Dir); got != nil {
 		t.Errorf("left in the store: %q", got)
 	}
-	var drafts []string
-	for _, age := range []time.Duration{time.Hour, 25 * time.Hour} {
-		f, err := s.Create("/data", time.Now())
-		if err != nil {
+	// Those of a filesystem where every file has a name.
+	if err := os.MkdirAll(s.folder("/data"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, age := range map[string]time.Duration{".saving-new": time.Hour, ".saving-old": 25 * time.Hour} {
+		at := filepath.Join(s.folder("/data"), name)
+		if err := errors.Join(os.WriteFile(at, nil, 0o600), os.Chtimes(at, time.Time{}, time.Now().Add(-age))); err != nil {
 			t.Fatal(err)
 		}
-		f.Close()
-		os.Chtimes(f.Name(), time.Time{}, time.Now().Add(-age))
-		drafts = append(drafts, f.Name())
 	}
 	if f, err = s.Create("/data", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	f.Drop()
-	if got := left(s.folder("/data")); !slices.Equal(got, []string{filepath.Base(drafts[0])}) {
+	if got := left(s.folder("/data")); !slices.Equal(got, []string{".saving-new"}) {
 		t.Errorf("left of the drafts: %q", got)
 	}
+}
+
+// TestADraftHasNoNameUntilItIsKept writes a new scan and one over a file: nobody can see
+// either before it is whole, so a program that is killed leaves nothing.
+func TestADraftHasNoNameUntilItIsKept(t *testing.T) {
+	dir := t.TempDir()
+	older := filepath.Join(dir, "older.duxt")
+	if err := os.WriteFile(older, []byte("older"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{older, filepath.Join(dir, "new.duxt")} {
+		before, _ := os.ReadDir(dir)
+		f, err := CreateAt(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.temp {
+			t.Skip("every file has a name on this filesystem")
+		}
+		f.Write([]byte("newer"))
+		if now, _ := os.ReadDir(dir); len(now) != len(before) {
+			t.Errorf("%d names while it is written, and %d before", len(now), len(before))
+		}
+		// Somebody else is quicker.
+		if name != older {
+			if err := os.WriteFile(name, []byte("a longer one from another program"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if at, err := f.Keep(); err != nil || at != name {
+			t.Errorf("%q, %v", at, err)
+		}
+		if b, _ := os.ReadFile(name); string(b) != "newer" {
+			t.Errorf("%s has %q", name, b)
+		}
+	}
+}
+
+// TestCompressionBesideTellsItsErrors writes many parts to a writer that fails at one of them,
+// and to one that does not.
+func TestCompressionBesideTellsItsErrors(t *testing.T) {
+	for _, after := range []int{1000, 40, 0} {
+		w := &failingAfter{left: after}
+		b := newBeside(w)
+		part, sent := make([]byte, 100), 0
+		for i := range 100 {
+			for j := range part {
+				part[j] = byte(i)
+			}
+			if _, err := b.Write(part); err != nil {
+				break
+			}
+			sent++
+		}
+		err := b.end()
+		if (err != nil) != (after < 100) || b.end() != err {
+			t.Errorf("after %d: %v", after, err)
+		}
+		// What was handed over is not changed by the next part.
+		for i, p := range w.got {
+			if p[0] != byte(i) || p[99] != byte(i) {
+				t.Errorf("part %d has %d and %d", i, p[0], p[99])
+			}
+		}
+		if err == nil && len(w.got) != 100 {
+			t.Errorf("%d parts of %d", len(w.got), sent)
+		}
+	}
+}
+
+// failingAfter takes so many parts and then fails.
+type failingAfter struct {
+	left int
+	got  [][]byte
+}
+
+func (f *failingAfter) Write(p []byte) (int, error) {
+	if f.left--; f.left < 0 {
+		return 0, errors.New("no more")
+	}
+	f.got = append(f.got, bytes.Clone(p))
+	return len(p), nil
 }
