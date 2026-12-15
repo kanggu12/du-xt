@@ -39,6 +39,21 @@ jobs:
         run: make compare
         env:
           COMPARE_ALL: 1
+      # Each subvolume has a device number of its own, which no other filesystem
+      # here does. A loop device needs the runner's root.
+      - name: one Btrfs disk with two subvolumes
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          command -v mkfs.btrfs >/dev/null || sudo apt-get install -y btrfs-progs
+          truncate -s 512M "$RUNNER_TEMP/disk.img"
+          mkfs.btrfs -q "$RUNNER_TEMP/disk.img"
+          sudo mkdir -p /mnt/disk /mnt/home
+          sudo mount -o loop "$RUNNER_TEMP/disk.img" /mnt/disk
+          sudo btrfs subvolume create /mnt/disk/home
+          sudo mount -o subvol=home "$(findmnt -no SOURCE /mnt/disk)" /mnt/home
+          go test -c -o "$RUNNER_TEMP/compare.test" ./test/compare
+          sudo DUXT_BTRFS=/mnt/disk:/mnt/home "$RUNNER_TEMP/compare.test" -test.v -test.run Subvolumes | tee "$RUNNER_TEMP/btrfs.txt"
+          grep -q -- '--- PASS: TestDuxtTakesSubvolumesForOneDisk' "$RUNNER_TEMP/btrfs.txt"
       - name: fuzzing, 10s per target
         run: make fuzz FUZZTIME=10s
       - name: known vulnerabilities in the code the program reaches
