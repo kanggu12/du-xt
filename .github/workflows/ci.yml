@@ -92,6 +92,8 @@ jobs:
         run: |
           v=$(sed -n 's/^release="\(.*\)"$/\1/p' build/installers/linux-installer.sh)
           test -n "$v"
+          # The checksums list the installer under the name it is published as.
+          grep -q " du-xt-${v#v}-linux-installer.sh\$" dist/du-xt-"${v#v}"-checksums.txt
           mkdir -p "$RUNNER_TEMP/rel/$v"
           cp dist/*.tar.gz dist/*-checksums.txt "$RUNNER_TEMP/rel/$v/"
           DUXT_BASE_URL="file://$RUNNER_TEMP/rel" DUXT_BIN_DIR="$RUNNER_TEMP/bin" sh build/installers/linux-installer.sh
