@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,6 +16,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/kanggu12/du-xt/internal/core/ledger"
+	"github.com/kanggu12/du-xt/internal/core/tree"
 	"github.com/kanggu12/du-xt/internal/engine/scan"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/front/report"
@@ -308,9 +311,16 @@ func strip(lines []string) []string {
 // screen is the demo's main screen, measured, as a model.
 func screen(t *testing.T, w, h int) model {
 	t.Helper()
-	m := newModel(context.Background(), NewDemo(), "/srv")
+	return screenOf(t, NewDemo(), w, h)
+}
+
+// screenOf is the main screen of a backend.
+func screenOf(t *testing.T, b Backend, w, h int) model {
+	t.Helper()
+	m := newModel(context.Background(), b, "/srv")
 	m.width, m.height = w, h
-	m = step(m, m.measure())
+	cmd := m.measure()
+	m = step(m, cmd)
 	if m.res == nil {
 		t.Fatal("not measured")
 	}
@@ -552,5 +562,46 @@ func TestTheMachineIsMeasured(t *testing.T) {
 	// It was made a moment ago, so it is new.
 	if !strings.Contains(plain, "+256K") && !strings.Contains(plain, "+260K") {
 		t.Errorf("what is new is not shown:\n%s", plain)
+	}
+}
+
+// broad is the demo with a folder of n old subfolders in place of its own.
+type broad struct {
+	*Demo
+	n int
+}
+
+// Scan makes the folder of n subfolders, each read and empty.
+func (w broad) Scan(_ context.Context, path string, o scan.Options, _ *scan.Progress) (*scan.Result, error) {
+	t := tree.New(tree.Entry{Name: []byte(path), Folder: true, Disk: 4096}, tree.Options{Since: o.Since, Files: true})
+	c := t.Contents()
+	for i := range w.n {
+		c.Add(tree.Entry{Name: fmt.Appendf(nil, "d%06d", i), Folder: true, Disk: int64(4096 * (i + 1))}, false)
+	}
+	first, _ := t.Fill(tree.Top, &c)
+	for i := range w.n {
+		c.Reset()
+		t.Fill(first+tree.ID(i), &c)
+	}
+	t.Finish(ledger.Interrupted)
+	return &scan.Result{Path: path, Tree: t}, nil
+}
+
+// TestTheRowsAreWorkedOutOnce asks for the rows of one folder twice, and
+// again in another order and from another scan.
+func TestTheRowsAreWorkedOutOnce(t *testing.T) {
+	m := screenOf(t, broad{NewDemo(), 1000}, 120, 32)
+	a, b := m.rows(), m.rows()
+	if &a[0] != &b[0] {
+		t.Error("the rows were worked out again")
+	}
+	m, _ = press(t, m, "s", "s")
+	if c := m.rows(); &c[0] == &a[0] || c[0].name != "d000000" {
+		t.Errorf("by name, the first row is %q", c[0].name)
+	}
+	m, cmd := press(t, m, "r")
+	m = step(m, cmd)
+	if d := m.rows(); &d[0] == &a[0] {
+		t.Error("another scan kept the rows of the last")
 	}
 }

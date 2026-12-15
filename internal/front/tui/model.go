@@ -116,6 +116,10 @@ type model struct {
 	unwatch  context.CancelFunc
 	// looks are what each look so far grew.
 	looks []look
+	// cache keeps the rows of each folder in each order for one tree: the
+	// table, the pane and every key ask for them, and a folder can have a
+	// hundred thousand.
+	cache *rowCache
 	// helpOff is the first line of the help shown.
 	helpOff int
 	// ticks turn the spinner.
@@ -131,7 +135,7 @@ type Options struct {
 // newModel is the screen before anything is read.
 func newModel(ctx context.Context, b Backend, top string) model {
 	return model{b: b, ctx: ctx, th: NewTheme(true), width: 120, height: 32, top: top,
-		sel: map[tree.ID]int{}, off: map[tree.ID]int{}}
+		sel: map[tree.ID]int{}, off: map[tree.ID]int{}, cache: &rowCache{}}
 }
 
 // Run opens the screen on a folder.
@@ -413,12 +417,47 @@ type row struct {
 	grew []tree.Growth
 }
 
+// rowCache is the rows of the folders of one scan, by folder and order.
+type rowCache struct {
+	res  *scan.Result
+	rows map[rowsKey][]row
+}
+
+// rowsKey is one folder in one order.
+type rowsKey struct {
+	dir   tree.ID
+	order sortBy
+}
+
 // rows are the open folder's folders, in the order asked for, and its files.
-func (m model) rows() []row {
+func (m model) rows() []row { return m.rowsOf(m.dir()) }
+
+// rowsOf are a folder's rows, from the cache when it has them: a tree does
+// not change after its scan, so they only change with the order.
+func (m model) rowsOf(dir tree.ID) []row {
 	if m.res == nil {
 		return nil
 	}
-	t, dir := m.res.Tree, m.dir()
+	c := m.cache
+	if c == nil {
+		return m.sorted(dir)
+	}
+	// Another scan has other folders under the same IDs.
+	if c.res != m.res {
+		c.res, c.rows = m.res, map[rowsKey][]row{}
+	}
+	k := rowsKey{dir, m.order}
+	if r, ok := c.rows[k]; ok {
+		return r
+	}
+	r := m.sorted(dir)
+	c.rows[k] = r
+	return r
+}
+
+// sorted works out a folder's rows in the order asked for.
+func (m model) sorted(dir tree.ID) []row {
+	t := m.res.Tree
 	first, n := t.Children(dir)
 	list := make([]row, 0, n+1)
 	for i := range n {
