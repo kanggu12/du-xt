@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/kanggu12/du-xt/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/kanggu12/du-xt/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/kanggu12/du-xt/releases"><img alt="Release v0.1.0" src="docs/assets/badges/release.svg"></a>
+  <a href="https://github.com/kanggu12/du-xt/releases"><img alt="Release v0.2.0" src="docs/assets/badges/release.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="docs/assets/badges/license.svg"></a>
   <img alt="Runs on Linux, x64 and arm64" src="docs/assets/badges/runs-on.svg">
 </p>
@@ -40,8 +40,8 @@ options and writes its lines, so it also works in place of du in scripts.
 Linux on x64 or arm64:
 
 ```sh
-# 1. Install v0.1.0 into ~/.local/bin.
-curl -fsSL https://github.com/kanggu12/du-xt/releases/download/v0.1.0/du-xt-0.1.0-linux-installer.sh | sh
+# 1. Install v0.2.0 into ~/.local/bin.
+curl -fsSL https://github.com/kanggu12/du-xt/releases/download/v0.2.0/du-xt-0.2.0-linux-installer.sh | sh
 export PATH="$HOME/.local/bin:$PATH"   # this shell; the installer says if your PATH needs it
 
 # 2. Open the screen on the root disk: its folders by size, with what each made in the last day.

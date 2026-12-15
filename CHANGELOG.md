@@ -6,6 +6,48 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
+Corrects answers that were wrong when a disk changes, is full or is partly closed, and makes the screen say more.
+
+### Added
+
+- The screen lists the largest files of a folder by name, when their row is selected.
+- The screen says how many other filesystems it left out, when it measured, and `full` when no space is free.
+- The help and all errors are in Korean as well.
+- `duxt now` explains the growth of a disk of which only a folder is mounted, and takes the subvolumes of Btrfs for one
+  disk.
+- JSON: `duxt diff` has the `top` of both scans, `duxt doctor` has `refused` among its answers, and `duxt by` writes an
+  object for a folder that is not there. CSV: `duxt diff` has a last column `from_base64`.
+
+### Changed
+
+- A link given as a folder is followed by the table, the screen, the commands and the formats for programs. Lines
+  measure the link itself, as du does, unless `-D` is given.
+- `duxt diff --from file` without a folder takes the folder that the scan is of. `--to` takes no folder.
+- `duxt diff` takes the newest scan that ran to its end, and passes over one that was stopped.
+- In a narrow terminal the tables keep the names, and leave out the bar and then the numbers that are needed least.
+- `r` on the screen comes back to the folder that was open, and Esc keeps the scan from before. The header always has
+  the open folder, and the time until the disk is full is said within a day.
+- `duxt grew` on a disk of 520,000 folders takes 1.1 seconds in place of 1.8, and two thirds of the memory. One folder
+  of 200,000 files is read by several readers, in 0.13 seconds in place of 0.35. The table of a folder keeps only the
+  files that it shows.
+
+### Fixed
+
+- A folder that was renamed during a scan, or one above it, was left out with an exact size. Two that changed places
+  were one counted twice.
+- `duxt diff` showed -9223372036854775808 where the older scan had missed a part, called folders gone or new that one of
+  the scans did not reach, and did not show a folder that moved into another one.
+- `duxt save -o` lost the older scan when the disk was full, and a save that failed left a temporary file behind.
+- `duxt now` missed files of programs with mounts of their own, such as a service with a private `/tmp`, what was
+  written in a folder that was renamed, and the growth of a log that was rotated. It listed files that were only read,
+  and counted programs that had ended as those of other users.
+- A folder that is mounted inside itself counted twice, and `-c` of two folders that have each other gave 0.
+- A file with an impossible size made the whole sum 0, as on the Windows drives of WSL.
+- A list of patterns with Windows line ends left nothing out.
+- The screen said that deleting the files of a folder gives nothing back.
+
 ## [0.1.0] - 2026-12-15
 
 The first release, for Linux on x64 and arm64: what fills a disk, what grew in it lately, and what grows it right now.
@@ -31,5 +73,6 @@ The first release, for Linux on x64 and arm64: what fills a disk, what grew in i
 - `duxt doctor` says what duxt can see of a folder: whether the filesystem records when files are made, whether
   fanotify can watch it, the programs whose files cannot be read, the saved scans, and how fast it answers.
 
-[Unreleased]: https://github.com/kanggu12/du-xt/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/kanggu12/du-xt/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/kanggu12/du-xt/releases/tag/v0.2.0
 [0.1.0]: https://github.com/kanggu12/du-xt/releases/tag/v0.1.0
