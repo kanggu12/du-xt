@@ -108,6 +108,14 @@ func TestCommandLines(t *testing.T) {
 		{"browse --snapshot 100x24 --keys right a", exitDone, "file", ""},
 		// Without a terminal the screen cannot open, and says what can.
 		{"browse a", exitIncomplete, "", "duxt FOLDER"},
+		{"doctor --help", exitDone, "doctor [folder]", ""},
+		{"doctor a b.txt", exitUsage, "", "one folder"},
+		{"doctor a", exitDone, "One name asked: it answered in ", ""},
+		{"doctor --json a", exitDone, `"answers":{"names":1,`, ""},
+		// A folder that is not there cannot be looked at.
+		{"doctor nothing", exitIncomplete, "not known", ""},
+		// A file is on a filesystem, and is no folder to list.
+		{"doctor b.txt", exitIncomplete, "not known", ""},
 		{"by group --csv a", exitDone, "path,path_base64,id,name,disk", ""},
 		{"by owner gone", exitIncomplete, "", "gone: no such file"},
 		{"save --help", exitDone, "--output", ""},
