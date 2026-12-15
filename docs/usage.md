@@ -4,6 +4,7 @@
 - [As du](#as-du)
 - [Where it differs from du](#where-it-differs-from-du)
 - [What could not be read](#what-could-not-be-read)
+- [What grows now](#what-grows-now)
 - [What grew](#what-grew)
 - [A limit for scripts](#a-limit-for-scripts)
 - [Exit codes](#exit-codes)
@@ -71,6 +72,58 @@ du's format have the bare number, as with du. In both cases the reasons are on s
 levels of folders are read first, so the large ones are in the result. A server that does not answer delays the result by
 half a second.
 
+## What grows now
+
+`duxt now folder` watches the disk that holds the folder, for 5 seconds unless `--for` says otherwise. It shows how fast
+the disk fills, the files that grew and the programs that wrote them, and the deleted files that programs still hold
+open. It reads no folders, so it takes as long on a full disk of millions of files as on an empty one.
+
+```
+$ duxt now /var
+/var (ext4, /dev/sda2) grew 420M in 5 seconds, 84.0M a second.
+At that rate its 18.2G free is full in 3 minutes.
+
+GREW   DISK  BY                 NAME
+300M  12.0G  java 2481          /var/log/app/server.log
+106M   106M  backup-agent 3310  /var/tmp/backup/ (1,204 files, 1,204 new)
+8.0M   2.0G  java 2481          /var/log/app/server.log.1 (deleted, still open)
+  ≥0  16.0M  postgres 907 +1    /var/lib/postgresql/16/main/pg_wal/000000010000000A00000031
+
+The files above explain 414M of the 420M it grew for certain, and those with ≥ can explain the rest.
+≥ means at least: the file was first seen during the watch, and may have grown before.
+2 older files were deleted. What they freed is not known.
+
+Deleted files that programs still hold open take 2.0G. It comes back when they close them:
+2.0G  java 2481  /var/log/app/server.log.1
+```
+
+| Column | What it is |
+|:---|:---|
+| GREW | how much the file grew in the watch |
+| DISK | its space on disk at the end |
+| BY | the program that wrote it, and how many more did; a program that only reads it is not named |
+| NAME | the path the program sees |
+
+How it watches:
+
+- Every second it looks at the files that every program holds open. A file open at the start is measured to the byte.
+- With root, fanotify also reports each file made, written and closed, moved or deleted on the disk in between. A file
+  made in the watch counts in full. An older file first seen during the watch is marked ≥: it grew by at least what
+  came after that.
+- Without root, the files written and closed between two looks are missing, and so are the programs of other users.
+  The lines below the table say so, and the exit code is 1.
+
+Many small files of one folder are one line, as `/var/tmp/backup/` is here. A file that grew a quarter of its folder's
+growth keeps a line of its own, and so does a deleted one. The line below the table sets the files against what the
+filesystem itself counts, as `df` does. What they do not explain was written by files that were open only between two
+looks, or freed by files deleted in the watch.
+
+A file deleted while a program holds it open takes space until the program closes it, and no folder shows it, so du
+cannot find it. A program in a container sees its own files, and its path is marked `(in a container)`. Containers
+that keep their changes on the disk, as Docker's overlay storage does, count as the disk.
+
+`--for` takes `30s`, `2m` and the like, at least a second. Ctrl-C ends the watch early and shows what was seen.
+
 ## What grew
 
 `duxt grew folder` shows what was made or written lately. It reads when each file was made and last written, so it needs
@@ -126,7 +179,7 @@ If part of the folder could not be read, the exit code is 3 when the rest is ove
 | Code | Meaning |
 |---:|:---|
 | 0 | everything asked for was measured |
-| 1 | part of it could not be measured, or the command failed, as with GNU du |
+| 1 | part of it could not be measured, or the command failed, as with GNU du; for `duxt now`, a program could not be looked at or the kernel dropped events |
 | 2 | the command line is wrong; nothing was done |
 | 3 | `duxt check`: measured, and over the limit |
 
@@ -163,8 +216,8 @@ The output format does not change the code.
 - `top` is the folder as it was given, and `path` is from there, with `"."` for the folder itself.
 - An exact size has the same `min` and `max` and no `why`. An unknown end is `null`.
 - The reasons are `unreadable`, `interrupted` (the scan was stopped) and `too-large` (the sum does not fit in 64 bits).
-  `duxt grew` adds `rewritten` (older files were written to) and `undated` (the filesystem does not record when files
-  were made).
+  `duxt grew` and `duxt now` add `rewritten` (older files were written to) and `undated` (the filesystem does not record
+  when files were made).
 - A path that is not UTF-8 has its bytes in `path_base64` or `top_base64` as well.
 - With `-a`, files are in the list too, with `"file": true`. `-d` and `-t` shorten the list.
 - A folder that is not there has an `error` and an empty list.
@@ -173,6 +226,19 @@ The output format does not change the code.
 `duxt grew --json` has the same form, with `since`, and `new`, `written`, `grew` and `disk` for each folder that grew.
 `grew` is the range from the two others. `periods` has the same three for the whole folder since each moment of the
 first lines of the table.
+
+`duxt now --json` writes one object for the watch:
+
+- `path` is the folder given, and `mount`, `type` and `source` are the filesystem's, as the mount table has them.
+- `seconds` is how long it watched. `used` has the filesystem's used space `before` and `after`, `free` is what is left
+  at the end, and `grew` is the difference.
+- `found` is how much the files grew together, as a range. `files` lists each file that grew, the most first, and `held`
+  the deleted files still held open at the end, the largest first. A file has `path`, `contained`, `new`, `deleted`,
+  `grew` (a range), `disk`, and `by`, the programs as `pid` and `name`. A program that ended before it was looked up has
+  an empty name.
+- `events` is false when fanotify did not watch, `refused` is how many programs could not be looked at, `lost` is true
+  when the kernel dropped events, and `gone` is how many older files were deleted. `complete` is false when `refused` or
+  `lost` say part of it was missed.
 
 `schema` goes up when a field is removed or changes its meaning. New fields can be added at any time.
 

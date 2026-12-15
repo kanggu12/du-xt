@@ -4,6 +4,7 @@
 - [Sizes](#sizes)
 - [Ranges](#ranges)
 - [Scanning](#scanning)
+- [Watching](#watching)
 - [Tests](#tests)
 
 ## Layout
@@ -18,7 +19,11 @@ The packages are in layers, and a package imports from its own layer and the one
 | | `report` | the table, du's lines, JSON, CSV and Prometheus |
 | | `i18n` | the words shown to people, in English and Korean |
 | engine | `scan` | reading a folder with everything below it, and the total of several |
+| | `now` | watching a disk: the files that grew, set against what the filesystem counts |
 | machine | `files` | the names in a folder and their sizes |
+| | `procs` | the files that programs hold open |
+| | `fanwatch` | the files made, written, moved and deleted on a filesystem, with fanotify |
+| | `mounts` | the filesystem that holds a folder, and how full it is |
 | core | `tree` | the folders of a scan and their sums; no I/O, like all of core |
 | | `ledger` | sizes as ranges, and the comparison with what the filesystem reports |
 | | `pattern` | `--exclude` |
@@ -106,6 +111,27 @@ A folder that could not be opened has its reason in the tree, and so does every 
 gives its readers half a second. After that the tree is closed: a reader that comes back later changes nothing, and
 every folder that was never read counts as interrupted.
 
+## Watching
+
+`duxt now` reads no folders. It looks at the open files of every program in `/proc` once a second, and keeps for each
+file the space it took when it was first seen and when it was last seen. A file open at the first look grew by the
+difference. One made during the watch grew by all of it. An older one first seen later grew by at least the difference
+and at most all of it.
+
+With root, fanotify watches the whole filesystem for files made, closed after writing, moved in, and deleted. The kernel
+keeps the events and duxt reads them every tenth of a second: a program that made 20,000 small files took 3% longer
+while they were read like this, and 8% longer while they were read without a pause. An older file is measured when its
+first event is read. Events about one name that wait together are merged into one, so a single event can say that a file
+was made, written and deleted, and whether it is there when the event is read tells the order. Writes without a close
+are not asked for: a busy program sends one for each write, and the open files show them.
+
+At the end every file is looked up by its path once more. A file closed since the last look is measured there, and a
+file that a program saved by moving a new one over it gives its path to the new one. A deleted file still held open has
+no path and keeps what the last look saw.
+
+The filesystem's used space is read before the first look and after the last, so what is written in between can only go
+unexplained, and nothing counts twice.
+
 ## Tests
 
 `make check` runs the unit tests and checks the comparison itself. `make compare` compares duxt.
@@ -123,6 +149,10 @@ their permissions changed, and the growth of every folder is compared with the r
 
 Each case lists the faults it has to notice, such as a linked file counted twice, a mount crossed, or a name cut at a
 line break. The reference can make each of these mistakes, and the suite fails when a case does not notice one it lists.
+
+For `duxt now`, a tmpfs in a mount namespace of its own, which nothing else writes to, is watched while files are
+written, held after they are deleted, made, moved into place and written again. The files have to explain what the
+filesystem grew: to the byte with the open files alone, and within their ranges with fanotify as well.
 
 Cases with a mount run in a mount namespace of their own. The case with a closed folder runs as a user without root's
 rights. With `COMPARE_ALL=1`, as in CI, a case that cannot run is a failure.

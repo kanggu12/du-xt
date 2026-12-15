@@ -2,7 +2,7 @@
 
 **Disk usage for a disk that is filling up.**
 
-du-xt (du, extended) shows what is in a folder, the largest first, and works in place of du in scripts. It will also show
+du-xt (du, extended) shows what is in a folder, the largest first, and works in place of du in scripts. It also shows
 which files are growing right now and which program writes them, and which folders grew in the last days, without an
 earlier scan. When part of a disk cannot be read, it says so and gives the size as "at least".
 
@@ -19,8 +19,8 @@ $ duxt /srv
 
 ## Status
 
-In development, with no release yet. Measuring folders and what grew lately work on Linux. What is growing right now
-(`duxt now`) is next.
+In development, with no release yet. Measuring folders, what grows now and what grew lately work on Linux. Saving a scan
+to compare with a later one is next.
 
 ## Build and use
 
@@ -30,6 +30,7 @@ Go (the version in `go.mod`), on Linux:
 make build                            # dist/duxt
 dist/duxt -x /                        # the root disk, without other disks mounted in it
 dist/duxt -sh /srv/*                  # as du -sh
+dist/duxt now /srv                    # what grows right now, and which program writes it
 dist/duxt grew --since 7d /srv        # what was made or written in the last 7 days
 dist/duxt check --max=500G /srv       # exit code 3 when it is over the limit
 dist/duxt --json /srv                 # every folder, for a program; also --csv and --prom
@@ -42,7 +43,7 @@ measured wrong. [Where it differs](docs/usage.md#where-it-differs-from-du) is on
 
 | Guide | What it covers |
 |:---|:---|
-| [Usage](docs/usage.md) | the table, du's options, exit codes, JSON, CSV and Prometheus |
+| [Usage](docs/usage.md) | the table, what grows now and what grew, du's options, exit codes, JSON, CSV and Prometheus |
 | [Internals](docs/internals.md) | the layers, what each size means, how a scan works, the tests |
 
 ## Contributing
