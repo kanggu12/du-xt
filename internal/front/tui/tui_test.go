@@ -682,3 +682,15 @@ func atoi(t *testing.T, s string) int {
 	}
 	return n
 }
+
+// TestTheSelectionStaysShown makes the screen smaller with the last row
+// selected: the table moves to keep it.
+func TestTheSelectionStaysShown(t *testing.T) {
+	m := screenOf(t, broad{NewDemo(), 50}, 120, 40)
+	m, _ = press(t, m, "end")
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 14})
+	m = next.(model)
+	if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, "▌") {
+		t.Errorf("the selection is not shown:\n%s", frame)
+	}
+}

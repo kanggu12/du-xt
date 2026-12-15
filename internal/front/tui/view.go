@@ -305,6 +305,9 @@ func (m model) leftPane(w, h int) []string {
 	whole := least(m.res.Tree.Sizes(dir).Disk)
 	shown := m.tableRows()
 	off := min(m.off[dir], max(len(rows)-shown, 0))
+	// A screen made smaller can leave the selection below the rows shown.
+	sel := m.sel[dir]
+	off = max(min(max(off, sel-shown+1), sel), 0)
 	for i := off; i < min(off+shown, len(rows)); i++ {
 		r := rows[i]
 		line := m.tableRow(r, c, whole)
