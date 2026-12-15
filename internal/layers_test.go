@@ -16,12 +16,10 @@ import (
 // from its own layer and the ones below it. docs/internals.md lists the same
 // order.
 var layers = map[string]int{
-	"core":     0, // Sizes and rules, with no I/O.
-	"machine":  1, // Folders, open files, mounts, the raw device.
-	"settings": 2, // What people set.
-	"engine":   3, // What the commands do: scan, watch, save, compare.
-	"app":      4, // Wires the layers below together once.
-	"front":    5, // What people use: the commands and the screen.
+	"core":    0, // Sizes and rules, with no I/O.
+	"machine": 1, // Folders, open files, mounts.
+	"engine":  2, // What the commands do: scan, watch, save, compare.
+	"front":   3, // What people use: the commands and the screen.
 }
 
 // leaves are small packages every layer may import. They import nothing of ours

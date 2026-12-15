@@ -73,6 +73,10 @@ func newCheck(s streams) *cobra.Command {
 			default:
 				fmt.Fprintln(out, i18n.T("check.within", path, found, limit.text))
 			}
+			// A person sees each folder as soon as it is ready.
+			if s.outWidth > 0 {
+				_ = out.Flush()
+			}
 		}, func(path string, err error) {
 			if asJSON {
 				report.JSONError(out, path, err)

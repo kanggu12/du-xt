@@ -31,7 +31,7 @@ func TestMakingARange(t *testing.T) {
 		{"ends in the wrong order", Between(9, 0, Rewritten), Bytes{min: 0, max: 9, why: Rewritten}},
 		// An appended file without blocks grew by exactly nothing.
 		{"a range of one value is exact", Between(4, 4, Rewritten), Bytes{min: 4, max: 4}},
-		{"nothing known", Unknown(Unwatched), Bytes{min: noFloor, max: noCeiling, why: Unwatched}},
+		{"nothing known", Between(noFloor, noCeiling, Unwatched), Bytes{min: noFloor, max: noCeiling, why: Unwatched}},
 		// A damaged filesystem can report sizes like these.
 		{"past any disk", Exactly(math.MaxInt64), Bytes{min: limit, max: noCeiling, why: TooLarge}},
 		{"past any disk, down", Exactly(math.MinInt64), Bytes{min: noFloor, max: -limit, why: TooLarge}},
@@ -89,6 +89,12 @@ func TestReasonsHaveFixedNames(t *testing.T) {
 	}
 	if len(reasonNames) != len((reasonEnd - 1).Names()) {
 		t.Errorf("%d names for %d reasons", len(reasonNames), len((reasonEnd - 1).Names()))
+	}
+	// Saved scans have the numbers.
+	for r, want := range map[Reason]uint16{Unreadable: 1, Interrupted: 2, Rewritten: 4, TooLarge: 32, Undated: 64, Impossible: 128} {
+		if uint16(r) != want {
+			t.Errorf("%v is %d, want %d", r, uint16(r), want)
+		}
 	}
 	// The order does not depend on how the reasons came together.
 	want := []string{"unreadable", "rewritten"}

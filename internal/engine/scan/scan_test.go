@@ -284,24 +284,26 @@ func TestMillionsOfProblemsTakeLittleMemory(t *testing.T) {
 }
 
 func TestAStoppedScanGivesWhatItHas(t *testing.T) {
-	ctx, stop := context.WithCancel(t.Context())
-	m := made{folders: map[string][]string{"": {"a/", "b/"}, "a": {"1", "2"}, "b": {"3/"}}}
-	m.before = func(p string) error {
-		if p == "b" {
-			stop()
-			// Not before the scan knows about it.
-			time.Sleep(50 * time.Millisecond)
+	synctest.Test(t, func(t *testing.T) {
+		ctx, stop := context.WithCancel(t.Context())
+		m := made{folders: map[string][]string{"": {"a/", "b/"}, "a": {"1", "2"}, "b": {"3/"}}}
+		m.before = func(p string) error {
+			if p == "b" {
+				stop()
+				// Not before the scan knows about it.
+				synctest.Wait()
+			}
+			return nil
 		}
-		return nil
-	}
-	res, done := run(ctx, "top", m.source(), Options{Readers: 1}, &Progress{})
-	// The top, a, b, the two files in a, and 3.
-	if got, want := res.Tree.Sizes(tree.Top).Disk, ledger.AtLeast(6, ledger.Interrupted); got != want || !done {
-		t.Errorf("disk %v, want %v (done %v)", got, want, done)
-	}
-	if res.Left != 1 {
-		t.Errorf("%d folders left, want 1", res.Left)
-	}
+		res, done := run(ctx, "top", m.source(), Options{Readers: 1}, &Progress{})
+		// The top, a, b, the two files in a, and 3.
+		if got, want := res.Tree.Sizes(tree.Top).Disk, ledger.AtLeast(6, ledger.Interrupted); got != want || !done {
+			t.Errorf("disk %v, want %v (done %v)", got, want, done)
+		}
+		if res.Left != 1 {
+			t.Errorf("%d folders left, want 1", res.Left)
+		}
+	})
 }
 
 func TestAScanThatMayNotStartGivesTheTop(t *testing.T) {

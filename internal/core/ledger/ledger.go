@@ -14,7 +14,8 @@ import (
 )
 
 // Reason says why a size is a range. Reasons are bits, so a sum keeps every
-// reason of its parts.
+// reason of its parts. Saved scans have the bits, so each keeps its place: a new one
+// goes at the end, and one that is not used any more stays.
 type Reason uint16
 
 const (
@@ -118,9 +119,6 @@ func Exactly(n int64) Bytes {
 // AtLeast is a size known only from below: what was counted when part of a
 // folder could not be read.
 func AtLeast(n int64, why Reason) Bytes { return Between(n, noCeiling, why) }
-
-// Unknown is a size nothing is known about.
-func Unknown(why Reason) Bytes { return Between(noFloor, noCeiling, why) }
 
 // Between is a size known to lie from low to high, both included. It panics
 // without a reason: that is a bug in the caller, and the panic points at it

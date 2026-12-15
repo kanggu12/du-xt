@@ -67,6 +67,10 @@ func newBy(s streams) *cobra.Command {
 			default:
 				report.OwnedTable{W: out, Width: s.outWidth, Rows: s.rows(8)}.Add(owned)
 			}
+			// A person sees each folder as soon as it is ready.
+			if s.outWidth > 0 {
+				_ = out.Flush()
+			}
 		}, func(path string, err error) {
 			if asJSON {
 				report.OwnedJSONError(out, path, group, err)

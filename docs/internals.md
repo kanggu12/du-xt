@@ -180,11 +180,11 @@ filesystem that its mount shows gives the path here, which is taken when it lead
 have one number in the mount table, and count as one disk.
 
 With root, fanotify watches the whole filesystem for files made, closed after writing, moved in, and deleted. The kernel
-keeps the events and duxt reads them every tenth of a second: a program that made 20,000 small files took 3% longer
-while they were read like this, and 8% longer while they were read without a pause. An older file is measured when its
-first event is read. Events about one name that wait together are merged into one, so a single event can say that a file
-was made, written and deleted, and whether it is there when the event is read tells the order. Writes without a close
-are not asked for: a busy program sends one for each write, and the open files show them.
+keeps the events and duxt reads them every tenth of a second: a program that makes tens of thousands of small files
+takes a few percent longer meanwhile, and more without that pause. An older file is measured when its first event is
+read. Events about one name that wait together are merged into one, so a single event can say that a file was made,
+written and deleted, and whether it is there when the event is read tells the order. Writes without a close are not
+asked for: a busy program sends one for each write, and the open files show them.
 
 An event names a folder by its handle, which stays the same when the folder, or one above it, gets another name. The
 paths are asked for when the watch ends, so what was unpacked into a folder is shown where it is in the end.

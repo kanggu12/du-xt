@@ -15,9 +15,9 @@ import (
 // which takes no space: the move to where it lands says what there is.
 const events = unix.FAN_CREATE | unix.FAN_DELETE | unix.FAN_CLOSE_WRITE | unix.FAN_MOVED_TO
 
-// pause is how long the events wait in the kernel between two reads. A program
-// that made 20,000 small files took 3% longer while they were read like this,
-// and 8% longer while they were read without a pause.
+// pause is how long the events wait in the kernel between two reads. A program that
+// makes tens of thousands of small files takes a few percent longer while they are
+// read like this, and more than twice that without a pause.
 const pause = 100 * time.Millisecond
 
 // Watch follows the changes on one filesystem.
