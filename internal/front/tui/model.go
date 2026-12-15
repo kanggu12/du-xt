@@ -14,6 +14,7 @@ import (
 	"github.com/kanggu12/du-xt/internal/core/tree"
 	"github.com/kanggu12/du-xt/internal/engine/now"
 	"github.com/kanggu12/du-xt/internal/engine/scan"
+	"github.com/kanggu12/du-xt/internal/front/report"
 	"github.com/kanggu12/du-xt/internal/machine/mounts"
 )
 
@@ -142,14 +143,20 @@ func newModel(ctx context.Context, b Backend, top string) model {
 		sel: map[tree.ID]int{}, off: map[tree.ID]int{}, cache: &rowCache{}}
 }
 
-// Run opens the screen on a folder.
-func Run(ctx context.Context, b Backend, top string, o Options) error {
+// Run opens the screen on a folder. complete says whether the last scan it
+// showed measured all of the folder, as the exit code of a command does.
+func Run(ctx context.Context, b Backend, top string, o Options) (complete bool, err error) {
 	m := newModel(ctx, b, top)
 	if o.Theme == "dark" || o.Theme == "light" {
 		m.th, m.themeFixed = NewTheme(o.Theme == "dark"), true
 	}
-	_, err := tea.NewProgram(m).Run()
-	return err
+	end, err := tea.NewProgram(m).Run()
+	if err != nil {
+		return false, err
+	}
+	// A scan that failed, or never ended, measured nothing whole.
+	last, ok := end.(model)
+	return ok && last.err == nil && last.res != nil && report.Complete(last.res), nil
 }
 
 // Init asks the terminal for its background, finds the disk and scans.

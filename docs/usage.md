@@ -49,7 +49,8 @@ does, so `duxt browse /` shows the root disk without `/proc` or a network share.
 | q | quit | |
 
 `browse` takes the options of a scan, such as `--exclude` and `--time-limit`, and `--theme dark` or `light` for a
-terminal that does not tell its colors. Without a terminal, `duxt browse` ends with an error, and `duxt` writes lines as du does.
+terminal that does not tell its colors. It ends with the exit code of its last scan, as `duxt folder` would. Without a
+terminal, `duxt browse` ends with an error, and `duxt` writes lines as du does.
 
 ## In a terminal
 

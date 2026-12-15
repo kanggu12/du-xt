@@ -102,7 +102,15 @@ func browse(c *cobra.Command, s streams, top string, o scanOptions, sf screenFla
 	if !s.screen {
 		return errors.New("the screen needs a terminal; duxt with a folder writes the same as lines")
 	}
-	return tui.Run(c.Context(), b, top, tui.Options{Theme: sf.theme})
+	complete, err := tui.Run(c.Context(), b, top, tui.Options{Theme: sf.theme})
+	if err != nil {
+		return err
+	}
+	// The screen ends as duxt with a folder would: 1 when part was not measured.
+	if !complete {
+		return exitError(exitIncomplete)
+	}
+	return nil
 }
 
 // screenSize reads a size like 120x32.
