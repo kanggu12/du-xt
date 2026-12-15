@@ -4,9 +4,11 @@ package fstree
 
 import (
 	"math/rand/v2"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // names are the file names in the random trees. Most of them go wrong in a tool
@@ -25,7 +27,11 @@ var names = []string{
 
 // Random does steps random operations on the tree. The same seed gives the same
 // tree.
-func (tr *Tree) Random(seed uint64, steps int) {
+func (tr *Tree) Random(seed uint64, steps int) { tr.RandomSplit(seed, steps, -1, nil) }
+
+// RandomSplit is Random, with between called before the operation at. A test of
+// what changed after a moment takes the moment there.
+func (tr *Tree) RandomSplit(seed uint64, steps, at int, between func()) {
 	tr.t.Helper()
 	r := rand.New(rand.NewPCG(seed, 1))
 	// What is there now. Folders start with the tree itself.
@@ -53,9 +59,13 @@ func (tr *Tree) Random(seed uint64, steps int) {
 		}
 		return r.Int64N(9_000)
 	}
-	for range steps {
+	for step := range steps {
+		if step == at {
+			tr.Settle()
+			between()
+		}
 		// Operations on a file wait until there is one.
-		op := r.IntN(12)
+		op := r.IntN(14)
 		if len(files) == 0 && op > 4 {
 			op = 0
 		}
@@ -97,6 +107,15 @@ func (tr *Tree) Random(seed uint64, steps int) {
 				tr.must(tr.root.Remove(files[i]))
 				files = slices.Delete(files, i, i+1)
 			}
+		case 12:
+			// Changes the file's ctime and nothing else.
+			tr.Mode(files[r.IntN(len(files))], os.FileMode(0o600|r.IntN(2)*0o044))
+		case 13:
+			// As from an archive: new, with the time of a write long ago.
+			p := free()
+			tr.File(p, size())
+			tr.Touch(p, time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC))
+			files = append(files, p)
 		}
 	}
 	tr.Settle()

@@ -18,6 +18,9 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // Options are what can be asked for, the same for every tool compared.
@@ -95,6 +98,9 @@ type entry struct {
 	disk     int64
 	length   int64
 	topChild string // the subfolder of the top it is under
+	// born and written are when it was made, or 0 where that is not recorded,
+	// and when its data last changed. Only Grew asks for them.
+	born, written int64
 }
 
 // Measure lists the folder and works out every size.
@@ -198,6 +204,7 @@ type lister struct {
 	o       Options
 	f       Faults
 	top     string
+	times   bool
 	device  uint64
 	found   []entry
 	refused bool
@@ -234,7 +241,7 @@ func (l *lister) list(top string) error {
 func (l *lister) add(p string, fi os.FileInfo) {
 	st := fi.Sys().(*syscall.Stat_t)
 	first, _, _ := strings.Cut(p, "/")
-	l.found = append(l.found, entry{
+	e := entry{
 		path: p, dir: fi.IsDir(),
 		id:    [2]uint64{uint64(st.Dev), st.Ino},
 		links: uint64(st.Nlink),
@@ -242,7 +249,70 @@ func (l *lister) add(p string, fi os.FileInfo) {
 		disk:     st.Blocks * 512,
 		length:   length(fi),
 		topChild: first,
-	})
+	}
+	if l.times {
+		e.born, e.written = times(filepath.Join(l.top, p))
+	}
+	l.found = append(l.found, e)
+}
+
+// times asks when a file was made and last written. os.Stat knows only the
+// second. Where the birth is not recorded, a change of the file's information
+// counts as a write: a file unpacked with an old time of writing changed it.
+func times(p string) (born, written int64) {
+	var st unix.Statx_t
+	if unix.Statx(unix.AT_FDCWD, p, unix.AT_SYMLINK_NOFOLLOW, unix.STATX_BTIME|unix.STATX_MTIME|unix.STATX_CTIME, &st) != nil {
+		return 0, 0
+	}
+	ns := func(t unix.StatxTimestamp) int64 { return t.Sec*1e9 + int64(t.Nsec) }
+	if st.Mask&unix.STATX_BTIME == 0 {
+		return 0, max(ns(st.Mtime), ns(st.Ctime))
+	}
+	return ns(st.Btime), ns(st.Mtime)
+}
+
+// Growth is how much of a folder is newer than a moment.
+type Growth struct {
+	// New is the space of the files and folders made after it.
+	New int64
+	// Written is the space of older files written after it, and of files whose
+	// birth is not recorded.
+	Written int64
+}
+
+// Grew lists the folder and works out, for each folder, the growth since a
+// moment from the times of every file in it. complete is false when something
+// could not be read.
+func Grew(top string, o Options, since time.Time) (folders map[string]Growth, complete bool, err error) {
+	l := lister{o: o, top: top, times: true}
+	if err := l.list(top); err != nil {
+		return nil, false, err
+	}
+	at := since.UnixNano()
+	folders = map[string]Growth{}
+	for _, f := range l.found {
+		if !f.dir && f.path != "." {
+			continue
+		}
+		// Every file below once, with the folder itself.
+		var g Growth
+		seen := map[[2]uint64]bool{}
+		for _, e := range l.found {
+			if !under(e.path, f.path) || seen[e.id] {
+				continue
+			}
+			seen[e.id] = true
+			switch {
+			case max(e.born, e.written) < at:
+			case e.born != 0 && e.born >= at:
+				g.New += e.disk
+			default:
+				g.Written += e.disk
+			}
+		}
+		folders[f.path] = g
+	}
+	return folders, !l.refused, nil
 }
 
 // length is the size of a file's data or of a symbolic link's target. Devices
