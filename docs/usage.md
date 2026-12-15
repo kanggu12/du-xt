@@ -34,7 +34,8 @@ month and year with each bar against its size now, and the largest folders in it
 the right side is left out, and its sentence is on the status line.
 
 The header has the free space of the filesystem, how fast it filled in the last ten seconds, and when it is full at that
-rate.
+rate. The folders are those of that filesystem too: the screen leaves out other filesystems mounted inside, as `du -x`
+does, so `duxt browse /` shows the root disk without `/proc` or a network share. `--cross-file-system` goes into them.
 
 | Key | What it does | The same as |
 |:---|:---|:---|
@@ -47,8 +48,8 @@ rate.
 | Esc, while it measures | show what was measured so far | `--time-limit` |
 | q | quit | |
 
-`browse` takes the options of a scan, such as `-x` and `--exclude`, and `--theme dark` or `light` for a terminal that
-does not tell its colors. Without a terminal, `duxt browse` ends with an error, and `duxt` writes lines as du does.
+`browse` takes the options of a scan, such as `--exclude` and `--time-limit`, and `--theme dark` or `light` for a
+terminal that does not tell its colors. Without a terminal, `duxt browse` ends with an error, and `duxt` writes lines as du does.
 
 ## In a terminal
 

@@ -36,7 +36,7 @@ Go (the version in `go.mod`), on Linux:
 ```sh
 make build                            # dist/duxt
 dist/duxt                             # the screen, on the folder you are in
-dist/duxt browse -x /                 # the screen, on the root disk
+dist/duxt browse /                    # the screen, on the root disk
 dist/duxt -x /                        # the root disk, without other disks mounted in it
 dist/duxt -sh /srv/*                  # as du -sh
 dist/duxt now /srv                    # what grows right now, and which program writes it

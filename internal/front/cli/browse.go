@@ -15,25 +15,30 @@ import (
 // on the folder it is in.
 func newBrowse(s streams) *cobra.Command {
 	var o scanOptions
-	var snapshot, keys, theme string
-	var demo bool
+	var sf screenFlags
 	c := &cobra.Command{
 		Use:   "browse [folder]",
 		Short: "Open the screen: the folders by size, with what grew lately",
 		Long: `Open the screen: the folders by size, with what each grew lately, how fast
 the disk fills, and what grows it now. duxt with no folder in a terminal opens
-it too.`,
-		Example: `  duxt browse /data
-  duxt browse -x /`,
+it too.
+
+The screen stays on the disk the folder is on, as du -x does: its free space and
+how fast it fills are that disk's.`,
+		Example: `  duxt browse /
+  duxt browse --cross-file-system /data`,
 	}
 	f := c.Flags()
 	f.SortFlags = false
 	o.flags(f)
-	f.StringVar(&theme, "theme", "", "dark or light: the colors of the screen (default: what the terminal says)")
+	f.BoolVar(&sf.cross, "cross-file-system", false, "go into the other filesystems mounted inside too, as du does")
+	// -x is what the screen does anyway; it stays for the habit of typing it.
+	_ = f.MarkHidden("one-file-system")
+	f.StringVar(&sf.theme, "theme", "", "dark or light: the colors of the screen (default: what the terminal says)")
 	// For the tests and the README's pictures: one frame, written out.
-	f.StringVar(&snapshot, "snapshot", "", "write one frame of `WxH` and end")
-	f.StringVar(&keys, "keys", "", "with --snapshot, the keys to press first, like down,right")
-	f.BoolVar(&demo, "demo", false, "with --snapshot, a made-up server instead of this computer")
+	f.StringVar(&sf.snapshot, "snapshot", "", "write one frame of `WxH` and end")
+	f.StringVar(&sf.keys, "keys", "", "with --snapshot, the keys to press first, like down,right")
+	f.BoolVar(&sf.demo, "demo", false, "with --snapshot, a made-up server instead of this computer")
 	for _, name := range []string{"snapshot", "keys", "demo"} {
 		_ = f.MarkHidden(name)
 	}
@@ -45,33 +50,46 @@ it too.`,
 		if err != nil {
 			return err
 		}
-		if theme != "" && theme != "dark" && theme != "light" {
+		if sf.theme != "" && sf.theme != "dark" && sf.theme != "light" {
 			return usagef("--theme is dark or light")
+		}
+		if sf.cross && o.OneFilesystem {
+			return usagef("-x and --cross-file-system say the opposite")
 		}
 		if err := o.prepare(); err != nil {
 			return err
 		}
-		return browse(c, s, paths[0], o, theme, snapshot, keys, demo)
+		return browse(c, s, paths[0], o, sf)
 	}
 	return c
 }
 
+// screenFlags are the options of the screen besides those of the scan. duxt
+// alone has none of them.
+type screenFlags struct {
+	theme, snapshot, keys string
+	demo, cross           bool
+}
+
 // browse opens the screen on a folder, or writes one frame of it.
-func browse(c *cobra.Command, s streams, top string, o scanOptions, theme, snapshot, keys string, demo bool) error {
+func browse(c *cobra.Command, s streams, top string, o scanOptions, sf screenFlags) error {
+	// The header's free space and rate are those of one disk, so the folders
+	// under it are too, unless asked otherwise.
+	o.OneFilesystem = !sf.cross
 	var b tui.Backend = tui.Machine{Options: o.Options}
-	if demo {
+	if sf.demo {
 		b = tui.NewDemo()
 	}
-	if snapshot != "" {
-		w, h, ok := screenSize(snapshot)
+	if sf.snapshot != "" {
+		w, h, ok := screenSize(sf.snapshot)
 		if !ok {
 			return usagef("--snapshot is a size like 120x32")
 		}
 		var list []string
-		if keys != "" {
-			list = strings.Split(keys, ",")
+		if sf.keys != "" {
+			list = strings.Split(sf.keys, ",")
 		}
-		frame, err := tui.Snapshot(b, top, w, h, theme != "light", list)
+		frame, err := tui.Snapshot(b, top, w, h, sf.theme != "light", list)
 		if err != nil {
 			return usageError{err}
 		}
@@ -81,7 +99,7 @@ func browse(c *cobra.Command, s streams, top string, o scanOptions, theme, snaps
 	if !s.screen {
 		return errors.New("the screen needs a terminal; duxt FOLDER writes the same as lines")
 	}
-	return tui.Run(c.Context(), b, top, tui.Options{Theme: theme})
+	return tui.Run(c.Context(), b, top, tui.Options{Theme: sf.theme})
 }
 
 // screenSize reads a size like 120x32.

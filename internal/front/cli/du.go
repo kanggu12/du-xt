@@ -114,7 +114,7 @@ func (o *duOptions) run(c *cobra.Command, args []string, s streams) error {
 		if err := o.prepare(); err != nil {
 			return err
 		}
-		return browse(c, s, ".", o.scanOptions, "", "", "", false)
+		return browse(c, s, ".", o.scanOptions, screenFlags{})
 	}
 	paths, err := given(args)
 	if err := errors.Join(err, o.check()); err != nil {
