@@ -24,6 +24,9 @@ base=${DUXT_BASE_URL:-https://github.com/$repo/releases/download}
 # named in DUXT_BASE_URL is taken as given.
 secure="--proto =https --proto-redir =https --tlsv1.2"
 [ -n "${DUXT_BASE_URL:-}" ] && from="" || from=$secure
+# Without HOME (a bare container, a service) there is no ~/.local/bin to
+# fall back on.
+[ -n "${DUXT_BIN_DIR:-}" ] || [ -n "${HOME:-}" ] || { printf 'duxt install: set DUXT_BIN_DIR or HOME\n' >&2; exit 1; }
 bin_dir=${DUXT_BIN_DIR:-$HOME/.local/bin}
 
 say() { printf '%s\n' "$*"; }
