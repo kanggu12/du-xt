@@ -366,3 +366,25 @@ func TestNamesOfAnyLengthAreKept(t *testing.T) {
 		t.Errorf("children %d from %d, want %d from %d", n, from, len(want), first)
 	}
 }
+
+func TestIdentityIsKeptWhenAsked(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		tr := New(Entry{Name: []byte("top"), Folder: true, Ino: 2, Born: 20}, Options{Identity: keep})
+		var c Contents
+		// Enough folders for several pages.
+		for i := range 3000 {
+			c.Add(Entry{Name: []byte(fmt.Sprint(i)), Folder: true, Ino: uint64(100 + i), Born: int64(i)}, false)
+		}
+		c.Add(Entry{Name: []byte("file"), Ino: 7, Links: 1}, true)
+		first, _ := tr.Fill(Top, &c)
+		tr.Finish(0)
+		for i, want := range map[ID]Identity{Top: {2, 20}, first: {100, 0}, first + 2999: {3099, 2999}, first + 3000: {7, 0}} {
+			if !keep {
+				want = Identity{}
+			}
+			if got := tr.Identity(i); got != want {
+				t.Errorf("keep %v, %d: %+v, want %+v", keep, i, got, want)
+			}
+		}
+	}
+}

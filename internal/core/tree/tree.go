@@ -133,6 +133,17 @@ type Tree struct {
 	// folders that have anything newer.
 	since []int64
 	ages  ages
+	// identity keeps which folder each node is, in ids, in pages as the nodes
+	// are.
+	identity bool
+	ids      [][]Identity
+}
+
+// Identity says which folder a node is, across scans: the folder keeps it when it
+// is renamed or moved. Born is 0 where the filesystem does not record it.
+type Identity struct {
+	Ino  uint64
+	Born int64
 }
 
 // Options say what a tree keeps.
@@ -144,6 +155,9 @@ type Options struct {
 	// Grew tells how much of a folder was made or written after it. At most
 	// MaxSince.
 	Since []int64
+	// Identity keeps the Identity of each folder, for comparing scans. Born is
+	// only known when the entries have it.
+	Identity bool
 }
 
 // File says which file a name belongs to.
@@ -160,7 +174,7 @@ func New(top Entry, o Options) *Tree {
 	if len(o.Since) > MaxSince || !slices.IsSorted(o.Since) {
 		panic("tree: Since is too long or out of order")
 	}
-	t := &Tree{keepLinked: o.KeepLinked, since: slices.Clone(o.Since)}
+	t := &Tree{keepLinked: o.KeepLinked, since: slices.Clone(o.Since), identity: o.Identity}
 	t.ages.width = 2 * len(t.since)
 	c := t.Contents()
 	c.Add(top, true)
@@ -186,6 +200,13 @@ func (t *Tree) grow(c child, names []byte) {
 			size = firstPage
 		}
 		t.pages = append(t.pages, make([]node, 0, size))
+		if t.identity {
+			t.ids = append(t.ids, make([]Identity, 0, size))
+		}
+	}
+	if t.identity {
+		ids := &t.ids[t.n/perPage]
+		*ids = append(*ids, c.id)
 	}
 	n := c.node
 	n.block, n.at = t.keep(names[c.at : c.at+int(c.size)])
@@ -267,6 +288,7 @@ type child struct {
 	node
 	at   int
 	ages age
+	id   Identity
 }
 
 // Reset empties c for the next folder and keeps its memory.
@@ -311,6 +333,7 @@ func (c *Contents) Add(e Entry, keep bool) {
 		c.children = append(c.children, child{
 			node: node{sum: size, over: over, size: uint16(len(e.Name)), file: !e.Folder},
 			at:   len(c.names),
+			id:   Identity{e.Ino, e.Born},
 		})
 		if !linked {
 			c.children[len(c.children)-1].ages = a
@@ -412,6 +435,14 @@ func (t *Tree) Name(id ID) []byte {
 // Linked are the files with several names, each once. It is empty unless New was
 // told to keep them.
 func (t *Tree) Linked() []Linked { return t.linked }
+
+// Identity says which folder id is. It is zero unless New was told to keep it.
+func (t *Tree) Identity(id ID) Identity {
+	if !t.identity {
+		return Identity{}
+	}
+	return t.ids[id/perPage][id%perPage]
+}
 
 // IsFile reports whether id is a file.
 func (t *Tree) IsFile(id ID) bool { return t.at(id).file }

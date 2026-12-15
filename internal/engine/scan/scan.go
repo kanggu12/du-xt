@@ -35,6 +35,9 @@ type Options struct {
 	// Since are moments, oldest first, in nanoseconds since 1970, for
 	// tree.Grew. Setting them sets Times.
 	Since []int64
+	// Identity keeps tree.Identity for each folder, for comparing scans. It
+	// sets Times, for when a folder was made.
+	Identity bool
 }
 
 // Result is a measured folder.
@@ -106,7 +109,7 @@ func (o Options) Excluded(path string) bool {
 // measure. When ctx ends, Run returns what was measured until then.
 func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, error) {
 	// The tree only counts times that the reader asked for.
-	o.Times = o.Times || len(o.Since) > 0
+	o.Times = o.Times || len(o.Since) > 0 || o.Identity
 	top, err := files.Open(path, o.Options)
 	if err != nil {
 		return nil, err
@@ -161,7 +164,7 @@ func Join(top, path string) string {
 
 // run measures what a source has. done is false when a reader did not come back.
 func run(ctx context.Context, path string, src source, o Options, p *Progress) (res *Result, done bool) {
-	s := &scan{path: path, top: tree.File{Dev: src.top.Dev, Ino: src.top.Ino}, o: o, progress: p, tree: tree.New(src.top, tree.Options{KeepLinked: o.Others != nil, Since: o.Since})}
+	s := &scan{path: path, top: tree.File{Dev: src.top.Dev, Ino: src.top.Ino}, o: o, progress: p, tree: tree.New(src.top, tree.Options{KeepLinked: o.Others != nil, Since: o.Since, Identity: o.Identity})}
 	s.ready.L = &s.mu
 	res = &Result{Path: path, Tree: s.tree, File: s.top}
 	p.count(src.top)
