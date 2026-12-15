@@ -52,6 +52,9 @@ type streams struct {
 	// 0 when it leads to a file or a program. outHeight is the terminal's
 	// height.
 	outWidth, outHeight, errWidth int
+	// screen is set when the program reads keys from a terminal and draws on
+	// it, so the screen can open. The tests never set it.
+	screen bool
 }
 
 // rows is how many entries a table shows: what fits in the terminal with the
@@ -69,6 +72,7 @@ func Execute() int {
 	s := streams{out: os.Stdout, err: os.Stderr}
 	s.outWidth, s.outHeight = size(os.Stdout)
 	s.errWidth, _ = size(os.Stderr)
+	s.screen = s.outWidth > 0 && term.IsTerminal(os.Stdin.Fd())
 	return run(os.Args[1:], s)
 }
 
@@ -123,9 +127,11 @@ func newRoot(s streams) *cobra.Command {
 		Short: "Show what fills a disk",
 		Long: `Show what fills a disk.
 
-In a terminal, duxt shows what is in a folder, the largest first. With any of
-du's output options, or into a file or a program, it writes lines as du does.`,
-		Example: `  duxt /data              what is in /data, the largest first
+In a terminal, duxt alone opens a screen on the folder it is in, and duxt with
+a folder shows what is in it, the largest first. With any of du's output
+options, or into a file or a program, it writes lines as du does.`,
+		Example: `  duxt                    the screen, in the folder you are in
+  duxt /data              what is in /data, the largest first
   duxt -x /               the root disk, without other disks mounted in it
   duxt -sh /data/*        as du -sh
   duxt --json /data       every folder, for a program
@@ -144,7 +150,7 @@ du's output options, or into a file or a program, it writes lines as du does.`,
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageError{err} })
 	// The completion command is left out until there is a release to install.
 	root.CompletionOptions.DisableDefaultCmd = true
-	root.AddCommand(newNow(s), newGrew(s), newSave(s), newDiff(s), newBy(s), newCheck(s), newVersion())
+	root.AddCommand(newBrowse(s), newNow(s), newGrew(s), newSave(s), newDiff(s), newBy(s), newCheck(s), newVersion())
 	return root
 }
 

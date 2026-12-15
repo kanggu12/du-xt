@@ -98,6 +98,16 @@ func TestCommandLines(t *testing.T) {
 		{"by --help", exitDone, "owner|group", ""},
 		{"by a", exitUsage, "", "owner or group"},
 		{"by owner --json --csv a", exitUsage, "", "--csv"},
+		{"browse --help", exitDone, "browse [folder]", ""},
+		{"browse a b.txt", exitUsage, "", "one folder"},
+		{"browse --theme blue a", exitUsage, "", "dark or light"},
+		{"browse --snapshot 80 a", exitUsage, "", "120x32"},
+		{"browse --snapshot 80x0 a", exitUsage, "", "120x32"},
+		{"browse --demo --snapshot 80x24 --keys sideways /srv", exitUsage, "", "no key"},
+		{"browse --demo --snapshot 100x24 --keys down,right /srv", exitDone, "/srv/git", ""},
+		{"browse --snapshot 100x24 --keys right a", exitDone, "file", ""},
+		// Without a terminal the screen cannot open, and says what can.
+		{"browse a", exitIncomplete, "", "duxt FOLDER"},
 		{"by group --csv a", exitDone, "path,path_base64,id,name,disk", ""},
 		{"by owner gone", exitIncomplete, "", "gone: no such file"},
 		{"save --help", exitDone, "--output", ""},
@@ -424,5 +434,16 @@ func TestATableInAPipeHasEveryRow(t *testing.T) {
 	_, out, _ = call(t, tr.Path, 0, "grew", "a")
 	if strings.Contains(out, "more") || !strings.Contains(out, " 00/") || !strings.Contains(out, " 29/") {
 		t.Errorf("%s", out)
+	}
+}
+
+// TestDuxtAloneWritesLinesWithoutATerminal checks that duxt with no folder
+// opens the screen only on a terminal: into a file or a program it writes
+// the folder's lines, as before.
+func TestDuxtAloneWritesLinesWithoutATerminal(t *testing.T) {
+	dir := folder(t)
+	code, out, errOut := call(t, dir, 0)
+	if code != exitDone || !strings.HasSuffix(out, "\t.\n") || errOut != "" {
+		t.Errorf("code %d, out %q, err %q", code, out, errOut)
 	}
 }
