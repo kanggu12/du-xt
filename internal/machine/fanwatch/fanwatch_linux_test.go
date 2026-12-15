@@ -75,8 +75,8 @@ func TestWatchTellsMadeWrittenMovedAndDeleted(t *testing.T) {
 	if c := at("gone"); !c.Deleted || c.Made {
 		t.Errorf("gone: %+v", c)
 	}
-	// Made and deleted in the watch: nothing older went.
-	if c := at("brief"); c.Deleted || !c.Made {
+	// Made and deleted in the watch: nothing older went, and nothing is left.
+	if c, ok := changes[filepath.Join(dir, "brief")]; ok {
 		t.Errorf("brief: %+v", c)
 	}
 	if c := at("landed"); !c.Moved || c.Made || c.Written {

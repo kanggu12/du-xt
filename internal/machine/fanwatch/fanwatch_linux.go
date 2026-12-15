@@ -248,12 +248,19 @@ func (w *Watch) add(at place, mask uint64, pid int32) {
 	arrived := mask&(unix.FAN_CREATE|unix.FAN_MOVED_TO) != 0
 	deleted := mask&unix.FAN_DELETE != 0
 	// Whether a file is there now tells which came first.
-	if deleted && (!arrived || exists(p)) {
+	there := !deleted || exists(p)
+	if deleted && (!arrived || there) {
 		// Only the first file there is known to be older than the watch.
 		c.Deleted = c.Deleted || (!c.Made && !c.Moved)
 	}
 	if arrived {
 		c.Made, c.Moved = mask&unix.FAN_CREATE != 0, mask&unix.FAN_CREATE == 0
+	}
+	// Made and deleted during the watch: nothing is left to tell, and a program can
+	// make millions of such files in a long one.
+	if !there && c.Made && !c.Deleted {
+		delete(w.changes, at)
+		return
 	}
 	if mask&unix.FAN_CLOSE_WRITE != 0 {
 		c.Written = true
