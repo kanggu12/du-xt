@@ -99,6 +99,10 @@ at each folder that holds a name. Where the ways up from two of them meet, it is
 Every folder then has the size once. The space that a folder frees is the same sum, taken only at the places below
 which all links of the file were found. The result does not depend on the order of reading.
 
+The screen has a row for the files right in a folder: the folder less its subfolders. Each subfolder a way comes up from
+counts the file, and the folder once, so that difference is short where ways meet. For the screen the tree keeps, for
+each folder where ways meet, what to add back, which is few folders even on a disk of backups linked day to day.
+
 ### Growth
 
 For `duxt grew` the readers also ask when each file was made and last written. The moments of the table's first lines and

@@ -11,7 +11,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/kanggu12/du-xt/internal/core/ledger"
 	"github.com/kanggu12/du-xt/internal/core/tree"
 	"github.com/kanggu12/du-xt/internal/engine/now"
 	"github.com/kanggu12/du-xt/internal/engine/scan"
@@ -422,29 +421,15 @@ func (m model) rows() []row {
 	t, dir := m.res.Tree, m.dir()
 	first, n := t.Children(dir)
 	list := make([]row, 0, n+1)
-	var kids tree.Sizes
-	kidGrew := make([]tree.Growth, len(periods))
 	for i := range n {
 		id := first + tree.ID(i)
-		r := row{id: id, name: string(t.Name(id)), sizes: t.Sizes(id), grew: growth(t, id)}
-		list = append(list, r)
-		kids = add(kids, r.sizes)
-		for j := range periods {
-			kidGrew[j] = plus(kidGrew[j], r.grew[j])
-		}
+		list = append(list, row{id: id, name: string(t.Name(id)), sizes: t.Sizes(id), grew: growth(t, id)})
 	}
-	// The files directly in it are what the folder has beyond its folders,
-	// itself left out.
-	all := t.Sizes(dir)
-	own := tree.Sizes{
-		Disk:     all.Disk.Minus(kids.Disk),
-		Apparent: all.Apparent.Minus(kids.Apparent),
-		Inodes:   all.Inodes.Minus(kids.Inodes).Minus(ledger.Exactly(1)),
-	}
-	if least(own.Inodes) > 0 {
-		g := growth(t, dir)
-		for j := range periods {
-			g[j] = tree.Growth{New: g[j].New.Minus(kidGrew[j].New), Written: g[j].Written.Minus(kidGrew[j].Written)}
+	// The files right in it are one row, when it has any.
+	if own := t.Files(dir); least(own.Inodes) > 0 {
+		g := make([]tree.Growth, len(periods))
+		for i := range periods {
+			g[i] = t.FilesGrew(dir, sinceAt(i))
 		}
 		list = append(list, row{id: dir, files: true, sizes: own, grew: g})
 	}
@@ -478,16 +463,6 @@ func growth(t *tree.Tree, id tree.ID) []tree.Growth {
 		g[i] = t.Grew(id, sinceAt(i))
 	}
 	return g
-}
-
-// add adds the three sizes of the table.
-func add(a, b tree.Sizes) tree.Sizes {
-	return tree.Sizes{Disk: a.Disk.Plus(b.Disk), Apparent: a.Apparent.Plus(b.Apparent), Inodes: a.Inodes.Plus(b.Inodes)}
-}
-
-// plus adds two growths.
-func plus(a, b tree.Growth) tree.Growth {
-	return tree.Growth{New: a.New.Plus(b.New), Written: a.Written.Plus(b.Written)}
 }
 
 // selected is the selected row.

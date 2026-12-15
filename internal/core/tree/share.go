@@ -113,6 +113,53 @@ func (t *Tree) place(spots []spot, f sharedFile) {
 			up.over |= up.sum.add(amount{-add.disk, -add.apparent, -add.freed, -add.inodes})
 			t.age(spots[s.up].node, f.ages.negated())
 		}
+		if t.files {
+			t.meetAt(spots, s, f)
+		}
+	}
+}
+
+// meet is what Files adds back at one folder, beyond what its sum less its
+// subfolders' sums says: the files with several links that meet there.
+type meet struct {
+	sum  amount
+	over uint8
+	// ages are in the layout of a node's ages.
+	ages []int64
+}
+
+// meetAt records what one spot of a file means for Files. Each subfolder a
+// way comes up from counts the file, and the folder counts it once, so the
+// folder's sum less the subfolders' is short by the file for each way but
+// one. At a spot with a name of the file right in it, the file is one of its
+// own files, and one way more is added back.
+func (t *Tree) meetAt(spots []spot, s spot, f sharedFile) {
+	// What the file is in a sum. The freed space is not in Files.
+	one := amount{disk: f.disk, apparent: f.length, inodes: 1}
+	if s.up >= 0 {
+		// The way from this spot is one that arrives at the spot above.
+		t.meetAdd(spots[s.up].node, one, f.ages)
+	}
+	if !s.here {
+		// No name here: every way up is a subfolder's, so one is taken back.
+		t.meetAdd(s.node, amount{-one.disk, -one.apparent, 0, -one.inodes}, f.ages.negated())
+	}
+}
+
+// meetAdd adds one file's size and ages to what Files adds back at a folder.
+func (t *Tree) meetAdd(id ID, a amount, ages age) {
+	if t.meets == nil {
+		t.meets = map[ID]*meet{}
+	}
+	m := t.meets[id]
+	if m == nil {
+		m = &meet{ages: make([]int64, t.ages.width)}
+		t.meets[id] = m
+	}
+	m.over |= m.sum.add(a)
+	// A file older than every moment adds to no age.
+	if ages.touched != 0 && !addAge(m.ages, ages, len(t.since)) {
+		m.over |= overAges
 	}
 }
 
@@ -124,6 +171,9 @@ type spot struct {
 	names int
 	// up is the next spot above, or -1 for the highest.
 	up int
+	// here is set when a name of the file is right in the folder, and not
+	// only below it.
+	here bool
 }
 
 // climber finds the spots. It remembers the last answer, because files are often
@@ -156,7 +206,7 @@ func (c *climber) spots(t *Tree, names []ID) []spot {
 			c.found[i].names++
 			continue
 		}
-		c.found = append(c.found, spot{node: id, names: 1, up: -1})
+		c.found = append(c.found, spot{node: id, names: 1, up: -1, here: true})
 		// Sorted from the highest, which is already the order of a heap.
 		c.heap = append(c.heap, climbing{id, len(c.found) - 1})
 	}

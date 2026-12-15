@@ -229,3 +229,49 @@ func (g Growth) Range() ledger.Bytes {
 	}
 	return ledger.Between(low, high, why)
 }
+
+// FilesGrew is Grew for the files directly in a folder, as Files tells them
+// apart: what grew in it less what grew in its subfolders. The folder's
+// files whose birth is not known are not told apart from its subfolders',
+// so Undated is that of the whole folder.
+func (t *Tree) FilesGrew(id ID, i int) Growth {
+	n := t.at(id)
+	k := len(t.since)
+	// values are the folder's ages less those of each subfolder.
+	values := make([]int64, 2*k)
+	over := n.over & overAges
+	if n.ages != 0 {
+		copy(values, t.ages.get(n.ages))
+	}
+	for c := range ID(n.count) {
+		kid := t.at(n.first + c)
+		over |= kid.over & overAges
+		if kid.ages == 0 {
+			continue
+		}
+		for j, v := range t.ages.get(kid.ages) {
+			values[j] -= v
+		}
+	}
+	if m := t.meets[id]; m != nil {
+		over |= m.over & overAges
+		for j, v := range m.ages {
+			values[j] += v
+		}
+	}
+	var made, touched int64
+	for j := i; j < k; j++ {
+		made += values[j]
+		touched += values[k+j]
+	}
+	size := func(v int64) ledger.Bytes {
+		switch {
+		case over != 0:
+			return ledger.AtLeast(0, n.why|ledger.TooLarge)
+		case n.why != 0:
+			return ledger.AtLeast(max(v, 0), n.why)
+		}
+		return ledger.Exactly(v)
+	}
+	return Growth{New: size(made), Written: size(touched - made), Undated: int(n.undated) > i}
+}

@@ -96,7 +96,7 @@ func srv() node {
 func (d *Demo) Scan(_ context.Context, path string, o scan.Options, p *scan.Progress) (*scan.Result, error) {
 	at := d.At.UnixNano()
 	s := srv()
-	t := tree.New(tree.Entry{Name: []byte(path), Folder: true, Disk: 4 * kb, Born: at - int64(400*24*time.Hour)}, tree.Options{Since: o.Since})
+	t := tree.New(tree.Entry{Name: []byte(path), Folder: true, Disk: 4 * kb, Born: at - int64(400*24*time.Hour)}, tree.Options{Since: o.Since, Files: true})
 	var fill func(id tree.ID, n node)
 	fill = func(id tree.ID, n node) {
 		c := t.Contents()

@@ -76,7 +76,9 @@ func times(r *rand.Rand) (born, written int64) {
 // fill puts the model into a tree with several readers at once, so the folders
 // get their IDs in a different order every time.
 func fill(top *model, readers int, keep bool) *Tree {
-	t := New(Entry{Name: []byte("top"), Folder: true, Disk: top.disk, Born: top.born, Written: top.written}, Options{Since: since})
+	// Files is asked for every tree, so every test also shows it changes
+	// nothing of the sums.
+	t := New(Entry{Name: []byte("top"), Folder: true, Disk: top.disk, Born: top.born, Written: top.written}, Options{Since: since, Files: true})
 	queue := make(chan *model, 10_000)
 	var left sync.WaitGroup
 	left.Add(1)
@@ -172,6 +174,99 @@ func (m *model) grew(i int) (made, written int64, undated bool) {
 	}
 	visit(m)
 	return made, written, undated
+}
+
+// own is what the files right in a folder measure, worked out from its list:
+// each file once, however many of its names are there, and the folder's own
+// blocks, as Files has them.
+func (m *model) own() (sum amount, made, written []int64) {
+	sum.disk = m.disk
+	made, written = make([]int64, len(since)), make([]int64, len(since))
+	add := func(born, last, disk int64) {
+		for i := range since {
+			switch {
+			case max(born, last) < since[i]:
+			case born >= since[i]:
+				made[i] += disk
+			default:
+				written[i] += disk
+			}
+		}
+	}
+	add(m.born, m.written, m.disk)
+	seen := map[[2]uint64]bool{}
+	for _, e := range m.files {
+		if key := [2]uint64{e.Dev, e.Ino}; !seen[key] {
+			seen[key] = true
+			sum.disk += e.Disk
+			sum.apparent += e.Length
+			sum.inodes++
+			add(e.Born, e.Written, e.Disk)
+		}
+	}
+	return sum, made, written
+}
+
+// TestTheFilesOfEveryFolderAreItsOwn checks Files and FilesGrew of every
+// folder of random trees against the list of its files, where files with
+// several links are in many folders, and meet at many others.
+func TestTheFilesOfEveryFolderAreItsOwn(t *testing.T) {
+	for seed := range uint64(60) {
+		r := rand.New(rand.NewPCG(seed, 11))
+		top := random(r, 1+r.IntN(120))
+		tr := fill(top, 1+int(seed%8), false)
+		var check func(m *model)
+		check = func(m *model) {
+			want, made, written := m.own()
+			got := tr.Files(m.id)
+			if got.Disk != ledger.Exactly(want.disk) || got.Apparent != ledger.Exactly(want.apparent) || got.Inodes != ledger.Exactly(want.inodes) {
+				t.Errorf("seed %d, folder %d: %v %v %v, want %d %d %d", seed, m.id, got.Disk, got.Apparent, got.Inodes, want.disk, want.apparent, want.inodes)
+			}
+			for i := range since {
+				g := tr.FilesGrew(m.id, i)
+				if g.New != ledger.Exactly(made[i]) || g.Written != ledger.Exactly(written[i]) {
+					t.Errorf("seed %d, folder %d, since %d: %v %v, want %d %d", seed, m.id, since[i], g.New, g.Written, made[i], written[i])
+				}
+			}
+			for _, f := range m.folders {
+				check(f)
+			}
+		}
+		if check(top); t.Failed() {
+			return
+		}
+	}
+}
+
+// TestTheFilesOfAFolderLeaveOutWhatIsBelow has a folder with two files of its
+// own, a file linked in two subfolders, and a subfolder that could not be
+// read: its files are the two, at least.
+func TestTheFilesOfAFolderLeaveOutWhatIsBelow(t *testing.T) {
+	tr := New(Entry{Name: []byte("top"), Folder: true}, Options{Files: true})
+	c := tr.Contents()
+	c.Add(Entry{Name: []byte("f1"), Dev: 1, Ino: 2, Links: 1, Disk: 300, Length: 300}, false)
+	c.Add(Entry{Name: []byte("f2"), Dev: 1, Ino: 3, Links: 1, Disk: 300, Length: 300}, false)
+	for _, name := range []string{"a", "b", "locked"} {
+		c.Add(Entry{Name: []byte(name), Folder: true, Links: 2}, false)
+	}
+	first, _ := tr.Fill(Top, &c)
+	for i := range ID(2) {
+		c.Reset()
+		c.Add(Entry{Name: []byte("x"), Dev: 1, Ino: 9, Links: 2, Disk: 1000, Length: 1000}, false)
+		tr.Fill(first+i, &c)
+	}
+	c.Reset()
+	c.Miss(ledger.Unreadable)
+	tr.Fill(first+2, &c)
+	tr.Finish(ledger.Interrupted)
+	got := tr.Files(Top)
+	if got.Disk != ledger.AtLeast(600, ledger.Unreadable) || got.Inodes != ledger.AtLeast(2, ledger.Unreadable) {
+		t.Errorf("the files of top are %v in %v", got.Disk, got.Inodes)
+	}
+	// Each subfolder has the linked file as its own.
+	if a := tr.Files(first); a.Disk != ledger.Exactly(1000) || a.Inodes != ledger.Exactly(1) {
+		t.Errorf("the files of a are %v in %v", a.Disk, a.Inodes)
+	}
 }
 
 func TestEveryFolderGrewAsIfAlone(t *testing.T) {

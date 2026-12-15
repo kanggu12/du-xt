@@ -35,6 +35,8 @@ type Machine struct {
 func (m Machine) Scan(ctx context.Context, path string, o scan.Options, p *scan.Progress) (*scan.Result, error) {
 	opts := m.Options
 	opts.Since = o.Since
+	// The table has a row for the files right in the open folder.
+	opts.Files = true
 	return scan.Run(ctx, path, opts, p)
 }
 

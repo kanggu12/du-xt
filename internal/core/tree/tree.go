@@ -145,6 +145,11 @@ type Tree struct {
 	// when Options.Owners asks for them.
 	owners Owners
 	owned  map[uint32]owned
+	// files keeps meets, for Files: what to add back at each folder where the
+	// ways up from the names of a file with several links meet. Few folders
+	// are such a place, so a map takes less than a number for each folder.
+	files bool
+	meets map[ID]*meet
 }
 
 // Owners says whether a tree adds up what each owner has, or each group.
@@ -191,6 +196,10 @@ type Options struct {
 	// Tree.Owners. Not for each folder: that would take memory for every
 	// folder and owner.
 	Owners Owners
+	// Files keeps what Tree.Files needs to tell the files directly in each
+	// folder apart from its subfolders, where files with several links are in
+	// more than one of them.
+	Files bool
 }
 
 // File says which file a name belongs to.
@@ -207,7 +216,7 @@ func New(top Entry, o Options) *Tree {
 	if len(o.Since) > MaxSince || !slices.IsSorted(o.Since) {
 		panic("tree: Since is too long or out of order")
 	}
-	t := &Tree{keepLinked: o.KeepLinked, since: slices.Clone(o.Since), identity: o.Identity, owners: o.Owners}
+	t := &Tree{keepLinked: o.KeepLinked, since: slices.Clone(o.Since), identity: o.Identity, owners: o.Owners, files: o.Files}
 	if t.owners != NoOwners {
 		t.owned = map[uint32]owned{}
 	}
@@ -491,6 +500,50 @@ func (t *Tree) Sizes(id ID) Sizes {
 		Apparent: size(n.sum.apparent, overApparent),
 		Freed:    size(n.sum.freed, overFreed),
 		Inodes:   size(n.sum.inodes, overInodes),
+	}
+}
+
+// Files is what the files right in a folder measure, its subfolders left out.
+// The folder's own blocks are in Disk, as in its sum, and it is not one of
+// the Inodes. A file with several links counts here when one of its names is
+// here. Freed is not told. Call it after Finish, on a tree made with
+// Options.Files.
+//
+// A sum less a part is exact for the part only when nothing overflowed. Where
+// something in the folder could not be read, the files are at least what was.
+func (t *Tree) Files(id ID) Sizes {
+	n := t.at(id)
+	// The folder's sum less each subfolder's, and less the folder itself.
+	own, over := n.sum, n.over
+	own.inodes--
+	for c := range ID(n.count) {
+		kid := t.at(n.first + c)
+		own.disk -= kid.sum.disk
+		own.apparent -= kid.sum.apparent
+		own.inodes -= kid.sum.inodes
+		over |= kid.over
+	}
+	// Add back the files with several links that the subfolders took twice.
+	if m := t.meets[id]; m != nil {
+		own.disk += m.sum.disk
+		own.apparent += m.sum.apparent
+		own.inodes += m.sum.inodes
+		over |= m.over
+	}
+	size := func(v int64, bit uint8) ledger.Bytes {
+		switch {
+		// Nothing is known of a sum that did not fit.
+		case over&bit != 0:
+			return ledger.AtLeast(0, n.why|ledger.TooLarge)
+		case n.why != 0:
+			return ledger.AtLeast(max(v, 0), n.why)
+		}
+		return ledger.Exactly(v)
+	}
+	return Sizes{
+		Disk:     size(own.disk, overDisk),
+		Apparent: size(own.apparent, overApparent),
+		Inodes:   size(own.inodes, overInodes),
 	}
 }
 
