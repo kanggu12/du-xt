@@ -13,6 +13,24 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// resolved is the path as the table of mounts has it, from the root and without links.
+func resolved(path string) (string, error) {
+	// The links go first: what is above one is not what is above the folder behind it.
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil || filepath.IsAbs(real) {
+		return real, err
+	}
+	// A shell that went through a link knows the folder it is in by that path.
+	in, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	if in, err = filepath.EvalSymlinks(in); err != nil {
+		return "", err
+	}
+	return filepath.Join(in, real), nil
+}
+
 // Find tells which filesystem holds path.
 func Find(path string) (Disk, error) {
 	dev, id, err := identify(path)
@@ -20,11 +38,8 @@ func Find(path string) (Disk, error) {
 		return Disk{}, &fs.PathError{Op: "statx", Path: path, Err: err}
 	}
 	d := Disk{Path: path, FS: dev}
-	real, err := filepath.EvalSymlinks(path)
+	real, err := resolved(path)
 	if err != nil {
-		return Disk{}, err
-	}
-	if real, err = filepath.Abs(real); err != nil {
 		return Disk{}, err
 	}
 	table, err := Table("self")
@@ -196,11 +211,8 @@ func Repeated(path string) bool {
 		}
 		repeats.table, repeats.at = table, time.Now()
 	}
-	real, err := filepath.EvalSymlinks(path)
+	real, err := resolved(path)
 	if err != nil {
-		return false
-	}
-	if real, err = filepath.Abs(real); err != nil {
 		return false
 	}
 	return repeated(repeats.table, real)

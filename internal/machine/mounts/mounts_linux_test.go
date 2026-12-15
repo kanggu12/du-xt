@@ -118,3 +118,25 @@ func TestAFilesystemMountedTwiceIsRepeated(t *testing.T) {
 		}
 	}
 }
+
+// TestTheFolderOneIsInIsResolved goes into a folder by a link. A shell keeps the path with the
+// link, and the table of mounts has the one without.
+func TestTheFolderOneIsInIsResolved(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, link := filepath.Join(dir, "there", "real"), filepath.Join(dir, "link")
+	if err := os.MkdirAll(filepath.Join(real, "in"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(link)
+	for path, want := range map[string]string{".": real, "in": filepath.Join(real, "in"), "..": filepath.Join(dir, "there"), link: real, link + "/..": filepath.Join(dir, "there")} {
+		if got, err := resolved(path); err != nil || got != want {
+			t.Errorf("%s: %s %v, want %s", path, got, err, want)
+		}
+	}
+}
