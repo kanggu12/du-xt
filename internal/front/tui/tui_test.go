@@ -656,3 +656,29 @@ func TestALookTheDiskShrankInHasNoRate(t *testing.T) {
 		t.Errorf("the looks:\n%s", list)
 	}
 }
+
+// TestATableTooLongSaysHowManyMore draws a folder with more subfolders than
+// the pane, none of them new: the last line says how many more there are.
+func TestATableTooLongSaysHowManyMore(t *testing.T) {
+	frame, err := Snapshot(broad{NewDemo(), 50}, "/srv", 120, 20, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The rows shown and the rows said to be left are all fifty.
+	plain := ansi.Strip(frame)
+	shown := len(regexp.MustCompile(`■ d0000\d\d/`).FindAllString(plain, -1))
+	more := regexp.MustCompile(`\.\.\. and (\d+) more`).FindStringSubmatch(plain)
+	if more == nil || shown+atoi(t, more[1]) != 50 {
+		t.Errorf("%d rows shown, and %v:\n%s", shown, more, plain)
+	}
+}
+
+// atoi reads a number a test found.
+func atoi(t *testing.T, s string) int {
+	t.Helper()
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}

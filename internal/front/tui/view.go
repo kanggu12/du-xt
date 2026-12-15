@@ -266,6 +266,10 @@ func (m model) tableRows() int {
 	if len(m.grown(m.dir(), 1)) > 0 && m.bodyHeight() >= 16 {
 		most = m.bodyHeight()*2/3 - 1
 	}
+	// More rows than fit leave a line for "... and N more".
+	if n > most {
+		most--
+	}
 	return max(min(n, most), 1)
 }
 
