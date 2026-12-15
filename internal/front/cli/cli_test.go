@@ -119,6 +119,8 @@ func TestCommandLines(t *testing.T) {
 		{"-s --exclude=a a", exitDone, "", ""},
 		{"check --max=1 --exclude=a a", exitUsage, "", "left out by --exclude"},
 		{"save --exclude=a a", exitUsage, "", "left out by --exclude"},
+		{"browse nothing", exitIncomplete, "", "cannot read nothing: no such file"},
+		{"browse b.txt", exitUsage, "", "b.txt is a file"},
 		{"browse --demo /srv", exitUsage, "", "--snapshot"},
 		// A time limit ends the screen's scan too, and the screen says so.
 		{"browse --time-limit 1ns --snapshot 100x12 a", exitDone, "stopped before the end", ""},

@@ -3,11 +3,13 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/kanggu12/du-xt/internal/core/visible"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/front/tui"
 )
@@ -84,6 +86,17 @@ func browse(c *cobra.Command, s streams, top string, o scanOptions, sf screenFla
 		return err
 	}
 	o.Options = o.following(top)
+	// Said here and not on the screen: there would be nothing to do there but to
+	// leave, and the shell would show nothing.
+	if !sf.demo {
+		i, err := os.Stat(top)
+		if err != nil {
+			return err
+		}
+		if !i.IsDir() {
+			return usage(i18n.T("usage.file", visible.Text(top), quoted(top)))
+		}
+	}
 	var b tui.Backend = tui.Machine{Options: o.Options, Limit: o.limit}
 	if sf.demo {
 		b = tui.NewDemo()

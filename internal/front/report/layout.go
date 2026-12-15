@@ -24,6 +24,27 @@ type line struct {
 	name, note string
 }
 
+// Part is what a piece of a table is, for painting it.
+type Part int
+
+const (
+	Plain Part = iota // a number or a name
+	Head              // the name of a column
+	Grew              // how much something grew
+	Note              // a note behind a name, or a line about what was left out
+)
+
+// Paint puts colors around a piece of text. nil leaves it as it is.
+type Paint func(Part, string) string
+
+// on paints a text.
+func (p Paint) on(part Part, s string) string {
+	if p == nil || s == "" {
+		return s
+	}
+	return p(part, s)
+}
+
 // leastName is the room that the names have at least, while there is a column that can
 // leave. The name is what people look for, and a size of nothing helps nobody.
 const leastName = 24
@@ -32,6 +53,12 @@ const leastName = 24
 // of the terminal, and 0 is no limit. A name that does not fit loses its middle: its end
 // says which one it is.
 func lay(w io.Writer, width int, columns []column, lines []line) {
+	layPainted(w, width, columns, lines, nil)
+}
+
+// layPainted is lay with colors. The first line is the heads, and the first column what
+// grew.
+func layPainted(w io.Writer, width int, columns []column, lines []line, paint Paint) {
 	widths, names := make([]int, len(columns)), 0
 	for _, l := range lines {
 		for i, c := range l.cells {
@@ -61,7 +88,11 @@ func lay(w io.Writer, width int, columns []column, lines []line) {
 		}
 		widths[next] = 0
 	}
-	for _, l := range lines {
+	for at, l := range lines {
+		rest := Plain
+		if at == 0 {
+			rest = Head
+		}
 		var b strings.Builder
 		for i, c := range l.cells {
 			if widths[i] == 0 {
@@ -74,18 +105,22 @@ func lay(w io.Writer, width int, columns []column, lines []line) {
 			} else {
 				c += pad
 			}
-			b.WriteString(c + "  ")
+			part := rest
+			if i == 0 && at > 0 {
+				part = Grew
+			}
+			b.WriteString(paint.on(part, c) + "  ")
 		}
-		name := l.name + l.note
-		if n := room(); width > 0 && ansi.StringWidth(name) > n {
+		name, note := l.name, l.note
+		if n := room(); width > 0 && ansi.StringWidth(name+note) > n {
 			// The note is short, and says something of its own.
-			if left := n - ansi.StringWidth(l.note); left >= 8 {
-				name = Middle(l.name, left) + l.note
+			if left := n - ansi.StringWidth(note); left >= 8 {
+				name = Middle(name, left)
 			} else {
-				name = Middle(name, n)
+				name, note = Middle(name+note, n), ""
 			}
 		}
-		fmt.Fprintln(w, strings.TrimRight(b.String()+name, " "))
+		fmt.Fprintln(w, strings.TrimRight(b.String()+paint.on(rest, name)+paint.on(Note, note), " "))
 	}
 }
 

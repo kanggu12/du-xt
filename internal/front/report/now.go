@@ -31,6 +31,8 @@ type NowTable struct {
 	// Width is the width of the terminal, and Rows how many files to show. 0
 	// is no limit.
 	Width, Rows int
+	// Paint colors the table, for the screen.
+	Paint Paint
 }
 
 // nowRow is one line of the table of files.
@@ -87,13 +89,13 @@ func (t NowTable) Add(r *now.Result) {
 			lines = append(lines, line{[]string{change(w.grew), units.Show(w.disk), programs(w.by)}, w.name, w.note})
 		}
 		fmt.Fprintln(t.W)
-		lay(t.W, t.Width, []column{{true, 0}, {true, 1}, {false, 2}}, lines)
+		layPainted(t.W, t.Width, []column{{true, 0}, {true, 1}, {false, 2}}, lines, t.Paint)
 		if rest := rows[len(shown):]; len(rest) > 0 {
 			var sum ledger.Bytes
 			for _, w := range rest {
 				sum = sum.Plus(w.grew)
 			}
-			fmt.Fprintln(t.W, i18n.T("table.more", Count(int64(len(rest))), change(sum)))
+			fmt.Fprintln(t.W, t.Paint.on(Note, i18n.T("table.more", Count(int64(len(rest))), change(sum))))
 		}
 	}
 	t.notes(r, a)
@@ -112,9 +114,15 @@ func (t NowTable) Add(r *now.Result) {
 		}
 		fmt.Fprintln(t.W)
 		fmt.Fprintln(t.W, i18n.T("now.held", units.Show(sum)))
-		lay(t.W, t.Width, []column{{true, 0}, {false, 1}}, lines)
+		// These have no heads, and their sizes are no growth.
+		layPainted(t.W, t.Width, []column{{true, 0}, {false, 1}}, lines, func(p Part, text string) string {
+			if p != Note {
+				p = Plain
+			}
+			return t.Paint.on(p, text)
+		})
 		if n := len(r.Held) - held; n > 0 {
-			fmt.Fprintln(t.W, i18n.T("table.more", Count(int64(n)), units.Show(rest)))
+			fmt.Fprintln(t.W, t.Paint.on(Note, i18n.T("table.more", Count(int64(n)), units.Show(rest))))
 		}
 	}
 }

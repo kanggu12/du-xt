@@ -26,16 +26,18 @@ another:
 </picture>
 
 On the left is the open folder, the largest first. NEW 1D is the space of the files made in the last day, and the bar
-is each entry's share of the open folder, with what is new in blue. Under the table are the folders where the new files
-are, each followed down while one folder in it holds nearly all of them, as `duxt grew` shows them.
+is each entry's share of the open folder, with what is new in blue. Under the table are the folders that grew in the last
+day, each followed down to where nearly all of its growth is, as `duxt grew` shows them: the new files, and the older ones
+that were written to, which grew by their size at most (`≤`).
 
 On the right is the selected entry: a sentence on what it grew, its space, what it grew in the last hour, day, week,
 month and year with each bar against its size now, and the largest folders in it. On a screen narrower than 100 cells
 the right side is left out, and its sentence is on the status line.
 
-The header has the free space of the filesystem, how fast it filled in the last ten seconds, and when it is full at that
-rate, if that is within a year. The folders are those of that filesystem too: the screen leaves out other filesystems mounted inside, as `du -x`
-does, so `duxt browse /` shows the root disk without `/proc` or a network share. `--cross-file-system` goes into them.
+The header has the folder that is open, the free space of the filesystem, how fast it filled in the last ten seconds,
+and when it is full at that rate, if that is within two days. The folders are those of that filesystem too: the screen
+leaves out other filesystems mounted inside, as `du -x` does, so `duxt browse /` shows the root disk without `/proc` or
+a network share. `--cross-file-system` goes into them.
 
 | Key | What it does | The same as |
 |:---|:---|:---|
@@ -43,9 +45,9 @@ does, so `duxt browse /` shows the root disk without `/proc` or a network share.
 | → or Enter, ← or Backspace | open a folder, go back up | `duxt folder` |
 | s | sort by space, by what is new, or by name | |
 | n | what grows the disk now, with a new look every 3 seconds | `duxt now folder` |
-| r | measure again | |
+| r | measure again, and come back to the folder that is open | |
 | ? | the keys, and what the numbers are | |
-| Esc, while it measures | show what was measured so far | `--time-limit` |
+| Esc, while it measures | show what was measured so far; while it measures again, keep the scan before | `--time-limit` |
 | q | quit | |
 
 `browse` takes the options of a scan, such as `--exclude` and `--time-limit`, and `--theme dark` or `light` for a

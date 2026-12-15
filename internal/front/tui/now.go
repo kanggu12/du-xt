@@ -31,28 +31,64 @@ func (m model) nowView() string {
 	var body []string
 	switch {
 	case m.watchErr != nil:
-		body = []string{" " + Fg(t.Bad).Render(visible.Text(m.watchErr.Error()))}
+		body = m.failed(m.shown, m.watchErr)
 	case m.watch == nil:
-		body = []string{" " + Fg(t.Muted).Render(i18n.T("tui.watching", visible.Text(m.top), report.Ago(watchFor)))}
+		// The disk is watched, and not the folder alone.
+		disk := m.shown
+		if m.diskOK && m.disk.Mount != "" {
+			disk = m.disk.Mount
+		}
+		body = []string{" " + Fg(t.Muted).Render(i18n.T("tui.watching", visible.Text(disk), report.Ago(watchFor)))}
 	default:
-		// The files take what they need, and leave the looks some rows.
-		rows := max(h-12-min(len(m.looks), 6), 3)
-		var b strings.Builder
-		report.NowTable{W: &b, Width: m.width - 2, Rows: rows}.Add(m.watch)
-		for i, l := range strings.Split(strings.TrimRight(b.String(), "\n"), "\n") {
-			style := Fg(t.Ink)
-			if i == 0 {
-				style = lipgloss.NewStyle().Bold(true).Foreground(t.Ink)
+		// The files take what they need, and leave the looks a title and a few
+		// rows. What does not fit is said in a line of its own, so there are as
+		// many rows as fit with it.
+		looks := min(len(m.looks), 3) + 2
+		for rows := h; rows >= 3; rows-- {
+			if body = m.lookTable(rows); len(body) <= h-looks {
+				break
 			}
-			body = append(body, " "+style.Render(l))
 		}
 	}
 	if room := h - len(body) - 2; room >= 2 && len(m.looks) > 0 {
 		body = append(body, "")
 		body = append(body, m.looksList(room)...)
 	}
-	status := " " + Fg(t.Muted).Render(i18n.T("tui.now-every", report.Ago(watchFor)))
+	status := ""
+	if m.watchErr == nil {
+		status = " " + Fg(t.Muted).Render(i18n.T("tui.now-every", report.Ago(watchFor)))
+	}
 	return m.page(body, status, m.keys())
+}
+
+// lookTable is the last look as `duxt now` writes it, with so many rows of files.
+func (m model) lookTable(rows int) []string {
+	t := m.th
+	var b strings.Builder
+	report.NowTable{W: &b, Width: m.width - 2, Rows: rows, Paint: func(p report.Part, s string) string {
+		switch p {
+		case report.Head:
+			return lipgloss.NewStyle().Bold(true).Foreground(t.Muted).Render(s)
+		case report.Grew:
+			return Fg(t.Mark).Render(s)
+		case report.Note:
+			return Fg(t.Muted).Render(s)
+		}
+		return Fg(t.Ink).Render(s)
+	}}.Add(m.watch)
+	var body []string
+	for i, l := range strings.Split(strings.TrimRight(b.String(), "\n"), "\n") {
+		// The sentences come without a color of their own.
+		if !strings.Contains(l, "\x1b[") {
+			style := Fg(t.Ink)
+			if i == 0 {
+				style = style.Bold(true)
+			}
+			l = style.Render(l)
+		}
+		body = append(body, " "+l)
+	}
+	return body
 }
 
 // looksList is each look so far in n lines with its title, the latest first,
@@ -64,7 +100,12 @@ func (m model) looksList(n int) []string {
 		most = max(most, l.grew)
 	}
 	head := lipgloss.NewStyle().Bold(true).Foreground(t.Muted)
-	lines := []string{" " + head.Render(i18n.T("tui.looks", units.Show(most)))}
+	// With nothing grown there is no scale to name.
+	title := i18n.T("tui.looks-none")
+	if most > 0 {
+		title = i18n.T("tui.looks", units.Show(most))
+	}
+	lines := []string{" " + head.Render(title)}
 	for i := len(m.looks) - 1; i >= 0 && len(lines) < n; i-- {
 		l := m.looks[i]
 		rate := ""

@@ -18,9 +18,12 @@ import (
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
 	"github.com/kanggu12/du-xt/internal/core/tree"
+	"github.com/kanggu12/du-xt/internal/engine/now"
 	"github.com/kanggu12/du-xt/internal/engine/scan"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/front/report"
+	"github.com/kanggu12/du-xt/internal/machine/mounts"
+	"github.com/kanggu12/du-xt/internal/version"
 )
 
 // screens are the states of the screen, as the keys that reach them.
@@ -133,10 +136,10 @@ func cellsOf(line string, letter rune) []int {
 	return list
 }
 
-// TestTheTimeUntilFullIsWithinAYear works out the header's "full in" for a
+// TestTheTimeUntilFullIsSoon works out the header's "full in" for a
 // small disk and a big one: a time within a year, and none past it, where
 // the hours no longer fit in a Duration.
-func TestTheTimeUntilFullIsWithinAYear(t *testing.T) {
+func TestTheTimeUntilFullIsSoon(t *testing.T) {
 	cases := []struct {
 		free int64
 		rate float64
@@ -144,7 +147,8 @@ func TestTheTimeUntilFullIsWithinAYear(t *testing.T) {
 		ok   bool
 	}{
 		{100 << 20, 1 << 20, 100 * time.Second, true},
-		{86400 << 20, 1 << 20, 24 * time.Hour, true},
+		{2 * 86400 << 20, 1 << 20, 48 * time.Hour, true},
+		{3 * 86400 << 20, 1 << 20, 0, false},
 		{200 << 30, 409.6, 0, false},
 		{10 << 40, 800, 0, false},
 		{1 << 62, 1, 0, false},
@@ -256,7 +260,7 @@ func TestTheGrowthIsAgainstTheSizeNow(t *testing.T) {
 	}
 	last := -1
 	for i := range periods {
-		bar := colored(lines[title+1+i])
+		bar := colored(lines[title+2+i])
 		g := least(r.grew[i].New) + least(r.grew[i].Written)
 		want := int(float64(min(g, now))/float64(now)*float64(len(bar)) + 0.5)
 		got := filled(t, m.th, bar)
@@ -354,18 +358,17 @@ func TestTheKeysMoveAboutTheFolders(t *testing.T) {
 			}
 		}
 	}
-	// Measured again, the selection is back at the top of the top folder.
+	// Measured again, the same folder is open and the same one selected.
 	m.order = byDisk
-	m, _ = press(t, m, "down", "down", "right")
-	m, cmd := press(t, m, "r")
-	m = step(m, cmd)
-	if r, _ := m.selected(); len(m.stack) != 1 || r.name != first {
-		t.Errorf("after r: %d deep at %q", len(m.stack), r.name)
-	}
-	if _, cmd := press(t, m, "q"); cmd == nil {
-		t.Error("q did not quit")
-	} else if _, ok := cmd().(tea.QuitMsg); !ok {
-		t.Error("q did not quit")
+	for _, keys := range [][]string{{"left", "left", "home", "down", "right", "down"}, {"left", "end", "right"}} {
+		m, _ = press(t, m, keys...)
+		open, r := m.openPath(), selectedName(m)
+		var cmd tea.Cmd
+		m, cmd = press(t, m, "r")
+		m = step(m, cmd)
+		if m.openPath() != open || selectedName(m) != r || len(m.stack) != 2 {
+			t.Errorf("after r: %q at %q, want %q at %q", m.openPath(), selectedName(m), open, r)
+		}
 	}
 }
 
@@ -397,16 +400,33 @@ func TestTheNarrowScreenSaysTheSentence(t *testing.T) {
 // TestTheHeaderKeepsWhatMattersMost narrows the header: how soon the disk is
 // full stays longest.
 func TestTheHeaderKeepsWhatMattersMost(t *testing.T) {
-	for w, want := range map[int][]string{
-		120: {"/srv", "18.0G free", "/s", "full in"},
-		70:  {"full in"},
-		52:  {"full in"},
+	for _, c := range []struct {
+		w    int
+		keys []string
+		want []string
+	}{
+		{120, nil, []string{"/srv", "18.0G free", "/s", "full in"}},
+		// The free space and the rate leave first.
+		{70, nil, []string{"/srv", "+2.0M/s", "full in"}},
+		{52, nil, []string{"/srv", "full in"}},
+		{40, nil, []string{"/srv"}},
+		// Three folders deep on the most usual screen.
+		{80, []string{"right", "right", "right"}, []string{"/srv/backup/daily/2026-12-14", "full in"}},
+		// A path that does not fit loses its middle, and keeps the folder.
+		{60, []string{"right", "right", "right"}, []string{"/srv", "…", "2026-12-14", "full in"}},
+		{40, []string{"right", "right", "right"}, []string{"2026-12-14"}},
+		// The now screen says the rate and the time of its look, and only there.
+		{120, []string{"n"}, []string{"now", "18.0G free"}},
+		{40, []string{"n"}, []string{"now"}},
 	} {
-		header := ansi.Strip(strings.Split(frameOf(t, w, 24, true, nil), "\n")[0])
-		for _, s := range want {
+		header := ansi.Strip(strings.Split(frameOf(t, c.w, 24, true, c.keys), "\n")[0])
+		for _, s := range append(c.want, "duxt "+version.Short()) {
 			if !strings.Contains(header, s) {
-				t.Errorf("%d: %q has no %q", w, header, s)
+				t.Errorf("%d %v: %q has no %q", c.w, c.keys, header, s)
 			}
+		}
+		if slices.Contains(c.keys, "n") && strings.Contains(header, "full in") {
+			t.Errorf("two answers to when it is full: %q", header)
 		}
 	}
 }
@@ -660,5 +680,207 @@ func TestTheSelectionStaysShown(t *testing.T) {
 	m = next.(model)
 	if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, "▌") {
 		t.Errorf("the selection is not shown:\n%s", frame)
+	}
+}
+
+// selectedName is the name of the selected row.
+func selectedName(m model) string {
+	r, _ := m.selected()
+	return r.name
+}
+
+// TestEscKeepsTheScanThatWasThere measures again and gives that up: the whole scan from
+// before stays, with the folder that was open. What the other finds later is left.
+func TestEscKeepsTheScanThatWasThere(t *testing.T) {
+	m := screen(t, 120, 32)
+	m, _ = press(t, m, "right", "right")
+	res, open := m.res, m.openPath()
+	m, cmd := press(t, m, "r")
+	if m.mode != modeScan || !strings.Contains(ansi.Strip(m.keys()), "back") || m.openPath() != "/srv" {
+		t.Errorf("measuring again: mode %d, %q", m.mode, ansi.Strip(m.keys()))
+	}
+	m, _ = press(t, m, "esc")
+	m = step(m, cmd)
+	if m.res != res || m.openPath() != open || m.mode != modeMain || m.scanning {
+		t.Errorf("after esc: another scan %v, at %q, mode %d", m.res != res, m.openPath(), m.mode)
+	}
+	// Esc in the first scan shows what there is of it.
+	first := newModel(context.Background(), NewDemo(), "/srv")
+	cmd = first.measure()
+	first, _ = press(t, first, "esc")
+	if first.mode != modeScan {
+		t.Error("left the first scan with nothing to show")
+	}
+	if first = step(first, cmd); first.res == nil || first.mode != modeMain {
+		t.Error("the part that was measured is not shown")
+	}
+}
+
+// TestHelpOfTheNowScreenGoesBackToIt opens the help from the now screen.
+func TestHelpOfTheNowScreenGoesBackToIt(t *testing.T) {
+	m := screen(t, 120, 60)
+	m, cmd := press(t, m, "n")
+	m = step(m, cmd)
+	m, _ = press(t, m, "?")
+	if frame := ansi.Strip(m.View().Content); m.mode != modeHelp || !strings.Contains(frame, "how much a file grew") {
+		t.Errorf("no help of the now screen:\n%s", frame)
+	}
+	looks := len(m.looks)
+	m, cmd = press(t, m, "esc")
+	if m.mode != modeNow || cmd == nil || len(m.looks) != looks {
+		t.Errorf("after the help: mode %d, %d looks, want %d", m.mode, len(m.looks), looks)
+	}
+	if m, _ = press(t, m, "esc"); m.mode != modeMain {
+		t.Errorf("then mode %d", m.mode)
+	}
+}
+
+// fixed is the demo with a tree and problems of the test's own.
+type fixed struct {
+	*Demo
+	res *scan.Result
+}
+
+func (f fixed) Scan(context.Context, string, scan.Options, *scan.Progress) (*scan.Result, error) {
+	return f.res, nil
+}
+
+// TestAFolderWithNothingToShowSaysWhy opens folders that are empty, that could not be
+// read, and that the scan did not reach.
+func TestAFolderWithNothingToShowSaysWhy(t *testing.T) {
+	old := time.Now().Add(-1000 * 24 * time.Hour).UnixNano()
+	tr := tree.New(tree.Entry{Name: []byte("/srv"), Folder: true, Born: old}, tree.Options{Since: moments(time.Now()), Files: true})
+	c := tr.Contents()
+	for _, name := range []string{"empty", "late", "locked"} {
+		c.Add(tree.Entry{Name: []byte(name), Folder: true, Disk: 4096, Born: old}, false)
+	}
+	first, _ := tr.Fill(tree.Top, &c)
+	c.Reset()
+	tr.Fill(first, &c)
+	c.Miss(ledger.Unreadable)
+	tr.Fill(first+2, &c)
+	left := tr.Finish(ledger.Interrupted)
+	b := fixed{NewDemo(), &scan.Result{Path: "/srv", Tree: tr, Left: left, Problems: []scan.Problem{{Path: "/srv/locked", Err: errors.New("permission denied")}}}}
+	for row, want := range []string{"No folders or files in it.", "The scan stopped before it was read.", "Could not be read: permission denied."} {
+		for _, w := range []int{60, 120} {
+			m := screenOf(t, b, w, 24)
+			m, _ = press(t, m, "s", "s")
+			for range row {
+				m, _ = press(t, m, "down")
+			}
+			// The sentence says it before the folder is opened.
+			if text, _ := m.verdict(mustSelect(t, m)); row == 2 && text != want {
+				t.Errorf("selected: %q, want %q", text, want)
+			}
+			m, _ = press(t, m, "right")
+			if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, want) {
+				t.Errorf("%d wide, no %q in\n%s", w, want, frame)
+			}
+		}
+	}
+}
+
+// mustSelect is the selected row.
+func mustSelect(t *testing.T, m model) row {
+	t.Helper()
+	r, ok := m.selected()
+	if !ok {
+		t.Fatal("nothing selected")
+	}
+	return r
+}
+
+// TestTheSentenceIsWhole reads the sentence on every folder of the demo at widths from
+// the least that has a right pane, in both languages: it goes on in a second line, and
+// is never cut.
+func TestTheSentenceIsWhole(t *testing.T) {
+	defer i18n.Set(i18n.English)
+	for _, lang := range []i18n.Lang{i18n.English, i18n.Korean} {
+		i18n.Set(lang)
+		for _, w := range []int{110, 120, 140} {
+			m := screen(t, w, 40)
+			for range m.rows() {
+				text, _ := m.verdict(mustSelect(t, m))
+				pane := w - w*56/100 - 6
+				lines := m.details(pane, 36)
+				got := strings.Join(strings.Fields(ansi.Strip(lines[1])+" "+ansi.Strip(lines[2])), " ")
+				if got != text {
+					t.Errorf("%s, %d wide: %q, want %q", lang, w, got, text)
+				}
+				m, _ = press(t, m, "down")
+			}
+		}
+	}
+}
+
+// TestNumbersOfTheDetailsAreWhole shows a folder of ten million files of which a part
+// could not be read.
+func TestNumbersOfTheDetailsAreWhole(t *testing.T) {
+	m := screen(t, 100, 40)
+	r := mustSelect(t, m)
+	r.sizes.Inodes = ledger.AtLeast(10_000_000, ledger.Unreadable)
+	m.cache.rows[rowsKey{tree.Top, byDisk}] = []row{r}
+	if pane := ansi.Strip(strings.Join(m.details(38, 36), "\n")); !strings.Contains(pane, "≥10,000,000") {
+		t.Errorf("%s", pane)
+	}
+}
+
+// TestTheSortedColumnIsMarked sorts at a width without a status line of its own.
+func TestTheSortedColumnIsMarked(t *testing.T) {
+	m := screen(t, 60, 24)
+	for _, want := range []string{"DISK↓", "NEW 1D↓", "NAME↓"} {
+		if head := ansi.Strip(m.leftPane(58, 20)[0]); !strings.Contains(head, want) || strings.Count(head, "↓") != 1 {
+			t.Errorf("%q, want %s", head, want)
+		}
+		m, _ = press(t, m, "s")
+	}
+}
+
+// TestTheDemoFitsOnItsDisk checks the made-up server of the pictures: what is in /srv
+// takes no more than is used of its disk, and the now screen names folders that are there.
+func TestTheDemoFitsOnItsDisk(t *testing.T) {
+	m := screen(t, 120, 40)
+	u, _ := m.b.Usage(mounts.Disk{})
+	if n := least(m.res.Tree.Sizes(tree.Top).Disk); n > u.Used {
+		t.Errorf("%d in /srv, and %d used", n, u.Used)
+	}
+	r, err := m.b.Watch(context.Background(), "/srv", now.Options{For: watchFor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range r.Files {
+		dir := strings.Split(strings.TrimPrefix(filepath.Dir(f.Path), "/srv/"), "/")
+		id := tree.Top
+		for _, name := range dir {
+			first, n := m.res.Tree.Children(id)
+			found := false
+			for i := range n {
+				if string(m.res.Tree.Name(first+tree.ID(i))) == name {
+					id, found = first+tree.ID(i), true
+					break
+				}
+			}
+			if !found {
+				t.Errorf("%s is in no folder of the demo", f.Path)
+				break
+			}
+		}
+	}
+}
+
+// TestAPathIsCutOnlyForAFullDisk draws a disk that fills slowly: the rate leaves before
+// the path loses anything.
+func TestAPathIsCutOnlyForAFullDisk(t *testing.T) {
+	m := screen(t, 60, 24)
+	m, _ = press(t, m, "right", "right", "right")
+	for i := range 5 {
+		m.samples = append(m.samples, sample{time.Unix(int64(i), 0), int64(i) << 20, 900 << 30})
+	}
+	if header := ansi.Strip(m.header()); !strings.Contains(header, "/srv/backup/daily/2026-12-14") || strings.Contains(header, "/s") && strings.Contains(header, "…") {
+		t.Errorf("%q", header)
+	}
+	m.width = 120
+	if header := ansi.Strip(m.header()); !strings.Contains(header, "+1.0M/s") || strings.Contains(header, "full in") {
+		t.Errorf("%q", header)
 	}
 }

@@ -590,6 +590,9 @@ func (t *Tree) Deepest(id ID, weight func(ID) int64) []ID {
 // Len is the number of folders, and of files that were kept.
 func (t *Tree) Len() int { return t.n }
 
+// Parent is the folder that one is in, and the top for the top itself.
+func (t *Tree) Parent(id ID) ID { return t.at(id).parent }
+
 // Children are the IDs of what was found in a folder: count of them, from first.
 func (t *Tree) Children(id ID) (first ID, count int) {
 	n := t.at(id)

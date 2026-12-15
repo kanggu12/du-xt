@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"time"
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
@@ -51,6 +53,10 @@ func srv() node {
 	return node{name: "/srv", files: 2 * gb, count: 3, born: old, written: old, folders: []node{
 		{name: "backup", born: old, written: old, folders: []node{
 			{name: "daily", born: old, written: old, folders: []node{
+				// The one of tonight, which is being written.
+				{name: "2026-12-15", born: 3 * minute, written: 3 * minute, folders: []node{
+					{name: "db", files: 24 * mb, count: 1, born: 3 * minute, written: minute},
+				}},
 				{name: "2026-12-14", born: 20 * hour, written: 20 * hour, folders: []node{
 					{name: "db", files: 40*gb + 200*mb, count: 12, born: 20 * hour, written: 20 * hour},
 				}},
@@ -73,7 +79,7 @@ func srv() node {
 		{name: "git", born: old, written: old, folders: []node{
 			{name: "mirror", files: 40 * gb, count: 61_204, born: 200 * day, written: 30 * day},
 			{name: "lfs", files: 4*gb + 100*mb, count: 2_311, born: 90 * day, written: 90 * day, folders: []node{
-				{name: "incoming", files: 1400 * mb, count: 3, born: 5 * hour, written: 10 * minute},
+				{name: "objects", files: 1400 * mb, count: 3, born: 5 * hour, written: 10 * minute},
 			}},
 		}},
 		{name: "postgres", files: 31 * gb, count: 6_200, born: 300 * day, written: minute},
@@ -92,8 +98,27 @@ func srv() node {
 	}}
 }
 
+// demos are the trees made so far, by where they stand and what was asked. Nothing
+// changes in a tree once it is finished, and the tests draw hundreds of frames of one.
+var demos sync.Map
+
 // Scan builds the demo's tree with the moments asked for.
 func (d *Demo) Scan(_ context.Context, path string, o scan.Options, p *scan.Progress) (*scan.Result, error) {
+	key := fmt.Sprint(path, d.At.UnixNano(), o.Since)
+	made, ok := demos.Load(key)
+	if !ok {
+		made, _ = demos.LoadOrStore(key, d.build(path, o))
+	}
+	t := made.(*tree.Tree)
+	if p != nil {
+		p.Disk.Store(least(t.Sizes(tree.Top).Disk))
+		p.Inodes.Store(least(t.Sizes(tree.Top).Inodes))
+	}
+	return &scan.Result{Path: path, Tree: t}, nil
+}
+
+// build makes the demo's tree.
+func (d *Demo) build(path string, o scan.Options) *tree.Tree {
 	at := d.At.UnixNano()
 	s := srv()
 	t := tree.New(tree.Entry{Name: []byte(path), Folder: true, Disk: 4 * kb, Born: at - int64(400*24*time.Hour)}, tree.Options{Since: o.Since, Files: true})
@@ -118,11 +143,7 @@ func (d *Demo) Scan(_ context.Context, path string, o scan.Options, p *scan.Prog
 	}
 	fill(tree.Top, s)
 	t.Finish(ledger.Interrupted)
-	if p != nil {
-		p.Disk.Store(least(t.Sizes(tree.Top).Disk))
-		p.Inodes.Store(least(t.Sizes(tree.Top).Inodes))
-	}
-	return &scan.Result{Path: path, Tree: t}, nil
+	return t
 }
 
 // Disk is the demo's filesystem.
@@ -130,10 +151,14 @@ func (d *Demo) Disk(path string) (mounts.Disk, error) {
 	return mounts.Disk{Path: path, Mount: "/srv", Type: "ext4", Source: "/dev/sdb1"}, nil
 }
 
+// The demo's disk is /srv itself, so more of it is used than /srv holds: the filesystem
+// keeps some for itself.
+const demoUsed, demoFree = 304 * gb, 18 * gb
+
 // Usage fills the demo's disk by 2 MB a second of its clock.
 func (d *Demo) Usage(mounts.Disk) (mounts.Usage, error) {
 	grew := int64(d.ticks) * 2 * mb
-	return mounts.Usage{Used: 282*gb + grew, Free: 18*gb - grew}, nil
+	return mounts.Usage{Used: demoUsed + grew, Free: demoFree - grew, Size: demoUsed + demoFree}, nil
 }
 
 // Watch is what `duxt now` would see on the demo's disk.
@@ -151,8 +176,8 @@ func (d *Demo) Watch(_ context.Context, path string, o now.Options) (*now.Result
 	r := &now.Result{
 		Disk:   mounts.Disk{Path: path, Mount: "/srv", Type: "ext4", Source: "/dev/sdb1"},
 		Took:   took,
-		Before: mounts.Usage{Used: 282 * gb, Free: 18 * gb},
-		After:  mounts.Usage{Used: 282*gb + grew, Free: 18*gb - grew},
+		Before: mounts.Usage{Used: demoUsed, Free: demoFree},
+		After:  mounts.Usage{Used: demoUsed + grew, Free: demoFree - grew},
 		Files: []now.File{
 			{Path: "/srv/git/lfs/objects/incoming.tmp", New: true, Grew: ledger.Exactly(grew / 2), Disk: grew / 2, By: []now.Proc{{PID: 907, Name: "git-lfs"}}},
 			{Path: "/srv/www/logs/access.log", Grew: ledger.Exactly(grew / 4), Disk: 2 * gb, By: java},

@@ -82,8 +82,11 @@ func (m model) helpLines() []string {
 	}
 	lines = append(lines, "", " "+head.Render(i18n.T("tui.help.keys")))
 	keys := [][3]string{
-		{"↑↓ pgup pgdn", i18n.T("tui.help.select"), ""},
-		{"→ ⏎  ← ⌫", i18n.T("tui.help.open"), "duxt FOLDER"},
+		{"↑ ↓", i18n.T("tui.help.select"), ""},
+		{"pgup pgdn", i18n.T("tui.help.page"), ""},
+		{"home end", i18n.T("tui.help.ends"), ""},
+		{"→ ⏎", i18n.T("tui.help.open"), "duxt FOLDER"},
+		{"← ⌫", i18n.T("tui.help.up"), ""},
 		{"s", i18n.T("tui.help.sort"), ""},
 		{"n", i18n.T("tui.help.now"), "duxt now FOLDER"},
 		{"r", i18n.T("tui.help.again"), ""},
@@ -93,10 +96,15 @@ func (m model) helpLines() []string {
 	// The keys as caps, as in the key line, then what they do and the
 	// command that shows the same.
 	cap := lipgloss.NewStyle().Background(t.Key).Foreground(t.Ink).Bold(true).Padding(0, 1)
+	// All as wide as the widest, or the rows make a staircase.
+	widest := 0
 	for _, k := range keys {
-		line := "   " + fit(cap.Render(k[0]), 16) + Fg(t.Ink).Render(k[1])
+		widest = max(widest, ansi.StringWidth(k[0]))
+	}
+	for _, k := range keys {
+		line := "   " + fit(cap.Render(fit(k[0], widest)), 16) + Fg(t.Ink).Render(k[1])
 		if k[2] != "" {
-			line = "   " + fit(cap.Render(k[0]), 16) + Fg(t.Ink).Render(fit(k[1], 44)) + Fg(t.Muted).Render(k[2])
+			line = "   " + fit(cap.Render(fit(k[0], widest)), 16) + Fg(t.Ink).Render(fit(k[1], 44)) + Fg(t.Muted).Render(k[2])
 		}
 		lines = append(lines, line)
 	}
@@ -109,9 +117,20 @@ func (m model) helpLines() []string {
 		{"≥", i18n.T("tui.help.least")},
 		{i18n.T("tui.help.full-word"), i18n.T("tui.help.full")},
 	}
-	for _, w := range words {
-		lines = append(lines, "   "+lipgloss.NewStyle().Bold(true).Foreground(t.Ink).Render(fit(w[0], 16))+Fg(t.Ink).Render(w[1]))
+	watch := [][2]string{
+		{i18n.T("col.grew"), i18n.T("tui.help.grew")},
+		{i18n.T("col.by"), i18n.T("tui.help.by")},
+		{i18n.T("now.new"), i18n.T("tui.help.made")},
+		{"≥", i18n.T("tui.help.first-seen")},
 	}
+	explain := func(words [][2]string) {
+		for _, w := range words {
+			lines = append(lines, "   "+lipgloss.NewStyle().Bold(true).Foreground(t.Ink).Render(fit(w[0], 16))+Fg(t.Ink).Render(w[1]))
+		}
+	}
+	explain(words)
+	lines = append(lines, "", " "+head.Render(i18n.T("tui.help.watch")))
+	explain(watch)
 	lines = append(lines, "", " "+Fg(t.Muted).Render(i18n.T("tui.help.same")))
 	return lines
 }
