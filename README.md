@@ -6,7 +6,14 @@ du-xt (du, extended) shows what is in a folder, the largest first, and works in 
 which files are growing right now and which program writes them, and which folders grew in the last days, without an
 earlier scan, or since a scan it saved. When part of a disk cannot be read, it says so and gives the size as "at least".
 
-The command is `duxt`.
+The command is `duxt`. In a terminal, `duxt` alone opens a screen on the folder it is in:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screen-dark.png">
+  <img alt="The duxt screen on a made-up server's /srv. The header says 18.0G is free, the disk fills at 2.0M a second, and it is full in 2 hours. On the left, the folders by size with what each made in the last day: backup has 148G, 41.0G of it new. Under them, where the new files are: backup/daily/2026-12-14/db, git/lfs/incoming, tmp and www/uploads/2026-12. On the right, backup: its space, its growth over the last hour, day, week, month and year, each bar against its 148G now, and the four folders in it." src="docs/assets/screen-light.png">
+</picture>
+
+Or with a folder, a table:
 
 ```
 $ duxt /srv
@@ -20,7 +27,7 @@ $ duxt /srv
 ## Status
 
 In development, with no release yet. Measuring folders, what grows now, what grew lately, saving a scan to compare with
-later, and totals by owner work on Linux. A screen to browse folders is next.
+later, totals by owner, and a screen to browse them work on Linux.
 
 ## Build and use
 
@@ -28,6 +35,8 @@ Go (the version in `go.mod`), on Linux:
 
 ```sh
 make build                            # dist/duxt
+dist/duxt                             # the screen, on the folder you are in
+dist/duxt browse -x /                 # the screen, on the root disk
 dist/duxt -x /                        # the root disk, without other disks mounted in it
 dist/duxt -sh /srv/*                  # as du -sh
 dist/duxt now /srv                    # what grows right now, and which program writes it
@@ -46,8 +55,8 @@ measured wrong. [Where it differs](docs/usage.md#where-it-differs-from-du) is on
 
 | Guide | What it covers |
 |:---|:---|
-| [Usage](docs/usage.md) | the table, what grows now and what grew, saved scans, owners, du's options, exit codes, JSON, CSV and Prometheus |
-| [Internals](docs/internals.md) | the layers, what each size means, how a scan works, the tests |
+| [Usage](docs/usage.md) | the screen, the table, what grows now and what grew, saved scans, owners, du's options, exit codes, JSON, CSV and Prometheus |
+| [Internals](docs/internals.md) | the layers, what each size means, how a scan works, the screen, the tests |
 
 ## Contributing
 

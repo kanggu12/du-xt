@@ -20,5 +20,7 @@ that only fixes raises the patch number. Each release's section here is its rele
   that were made, deleted or moved.
 - `duxt by owner` and `duxt by group` show what each user or group has, with the names from the system's directory.
 - `--time-limit` and Ctrl-C end a scan with what was measured until then. Sizes that are not exact are marked.
+- `duxt` alone in a terminal, or `duxt browse folder`, opens a screen: the folders by size with what each made in the
+  last day, how fast the disk fills, and what grows it now.
 
 [Unreleased]: https://github.com/kanggu12/du-xt/commits/main

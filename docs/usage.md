@@ -1,5 +1,6 @@
 # Using duxt
 
+- [The screen](#the-screen)
 - [In a terminal](#in-a-terminal)
 - [As du](#as-du)
 - [Where it differs from du](#where-it-differs-from-du)
@@ -12,6 +13,41 @@
 - [Exit codes](#exit-codes)
 - [JSON](#json)
 - [CSV and Prometheus](#csv-and-prometheus)
+
+## The screen
+
+`duxt` with no folder, in a terminal, opens a screen on the folder it is in, and `duxt browse folder` opens it on
+another:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screen-dark.png">
+  <img alt="The duxt screen on a made-up server's /srv: the folders by size on the left with what each made in the last day, and on the right the selected folder, backup, with its space, its growth over time and the folders in it." src="assets/screen-light.png">
+</picture>
+
+On the left is the open folder, the largest first. NEW 1D is the space of the files made in the last day, and the bar
+is each entry's share of the open folder, with what is new in blue. Under the table are the folders where the new files
+are, each followed down while one folder in it holds nearly all of them, as `duxt grew` shows them.
+
+On the right is the selected entry: a sentence on what it grew, its space, what it grew in the last hour, day, week,
+month and year with each bar against its size now, and the largest folders in it. On a screen narrower than 100 cells
+the right side is left out, and its sentence is on the status line.
+
+The header has the free space of the filesystem, how fast it filled in the last ten seconds, and when it is full at that
+rate.
+
+| Key | What it does | The same as |
+|:---|:---|:---|
+| ↑ ↓, PgUp, PgDn, Home, End | select | |
+| → or Enter, ← or Backspace | open a folder, go back up | `duxt folder` |
+| s | sort by space, by what is new, or by name | |
+| n | what grows the disk now, with a new look every 3 seconds | `duxt now folder` |
+| r | measure again | |
+| ? | the keys, and what the numbers are | |
+| Esc, while it measures | show what was measured so far | `--time-limit` |
+| q | quit | |
+
+`browse` takes the options of a scan, such as `-x` and `--exclude`, and `--theme dark` or `light` for a terminal that
+does not tell its colors. Without a terminal, `duxt browse` ends with an error, and `duxt` writes lines as du does.
 
 ## In a terminal
 

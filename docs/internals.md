@@ -16,6 +16,7 @@ The packages are in layers, and a package imports from its own layer and the one
 |:---|:---|:---|
 | cmd | `cmd/duxt` | `main` |
 | front | `cli` | the commands and their options |
+| | `tui` | the screen |
 | | `report` | the table, du's lines, JSON, CSV and Prometheus |
 | | `i18n` | the words shown to people, in English and Korean |
 | engine | `scan` | reading a folder with everything below it, and the total of several |
@@ -159,6 +160,17 @@ the overlay's upper folder, where the events name it. duxt counts it as the file
 The filesystem's used space is read before the first look and after the last, so what is written in between can only go
 unexplained, and nothing counts twice.
 
+## The screen
+
+`tui` draws with Bubble Tea. It asks the machine through a `Backend`: a scan, the filesystem and how full it is, and a
+watch, from the same packages as the commands, so the screen and the commands show the same. `Demo` is a made-up
+server's `/srv` with a clock that stands still, and `duxt browse --demo --snapshot 120x30 /srv` draws one frame of it;
+the pictures in the README are such frames. `--keys down,right,n,wait` presses keys first, and `wait` lets the screen
+of what grows now take one more look.
+
+The screen keeps the disk's used space of the last ten seconds, read once a second, for the rate in the header. It is
+the same filesystem count that `duxt now` uses, over a longer time.
+
 ## Tests
 
 `make check` runs the unit tests and checks the comparison itself. `make compare` compares duxt.
@@ -181,6 +193,11 @@ For `duxt now`, a tmpfs in a mount namespace of its own, which nothing else writ
 written, held after they are deleted, made, moved into place, written again, and written through an overlay mounted on
 it. The files have to explain what the filesystem grew: to the byte with the open files alone, and within their ranges
 with fanotify as well.
+
+The screen is drawn in each of its states at widths from 40 to 160 cells and heights from 12 to 40, in both languages
+and both themes. Each frame has to be exactly the screen's size, with the rule under the header whole, a ┬ over the line
+between the panes, and nothing at the right edge; the bars of the table and of the growth each have one scale. The
+same screen also runs on a real folder.
 
 Cases with a mount run in a mount namespace of their own. The case with a closed folder runs as a user without root's
 rights. With `COMPARE_ALL=1`, as in CI, a case that cannot run is a failure.
