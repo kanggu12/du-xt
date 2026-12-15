@@ -156,7 +156,7 @@ func Join(top, path string) string {
 
 // run measures what a source has. done is false when a reader did not come back.
 func run(ctx context.Context, path string, src source, o Options, p *Progress) (res *Result, done bool) {
-	s := &scan{path: path, top: tree.File{Dev: src.top.Dev, Ino: src.top.Ino}, o: o, progress: p, tree: tree.New(src.top, o.Others != nil)}
+	s := &scan{path: path, top: tree.File{Dev: src.top.Dev, Ino: src.top.Ino}, o: o, progress: p, tree: tree.New(src.top, tree.Options{KeepLinked: o.Others != nil})}
 	s.ready.L = &s.mu
 	res = &Result{Path: path, Tree: s.tree, File: s.top}
 	p.count(src.top)

@@ -34,6 +34,9 @@ const (
 	// TooLarge: a size no filesystem can hold, as a damaged one can claim. The
 	// sum is left open instead of wrapping around to a wrong number.
 	TooLarge
+	// Undated: the filesystem does not record when a file was made. A file
+	// written in the period asked about may be new as well.
+	Undated
 
 	// reasonEnd is one past the last reason: the loops below stop at it.
 	reasonEnd
@@ -48,6 +51,7 @@ var reasonNames = map[Reason]string{
 	Unflushed:   "unflushed",
 	Unwatched:   "unwatched",
 	TooLarge:    "too-large",
+	Undated:     "undated",
 }
 
 // Names lists the reasons in r, always in the same order.

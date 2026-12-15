@@ -159,7 +159,7 @@ func TestAFailedWriteIsAnError(t *testing.T) {
 
 // missing is a result that lacks n folders.
 func missing(n, more int, left int) *scan.Result {
-	t := tree.New(tree.Entry{Name: []byte("top"), Folder: true}, false)
+	t := tree.New(tree.Entry{Name: []byte("top"), Folder: true}, tree.Options{})
 	if left == 0 {
 		var c tree.Contents
 		c.Miss(ledger.Unreadable)

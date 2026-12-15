@@ -14,9 +14,11 @@ import (
 
 // model is a made-up folder with everything below it.
 type model struct {
-	disk    int64
-	folders []*model
-	files   []Entry
+	disk int64
+	// born and written are the folder's own times.
+	born, written int64
+	folders       []*model
+	files         []Entry
 	// id is its place in the tree under test.
 	id ID
 }
@@ -25,9 +27,11 @@ type model struct {
 // several names, some of them outside the model.
 func random(r *rand.Rand, n int) *model {
 	top := &model{disk: 4096}
+	top.born, top.written = times(r)
 	all := []*model{top}
 	for range n - 1 {
 		m := &model{disk: 4096 * r.Int64N(4)}
+		m.born, m.written = times(r)
 		// Mostly near the last one, so the tree is deep as well as wide.
 		in := all[len(all)-1-r.IntN(min(len(all), 5))]
 		in.folders = append(in.folders, m)
@@ -35,6 +39,7 @@ func random(r *rand.Rand, n int) *model {
 	}
 	for ino := range uint64(n * 3) {
 		e := Entry{Dev: 1 + ino%2, Ino: 1000 + ino/2, Links: 1, Disk: r.Int64N(100) * 512, Length: r.Int64N(50_000)}
+		e.Born, e.Written = times(r)
 		names := 1
 		if r.IntN(3) == 0 {
 			names += r.IntN(6)
@@ -50,17 +55,35 @@ func random(r *rand.Rand, n int) *model {
 	return top
 }
 
+// since are the moments of the trees in the tests. times picks around them.
+var since = []int64{100, 200, 300}
+
+// times are a birth and a last write, mostly around the moments. A birth of 0 is
+// unknown, and an old file can have been written lately.
+func times(r *rand.Rand) (born, written int64) {
+	pick := func() int64 { return []int64{50, 100, 150, 200, 250, 300, 350}[r.IntN(7)] }
+	born, written = pick(), pick()
+	switch r.IntN(6) {
+	case 0:
+		born = 0
+	case 1:
+		// Unpacked from an archive: written long before it was made.
+		written = 1
+	}
+	return born, written
+}
+
 // fill puts the model into a tree with several readers at once, so the folders
 // get their IDs in a different order every time.
 func fill(top *model, readers int, keep bool) *Tree {
-	t := New(Entry{Name: []byte("top"), Folder: true, Disk: top.disk}, false)
+	t := New(Entry{Name: []byte("top"), Folder: true, Disk: top.disk, Born: top.born, Written: top.written}, Options{Since: since})
 	queue := make(chan *model, 10_000)
 	var left sync.WaitGroup
 	left.Add(1)
 	queue <- top
 	for range readers {
 		go func() {
-			var c Contents
+			c := t.Contents()
 			for m := range queue {
 				c.Reset()
 				for _, f := range m.files {
@@ -68,7 +91,7 @@ func fill(top *model, readers int, keep bool) *Tree {
 				}
 				before := c.Len()
 				for i, f := range m.folders {
-					c.Add(Entry{Name: fmt.Appendf(nil, "folder %d", i), Folder: true, Links: 2, Disk: f.disk}, false)
+					c.Add(Entry{Name: fmt.Appendf(nil, "folder %d", i), Folder: true, Links: 2, Disk: f.disk, Born: f.born, Written: f.written}, false)
 				}
 				first, _ := t.Fill(m.id, &c)
 				left.Add(len(m.folders))
@@ -119,6 +142,88 @@ func (m *model) plain() amount {
 	return sum
 }
 
+// grew is how much of a folder is newer than since[i], worked out from a list of
+// everything in it: the space made after it, the space of older files written
+// after it, and whether a birth of one of those is unknown.
+func (m *model) grew(i int) (made, written int64, undated bool) {
+	add := func(born, last, disk int64) {
+		switch {
+		case max(born, last) < since[i]:
+		case born >= since[i]:
+			made += disk
+		default:
+			written += disk
+			undated = undated || born == 0
+		}
+	}
+	seen := map[[2]uint64]bool{}
+	var visit func(m *model)
+	visit = func(m *model) {
+		add(m.born, m.written, m.disk)
+		for _, e := range m.files {
+			if key := [2]uint64{e.Dev, e.Ino}; !seen[key] {
+				seen[key] = true
+				add(e.Born, e.Written, e.Disk)
+			}
+		}
+		for _, f := range m.folders {
+			visit(f)
+		}
+	}
+	visit(m)
+	return made, written, undated
+}
+
+func TestEveryFolderGrewAsIfAlone(t *testing.T) {
+	for seed := range uint64(60) {
+		r := rand.New(rand.NewPCG(seed, 9))
+		top := random(r, 1+r.IntN(120))
+		for _, keep := range []bool{false, true} {
+			tr := fill(top, 1+int(seed%8), keep)
+			var check func(m *model)
+			check = func(m *model) {
+				for i := range since {
+					made, written, undated := m.grew(i)
+					want := Growth{New: ledger.Exactly(made), Written: ledger.Exactly(written), Undated: undated}
+					if got := tr.Grew(m.id, i); got != want {
+						t.Errorf("seed %d, keep %v, folder %d, since %d: %+v, want %+v", seed, keep, m.id, since[i], got, want)
+					}
+				}
+				for _, f := range m.folders {
+					check(f)
+				}
+			}
+			if check(top); t.Failed() {
+				return
+			}
+		}
+	}
+}
+
+func TestGrowthRange(t *testing.T) {
+	for _, c := range []struct {
+		g    Growth
+		want ledger.Bytes
+	}{
+		{Growth{New: ledger.Exactly(5), Written: ledger.Exactly(0)}, ledger.Exactly(5)},
+		{Growth{New: ledger.Exactly(5), Written: ledger.Exactly(3)}, ledger.Between(5, 8, ledger.Rewritten)},
+		{Growth{New: ledger.Exactly(0), Written: ledger.Exactly(3), Undated: true}, ledger.Between(0, 3, ledger.Rewritten|ledger.Undated)},
+		{Growth{New: ledger.AtLeast(5, ledger.Unreadable), Written: ledger.AtLeast(3, ledger.Unreadable)}, ledger.AtLeast(5, ledger.Unreadable|ledger.Rewritten)},
+	} {
+		if got := c.g.Range(); got != c.want {
+			t.Errorf("%+v: %v, want %v", c.g, got, c.want)
+		}
+	}
+}
+
+func TestATreeWithoutMomentsHasNoGrowth(t *testing.T) {
+	tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 1, Born: 500, Written: 500}, Options{})
+	tr.Finish(ledger.Interrupted)
+	if tr.at(Top).ages != 0 {
+		t.Error("a tree without moments keeps ages")
+	}
+}
+
 func TestEveryFolderMeasuresAsIfAlone(t *testing.T) {
 	for seed := range uint64(60) {
 		r := rand.New(rand.NewPCG(seed, 7))
@@ -150,7 +255,7 @@ func TestEveryFolderMeasuresAsIfAlone(t *testing.T) {
 }
 
 func TestAKeptFileMeasuresAsItself(t *testing.T) {
-	tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 1}, true)
+	tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 1}, Options{KeepLinked: true})
 	var c Contents
 	c.Add(Entry{Name: []byte("linked"), Dev: 1, Ino: 5, Links: 2, Disk: 10, Length: 7}, true)
 	c.Add(Entry{Name: []byte("also"), Dev: 1, Ino: 5, Links: 2, Disk: 10, Length: 7}, true)
@@ -176,7 +281,7 @@ func TestAKeptFileMeasuresAsItself(t *testing.T) {
 
 func TestAFileInPlaceOfAFolder(t *testing.T) {
 	for _, c := range []struct{ links, freed uint64 }{{1, 8}, {2, 0}} {
-		tr := New(Entry{Name: []byte("file"), Links: c.links, Disk: 8, Length: 3}, false)
+		tr := New(Entry{Name: []byte("file"), Links: c.links, Disk: 8, Length: 3}, Options{})
 		tr.Finish(ledger.Interrupted)
 		if got, want := tr.Sizes(Top), (Sizes{ledger.Exactly(8), ledger.Exactly(3), ledger.Exactly(int64(c.freed)), ledger.Exactly(1)}); got != want {
 			t.Errorf("%d links: %v, want %v", c.links, got, want)
@@ -185,7 +290,7 @@ func TestAFileInPlaceOfAFolder(t *testing.T) {
 }
 
 func TestWhatWasNotReadMakesTheFoldersAboveRanges(t *testing.T) {
-	tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 1}, false)
+	tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 1}, Options{})
 	var c Contents
 	c.Add(Entry{Name: []byte("closed"), Folder: true, Disk: 2}, false)
 	c.Add(Entry{Name: []byte("not read"), Folder: true, Disk: 4}, false)
@@ -213,7 +318,7 @@ func TestWhatWasNotReadMakesTheFoldersAboveRanges(t *testing.T) {
 }
 
 func TestASumTooLargeForANumberIsOpen(t *testing.T) {
-	tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 1}, false)
+	tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 1}, Options{})
 	var c Contents
 	// Sparse files can be as long as a number gets, and a damaged filesystem
 	// can report any number.
@@ -236,7 +341,7 @@ func TestASumTooLargeForANumberIsOpen(t *testing.T) {
 }
 
 func TestNamesOfAnyLengthAreKept(t *testing.T) {
-	tr := New(Entry{Name: []byte("top"), Folder: true}, false)
+	tr := New(Entry{Name: []byte("top"), Folder: true}, Options{})
 	var c Contents
 	var want []string
 	// Enough to fill several blocks, with one name as long as a name can be.

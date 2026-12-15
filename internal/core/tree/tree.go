@@ -8,6 +8,7 @@
 package tree
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
@@ -32,6 +33,13 @@ type Entry struct {
 	Links uint64
 	// Disk is the space it takes, and Length the length of its data.
 	Disk, Length int64
+	// Born is when the file was made, and Written when its data last changed,
+	// in nanoseconds since 1970. Only a tree with Options.Since looks at them.
+	//
+	// Born is 0 where the filesystem does not record it. Written is then the
+	// last change of the file's information as well, which is when a file
+	// unpacked with an old time of writing was made.
+	Born, Written int64
 }
 
 // amount is the sizes of one folder as plain numbers.
@@ -43,6 +51,7 @@ const (
 	overApparent
 	overFreed
 	overInodes
+	overAges
 )
 
 // add adds b and returns the bits of the sums that did not fit.
@@ -89,7 +98,12 @@ type node struct {
 	at, size uint16
 	why      ledger.Reason
 	over     uint8
-	file     bool
+	// ages is the place of the folder's ages, counted from 1, or 0 when nothing
+	// in it is newer than Options.Since. undated is the newest period with a
+	// file of unknown birth, or 0.
+	ages    uint32
+	undated uint8
+	file    bool
 	// filled is set once the folder was read, or found to be unreadable.
 	filled bool
 }
@@ -115,6 +129,21 @@ type Tree struct {
 	// keepLinked keeps the files with several names after Finish.
 	keepLinked bool
 	linked     []Linked
+	// since are the moments of Options.Since, and ages the counts of the
+	// folders that have anything newer.
+	since []int64
+	ages  ages
+}
+
+// Options say what a tree keeps.
+type Options struct {
+	// KeepLinked keeps the files with several names for Linked, so that the
+	// files several trees share can be counted once.
+	KeepLinked bool
+	// Since are moments, oldest first, in nanoseconds since 1970. For each,
+	// Grew tells how much of a folder was made or written after it. At most
+	// MaxSince.
+	Since []int64
 }
 
 // File says which file a name belongs to.
@@ -126,13 +155,17 @@ type Linked struct {
 	Disk, Length int64
 }
 
-// New starts a tree with the folder or file asked about. keepLinked is for
-// adding several trees up: Linked then has the files that others may share.
-func New(top Entry, keepLinked bool) *Tree {
-	t := &Tree{keepLinked: keepLinked}
-	var c Contents
+// New starts a tree with the folder or file asked about.
+func New(top Entry, o Options) *Tree {
+	if len(o.Since) > MaxSince || !slices.IsSorted(o.Since) {
+		panic("tree: Since is too long or out of order")
+	}
+	t := &Tree{keepLinked: o.KeepLinked, since: slices.Clone(o.Since)}
+	t.ages.width = 2 * len(t.since)
+	c := t.Contents()
 	c.Add(top, true)
 	t.grow(c.children[0], c.names)
+	t.age(Top, c.children[0].ages)
 	// A file given in place of a folder can have other links as well.
 	for _, l := range c.links {
 		l.node = Top
@@ -192,9 +225,11 @@ func (t *Tree) Fill(id ID, c *Contents) (first ID, ok bool) {
 	n.first, n.count, n.filled = first, uint32(len(c.children)), true
 	n.why |= c.why
 	n.over |= c.over | n.sum.add(c.sum)
-	for _, child := range c.children {
+	t.addAges(id, &c.ages)
+	for i, child := range c.children {
 		child.parent = id
 		t.grow(child, c.names)
+		t.age(first+ID(i), child.ages)
 	}
 	for _, l := range c.links {
 		// Until here node counted the children of this folder from 1, with 0
@@ -209,7 +244,8 @@ func (t *Tree) Fill(id ID, c *Contents) (first ID, ok bool) {
 	return first, true
 }
 
-// Contents is what one folder holds, put together by one reader.
+// Contents is what one folder holds, put together by one reader. Make it with
+// Tree.Contents, which tells it the moments of Options.Since.
 type Contents struct {
 	sum      amount
 	why      ledger.Reason
@@ -217,17 +253,26 @@ type Contents struct {
 	children []child
 	names    []byte
 	links    []link
+	// since are the tree's moments, and ages the counts of the files that only
+	// add to sum.
+	since []int64
+	ages  counts
 }
+
+// Contents makes the Contents for this tree. Contents with no tree count no ages.
+func (t *Tree) Contents() Contents { return Contents{since: t.since} }
 
 // child is a node that is not in the tree yet. Its name is in Contents.names.
 type child struct {
 	node
-	at int
+	at   int
+	ages age
 }
 
 // Reset empties c for the next folder and keeps its memory.
 func (c *Contents) Reset() {
-	*c = Contents{children: c.children[:0], names: c.names[:0], links: c.links[:0]}
+	c.ages.reset()
+	*c = Contents{children: c.children[:0], names: c.names[:0], links: c.links[:0], since: c.since, ages: c.ages}
 }
 
 // Len is the number of children so far.
@@ -253,6 +298,7 @@ func (c *Contents) Add(e Entry, keep bool) {
 	if size.apparent < 0 {
 		size.apparent, over = 0, over|overApparent
 	}
+	a := c.age(e, size.disk)
 	// A folder's link count is about its subfolders.
 	linked := !e.Folder && e.Links > 1
 	if linked {
@@ -260,18 +306,25 @@ func (c *Contents) Add(e Entry, keep bool) {
 		size = amount{}
 	}
 	where := ID(0)
-	if e.Folder || keep {
+	switch {
+	case e.Folder || keep:
 		c.children = append(c.children, child{
 			node: node{sum: size, over: over, size: uint16(len(e.Name)), file: !e.Folder},
 			at:   len(c.names),
 		})
+		if !linked {
+			c.children[len(c.children)-1].ages = a
+		}
 		c.names = append(c.names, e.Name...)
 		where = ID(len(c.children))
-	} else {
+	default:
 		c.over |= over | c.sum.add(size)
+		if !linked {
+			c.ages.add(a, len(c.since))
+		}
 	}
 	if linked {
-		c.links = append(c.links, link{File{e.Dev, e.Ino}, max(e.Disk, 0), max(e.Length, 0), e.Links, where})
+		c.links = append(c.links, link{File{e.Dev, e.Ino}, max(e.Disk, 0), max(e.Length, 0), e.Links, where, a})
 	}
 }
 
@@ -298,6 +351,7 @@ func (t *Tree) Finish(unread ledger.Reason) (left int) {
 		p := t.at(n.parent)
 		p.over |= n.over | p.sum.add(n.sum)
 		p.why |= n.why
+		t.addUp(n, p)
 	}
 }
 

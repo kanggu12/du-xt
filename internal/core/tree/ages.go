@@ -1,0 +1,231 @@
+package tree
+
+import "github.com/kanggu12/du-xt/internal/core/ledger"
+
+// MaxSince is the most moments a tree takes. A period fits in a byte, and
+// every folder with something new holds two numbers for each.
+const MaxSince = 16
+
+// age is where one file or folder falls among the moments of Options.Since.
+// A period is counted from 1, after the first moment; 0 is before all of them.
+type age struct {
+	// born is the period it was made in, and touched the one it was made or
+	// last written in, whichever is later. undated is touched for a file
+	// whose birth the filesystem does not record, and 0 for others.
+	born, touched, undated uint8
+	// disk is its space. It is below zero where a file with several links is
+	// taken away again.
+	disk int64
+}
+
+// period is how many of the moments are at or before t.
+func period(since []int64, t int64) uint8 {
+	n := 0
+	// There are few moments, and most files are older than all of them.
+	for n < len(since) && since[n] <= t {
+		n++
+	}
+	return uint8(n)
+}
+
+// age places an entry among the moments.
+func (c *Contents) age(e Entry, disk int64) age {
+	if len(c.since) == 0 {
+		return age{}
+	}
+	a := age{touched: period(c.since, max(e.Born, e.Written)), disk: disk}
+	// Without a birth time, a file written lately may be new or old.
+	if e.Born == 0 {
+		a.undated = a.touched
+	} else {
+		a.born = period(c.since, e.Born)
+	}
+	return a
+}
+
+// newer is the later of two ages of one file, which can change between two of
+// its names being read.
+func (a age) newer(b age) age {
+	return age{max(a.born, b.born), max(a.touched, b.touched), max(a.undated, b.undated), max(a.disk, b.disk)}
+}
+
+// negated takes the space away instead of adding it.
+func (a age) negated() age {
+	a.disk = -a.disk
+	return a
+}
+
+// counts are the ages of the files a reader adds up without keeping them.
+type counts struct {
+	// values are, for each period, the space made in it, and after those the
+	// space made or written in it. nil until a file is newer than a moment.
+	values  []int64
+	used    bool
+	undated uint8
+	over    bool
+}
+
+// add counts one file. k is the number of moments.
+func (c *counts) add(a age, k int) {
+	// Older than every moment: nothing to count.
+	if a.touched == 0 {
+		return
+	}
+	if c.values == nil {
+		c.values = make([]int64, 2*k)
+	}
+	c.used = true
+	c.over = !addAge(c.values, a, k) || c.over
+	c.undated = max(c.undated, a.undated)
+}
+
+// reset empties the counts and keeps their memory.
+func (c *counts) reset() {
+	if c.used {
+		clear(c.values)
+	}
+	c.used, c.undated, c.over = false, 0, false
+}
+
+// addAge adds one age to the values of a folder. It returns false when a sum did
+// not fit.
+func addAge(values []int64, a age, k int) bool {
+	fits := true
+	if a.born > 0 {
+		fits = plus(&values[a.born-1], a.disk)
+	}
+	return plus(&values[k+int(a.touched)-1], a.disk) && fits
+}
+
+// ages hold the counts of the folders that have anything newer than a moment.
+// Most folders have nothing, and take no room here.
+type ages struct {
+	// width is the number of values for each folder.
+	width int
+	pages [][]int64
+	n     int
+}
+
+// agesPerPage is how many folders a page of ages holds.
+const agesPerPage = 256
+
+// get returns the values at a place counted from 1.
+func (a *ages) get(at uint32) []int64 {
+	i := int(at - 1)
+	page := a.pages[i/agesPerPage]
+	from := i % agesPerPage * a.width
+	return page[from : from+a.width : from+a.width]
+}
+
+// values returns the ages of a node, and makes room for them when it has none.
+func (t *Tree) values(n *node) []int64 {
+	if n.ages == 0 {
+		if t.ages.n%agesPerPage == 0 {
+			t.ages.pages = append(t.ages.pages, make([]int64, agesPerPage*t.ages.width))
+		}
+		t.ages.n++
+		n.ages = uint32(t.ages.n)
+	}
+	return t.ages.get(n.ages)
+}
+
+// age adds one file or folder to the ages of a node.
+func (t *Tree) age(id ID, a age) {
+	if a.touched == 0 {
+		return
+	}
+	n := t.at(id)
+	if !addAge(t.values(n), a, len(t.since)) {
+		n.over |= overAges
+	}
+	n.undated = max(n.undated, a.undated)
+}
+
+// addAges adds what a reader counted in a folder.
+func (t *Tree) addAges(id ID, c *counts) {
+	if !c.used {
+		return
+	}
+	n := t.at(id)
+	if sum(t.values(n), c.values) || c.over {
+		n.over |= overAges
+	}
+	n.undated = max(n.undated, c.undated)
+}
+
+// addUp adds the ages of a node to those of its parent.
+func (t *Tree) addUp(n, p *node) {
+	if n.ages != 0 && sum(t.values(p), t.ages.get(n.ages)) {
+		p.over |= overAges
+	}
+	p.undated = max(p.undated, n.undated)
+}
+
+// sum adds b to a, value by value. It returns true when a sum did not fit.
+func sum(a, b []int64) (over bool) {
+	for i, v := range b {
+		over = !plus(&a[i], v) || over
+	}
+	return over
+}
+
+// Since are the moments the tree was made with.
+func (t *Tree) Since() []int64 { return t.since }
+
+// Growth is how much of a folder is newer than a moment.
+type Growth struct {
+	// New is the space of what was made after it.
+	New ledger.Bytes
+	// Written is the space of older files that were written after it. Each of
+	// them grew by anything from nothing to its whole size.
+	Written ledger.Bytes
+	// Undated is set when the filesystem did not say when some of the written
+	// files were made. They may be new.
+	Undated bool
+}
+
+// Grew tells how much of a folder is newer than Options.Since[i]. Call it after
+// Finish.
+func (t *Tree) Grew(id ID, i int) Growth {
+	n := t.at(id)
+	var made, touched int64
+	fits := true
+	if n.ages != 0 {
+		values, k := t.ages.get(n.ages), len(t.since)
+		for j := i; j < k; j++ {
+			fits = plus(&made, values[j]) && plus(&touched, values[k+j]) && fits
+		}
+	}
+	size := func(v int64) ledger.Bytes {
+		switch {
+		case !fits || n.over&overAges != 0:
+			return ledger.AtLeast(0, n.why|ledger.TooLarge)
+		case n.why != 0:
+			return ledger.AtLeast(v, n.why)
+		}
+		return ledger.Exactly(v)
+	}
+	return Growth{New: size(made), Written: size(touched - made), Undated: int(n.undated) > i}
+}
+
+// Range is how much the folder grew: at least New, and at most New and Written
+// together. What was deleted is not in it: no file is left to show it.
+func (g Growth) Range() ledger.Bytes {
+	low, _ := g.New.Min()
+	sum := g.New.Plus(g.Written)
+	why := sum.Why()
+	if w, _ := g.Written.Max(); w != 0 {
+		why |= ledger.Rewritten
+	}
+	if g.Undated {
+		why |= ledger.Undated
+	}
+	high, ok := sum.Max()
+	if !ok {
+		return ledger.AtLeast(low, why)
+	}
+	if why == 0 {
+		return ledger.Exactly(low)
+	}
+	return ledger.Between(low, high, why)
+}

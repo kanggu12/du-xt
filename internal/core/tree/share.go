@@ -12,6 +12,7 @@ type link struct {
 	// links is how many names the file has anywhere.
 	links uint64
 	node  ID
+	ages  age
 }
 
 // shared collects the files with several names. A backup can hold each file under
@@ -29,6 +30,7 @@ type sharedFile struct {
 	disk, length int64
 	links        uint64
 	last         uint32
+	ages         age
 }
 
 // sharedName is a folder that holds a name of a file. before is the place of the
@@ -53,6 +55,7 @@ func (s *shared) add(l link) {
 	// The names are measured at different moments, and the file can have changed
 	// in between.
 	f.disk, f.length, f.links = max(f.disk, l.disk), max(f.length, l.length), max(f.links, l.links)
+	f.ages = f.ages.newer(l.ages)
 	s.names = append(s.names, sharedName{l.node, f.last})
 	f.last = uint32(len(s.names))
 }
@@ -93,11 +96,13 @@ func (t *Tree) place(spots []spot, f sharedFile) {
 		}
 		n := t.at(s.node)
 		n.over |= n.sum.add(add)
+		t.age(s.node, f.ages)
 		// The next spot up adds the file itself, so it must not arrive there
 		// from here.
 		if s.up >= 0 {
 			up := t.at(spots[s.up].node)
 			up.over |= up.sum.add(amount{-add.disk, -add.apparent, -add.freed, -add.inodes})
+			t.age(spots[s.up].node, f.ages.negated())
 		}
 	}
 }

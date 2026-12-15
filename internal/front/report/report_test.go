@@ -20,7 +20,7 @@ import (
 // sample is a folder with two folders, one of them not readable, and a file. The
 // names are the arguments, in the order big, closed, file.
 func sample(path, big, closed, file string) *scan.Result {
-	t := tree.New(tree.Entry{Name: []byte(path), Folder: true, Disk: 4096}, false)
+	t := tree.New(tree.Entry{Name: []byte(path), Folder: true, Disk: 4096}, tree.Options{})
 	var c tree.Contents
 	c.Add(tree.Entry{Name: []byte(closed), Folder: true, Disk: 4096}, true)
 	c.Add(tree.Entry{Name: []byte(big), Folder: true, Disk: 4096}, true)
