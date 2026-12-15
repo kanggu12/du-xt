@@ -612,3 +612,41 @@ func TestAStoppedReaderGivesWhatItHas(t *testing.T) {
 		t.Errorf("%d names, %v", n, err)
 	}
 }
+
+// TestAFolderWithANewNumberIsStillTheOne takes a folder that tells another number than when
+// its name was read. Where the list of names has that number as well, it is another folder.
+// Where the list has a third one, numbers mean nothing, and it is read.
+func TestAFolderWithANewNumberIsStillTheOne(t *testing.T) {
+	tr := fstree.New(t)
+	tr.File("a/file", 1)
+	top := on(t, tr.Path, Options{}, false, false)
+	r := top.Reader()
+	_, in, err := names(t, r, Place{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at, number := in[0], in[0].File.Ino
+	at.File.Ino = 1
+	for _, c := range []struct {
+		listed uint64
+		want   bool
+	}{{number, false}, {number + 1, true}} {
+		fd, err := r.renumbered(top.fd, at, c.listed)
+		if (fd >= 0) != c.want || err != nil {
+			t.Errorf("the list has %d and the folder %d: %d, %v", c.listed, number, fd, err)
+		}
+		if fd >= 0 {
+			unix.Close(fd)
+		}
+	}
+	// Replaced by a file, or gone, it is none.
+	if err := os.RemoveAll(filepath.Join(tr.Path, "a")); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if fd, err := r.renumbered(top.fd, at, number+1); fd >= 0 || err != nil {
+			t.Errorf("%d, %v", fd, err)
+		}
+		tr.File("a", 1)
+	}
+}

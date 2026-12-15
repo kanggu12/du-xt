@@ -324,23 +324,6 @@ func (r *Reader) right(at Place, fd *int, err error) (bool, error) {
 	return false, err
 }
 
-// steady are the types of filesystems on which a folder keeps its inode number while it
-// is there. Others can make numbers up, as FUSE does, and give a folder another one once
-// the kernel has forgotten it.
-var steady = map[int64]bool{
-	unix.EXT4_SUPER_MAGIC: true, unix.XFS_SUPER_MAGIC: true, unix.BTRFS_SUPER_MAGIC: true, unix.TMPFS_MAGIC: true,
-	unix.F2FS_SUPER_MAGIC: true, unix.NFS_SUPER_MAGIC: true, zfsMagic: true,
-}
-
-// zfsMagic is the type of ZFS, which is not part of the kernel.
-const zfsMagic = 0x2fc12fc1
-
-// keepsNumbers reports whether the filesystem of an open folder is a steady one.
-func keepsNumbers(fd int) bool {
-	var st unix.Statfs_t
-	return unix.Fstatfs(fd, &st) == nil && steady[int64(st.Type)]
-}
-
 // byPath opens a folder by its path from the top, for when there was no room to keep
 // open the one it is in.
 func (r *Reader) byPath(at Place) (int, error) {
@@ -404,22 +387,19 @@ func (r *Reader) search(in int, at Place) (int, error) {
 		// A name that is given while the others are listed can be missed, and the
 		// folder has another time of change then.
 		before := r.changed(in)
-		name := r.find(in, at.File.Ino)
+		name, now, err := r.find(in, at.File.Ino, at.Name)
 		t.searched.Add(int64(time.Since(start)))
+		if err != nil {
+			return -1, err
+		}
 		if name == "" {
 			if r.changed(in) != before {
 				continue
 			}
-			if keepsNumbers(in) {
+			if now == 0 {
 				return -1, nil
 			}
-			// It can be the same folder with another number: what has its name
-			// is read.
-			if at.Name == "" {
-				return -1, ErrMoved
-			}
-			at.File = tree.File{}
-			name = at.Name
+			return r.renumbered(in, at, now)
 		}
 		fd, err := opening(func() (int, error) { return unix.Openat(in, name, enterFlags, 0) })
 		if ok, err := r.right(at, &fd, err); ok || err != nil {
@@ -427,6 +407,26 @@ func (r *Reader) search(in int, at Place) (int, error) {
 		}
 	}
 	return -1, ErrMoved
+}
+
+// renumbered opens what has the name of a folder that is not there by its inode number any
+// more. now is the number that the folder above lists for the name. Where that is the one
+// that the folder itself tells, numbers mean something, and this is another folder. Where it
+// is not, the filesystem makes numbers up, as FUSE can, and gives a folder a new one once
+// the kernel has forgotten it.
+func (r *Reader) renumbered(in int, at Place, now uint64) (int, error) {
+	fd, err := opening(func() (int, error) { return unix.Openat(in, at.Name, enterFlags, 0) })
+	if gone(err) || err == unix.ELOOP {
+		return -1, nil
+	}
+	if err != nil {
+		return -1, err
+	}
+	if err = r.stat(fd, "", unix.AT_EMPTY_PATH); err == nil && r.entry().Ino != now {
+		return fd, nil
+	}
+	unix.Close(fd)
+	return -1, err
 }
 
 // changed is when the names in an open folder last changed.
@@ -439,23 +439,28 @@ func (r *Reader) changed(fd int) unix.Timespec {
 }
 
 // find looks through an open folder for a folder by its inode number, and returns its
-// name, or "".
-func (r *Reader) find(in int, ino uint64) string {
+// name, or "". now is the number that something called old has there, or 0.
+func (r *Reader) find(in int, ino uint64, old string) (name string, now uint64, err error) {
 	// Not in itself: an open folder remembers how far it was read.
 	fd, err := opening(func() (int, error) { return unix.Openat(in, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0) })
 	if err != nil {
-		return ""
+		return "", 0, err
 	}
 	defer unix.Close(fd)
 	for {
 		n, err := retry(func() (int, error) { return unix.Getdents(fd, r.buf[:]) })
 		if err != nil || n == 0 {
-			return ""
+			return "", now, err
 		}
 		for rest := r.buf[:n]; len(rest) > 0; {
 			size := binary.NativeEndian.Uint16(rest[direntSize:])
-			if name := unix.ByteSliceToString(rest[direntName:size]); binary.NativeEndian.Uint64(rest) == ino && name != "." && name != ".." {
-				return name
+			number := binary.NativeEndian.Uint64(rest)
+			name := string(nameOf(rest))
+			if name == old {
+				now = number
+			}
+			if number == ino && name != "." && name != ".." {
+				return name, now, nil
 			}
 			rest = rest[size:]
 		}
