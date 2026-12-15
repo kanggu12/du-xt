@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -87,6 +88,11 @@ func TestCommandLines(t *testing.T) {
 		{"grew --since 0d a", exitUsage, "", "length of time"},
 		{"grew --json --csv a", exitUsage, "", "--csv"},
 		{"grew --json gone", exitIncomplete, `"error":`, "gone"},
+		{"now --help", exitDone, "--for", ""},
+		{"now --for 900ms a", exitUsage, "", "--for"},
+		{"now --for soon a", exitUsage, "", "--for"},
+		{"now a b.txt", exitUsage, "", "one folder"},
+		{"now gone", exitIncomplete, "", "gone: no such file"},
 	} {
 		t.Run(c.args, func(t *testing.T) {
 			code, out, errOut := call(t, dir, 0, strings.Fields(c.args)...)
@@ -300,5 +306,27 @@ func TestProgressLeavesNothingBehind(t *testing.T) {
 	show(streams{err: &out}, &p)()
 	if out.b.Len() != 0 {
 		t.Errorf("got %q", out.b.String())
+	}
+}
+
+func TestNowWatchesTheDiskOfAFolder(t *testing.T) {
+	dir := folder(t)
+	code, out, errOut := call(t, dir, 0, "now", "--for", "1s", "--json", "a")
+	// Without root, the programs of other users cannot be looked at.
+	if code != exitDone && code != exitIncomplete || errOut != "" {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	var r struct {
+		Path     string  `json:"path"`
+		Seconds  float64 `json:"seconds"`
+		Complete bool    `json:"complete"`
+		Files    []any   `json:"files"`
+	}
+	if err := json.Unmarshal([]byte(out), &r); err != nil || r.Path != "a" || r.Seconds < 1 || r.Complete != (code == exitDone) || r.Files == nil {
+		t.Errorf("%+v, %v: %s", r, err, out)
+	}
+	code, out, _ = call(t, dir, 80, "now", "--for", "1s")
+	if code != exitDone && code != exitIncomplete || !strings.Contains(out, " in 1 second") {
+		t.Errorf("exit %d: %s", code, out)
 	}
 }
