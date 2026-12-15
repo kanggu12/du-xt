@@ -6,6 +6,32 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-15
+
+Makes the first scan of a disk faster, when nothing of it is in the cache, and fixes what 0.2.0 left open.
+
+### Changed
+
+- A scan has 16 readers with few CPUs as well, and up to 32 with more. With nothing in the cache, 580,000 files and
+  folders on an SSD take 2.6 seconds in place of 5.4 with 4 CPUs, and a disk over a network that answers after 1
+  millisecond takes a third of the time.
+- A slow scan tries one reader, and stays with it for as long as it is faster, as on a hard disk. A single reader takes
+  the folders in the order they have on the disk. On a simulated hard disk 137,000 files and folders take 42 seconds in
+  place of 144, and `du` takes 143.
+- The numbers of a scan go on while it is in a large folder.
+- The details of the screen name what the space is a share of, and have bars twice as long at 100 columns.
+- `duxt save` of a file calls it a file.
+
+### Fixed
+
+- With a folder mounted at two places in the one that is measured, a file with another name elsewhere was told as freed
+  with it.
+- A program that was killed while it wrote a saved scan with `-o` left a file beside it.
+- `duxt now` missed a file whose path is longer than 4,096 bytes.
+- `duxt diff` with a scan that version 0.1.0 saved of a link showed everything behind the link as new. It says now what
+  the scan is of.
+- On the screen, what a folder grew that was not read whole had no mark.
+
 ## [0.2.0] - 2026-12-15
 
 Corrects answers that were wrong when a disk changes, is full or is partly closed, and makes the screen say more.
@@ -73,6 +99,7 @@ The first release, for Linux on x64 and arm64: what fills a disk, what grew in i
 - `duxt doctor` says what duxt can see of a folder: whether the filesystem records when files are made, whether
   fanotify can watch it, the programs whose files cannot be read, the saved scans, and how fast it answers.
 
-[Unreleased]: https://github.com/kanggu12/du-xt/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/kanggu12/du-xt/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/kanggu12/du-xt/releases/tag/v0.2.1
 [0.2.0]: https://github.com/kanggu12/du-xt/releases/tag/v0.2.0
 [0.1.0]: https://github.com/kanggu12/du-xt/releases/tag/v0.1.0
