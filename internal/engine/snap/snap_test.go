@@ -751,3 +751,69 @@ func (f *failingAfter) Write(p []byte) (int, error) {
 	f.got = append(f.got, bytes.Clone(p))
 	return len(p), nil
 }
+
+// TestAFailedSaveLeavesAnotherAlone has two programs that save the first scan of one folder at
+// the same time. The one that fails takes the empty folder away.
+func TestAFailedSaveLeavesAnotherAlone(t *testing.T) {
+	s := Store{t.TempDir()}
+	start := time.Now()
+	whole, err := s.Create("/data", start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole.Write([]byte("whole"))
+	failed, err := s.Create("/data", start.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed.Drop()
+	at, err := whole.Keep()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(at); string(b) != "whole" {
+		t.Errorf("%q %v", b, err)
+	}
+}
+
+// TestADraftWithANameWhereThereHasToBeOne saves on a filesystem that has no files without one.
+// Only the owner reads what is in the store, and nothing stays of a draft that is dropped.
+func TestADraftWithANameWhereThereHasToBeOne(t *testing.T) {
+	defer func(f func(string, uint32, string) (*os.File, error)) { unnamed = f }(unnamed)
+	unnamed = func(string, uint32, string) (*os.File, error) { return nil, errors.ErrUnsupported }
+	dir := t.TempDir()
+	s := Store{filepath.Join(dir, "store")}
+	for name, create := range map[string]func() (*Draft, error){
+		"in the store": func() (*Draft, error) { return s.Create("/data", time.Now()) },
+		"by a name":    func() (*Draft, error) { return CreateAt(filepath.Join(dir, "new.duxt")) },
+	} {
+		for _, keep := range []bool{false, true} {
+			f, err := create()
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.Write([]byte("scan"))
+			if !keep {
+				f.Drop()
+				if _, err := os.Stat(f.Name()); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("%s: %s is left: %v", name, f.Name(), err)
+				}
+				continue
+			}
+			at, err := f.Keep()
+			if err != nil {
+				t.Fatal(err)
+			}
+			i, err := os.Stat(at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if i.Size() != 4 || name == "in the store" && i.Mode().Perm() != 0o600 {
+				t.Errorf("%s: %d bytes, %v", name, i.Size(), i.Mode())
+			}
+			if list, _ := filepath.Glob(filepath.Join(filepath.Dir(at), drafting+"*")); len(list) > 0 {
+				t.Errorf("%s: %q are left", name, list)
+			}
+		}
+	}
+}

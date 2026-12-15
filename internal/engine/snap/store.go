@@ -93,6 +93,9 @@ type Draft struct {
 	unnamed bool
 }
 
+// unnamed is files.Unnamed, or what a test has in its place.
+var unnamed = files.Unnamed
+
 // drafting starts the name of a draft in the store, and stale is the age at which one
 // was left by a program that was killed: no scan is written for as long.
 const (
@@ -116,7 +119,7 @@ func (s Store) Create(top string, at time.Time) (*Draft, error) {
 		}
 	}
 	path := filepath.Join(dir, at.UTC().Format(stamp)+ext)
-	if f, err := files.Unnamed(dir, 0o600, path); err == nil {
+	if f, err := unnamed(dir, 0o600, path); err == nil {
 		return &Draft{File: f, path: path, stored: true, unnamed: true}, nil
 	}
 	f, err := os.CreateTemp(dir, drafting+"*")
@@ -178,7 +181,7 @@ func CreateAt(name string) (*Draft, error) {
 // program and the time make one of its own then. os.CreateTemp would let only the owner
 // read it, and this is to be a file as any other.
 func beside(name string) (f *os.File, temp bool, err error) {
-	if f, err := files.Unnamed(filepath.Dir(name), 0o666, name); err == nil {
+	if f, err := unnamed(filepath.Dir(name), 0o666, name); err == nil {
 		return f, false, nil
 	}
 	draft := filepath.Join(filepath.Dir(name), fmt.Sprintf("%s%d-%d", drafting, os.Getpid(), time.Now().UnixNano()))
@@ -289,18 +292,21 @@ func (d *Draft) Keep() (string, error) {
 	return d.path, nil
 }
 
-// name gives a draft without one its name. Another file can have it by now, and without
-// /proc there is no way to it: the scan is copied then.
+// name gives a draft without one its name. Another file can have it by now: the scan is
+// copied into that then.
 func (d *Draft) name() error {
-	if files.Name(d.File, d.path) == nil {
-		return nil
+	err := files.Name(d.File, d.path)
+	// The folder of a first scan goes with a scan of another program that failed, as this
+	// one cannot be seen in it. It can do so more than once.
+	for try := 0; try < 10 && d.stored && errors.Is(err, fs.ErrNotExist); try++ {
+		if err = os.MkdirAll(filepath.Dir(d.path), 0o700); err == nil {
+			err = files.Name(d.File, d.path)
+		}
 	}
-	f, err := os.OpenFile(d.path, os.O_WRONLY|os.O_CREATE, 0o666)
-	if err != nil {
-		return err
+	if errors.Is(err, fs.ErrExist) {
+		return d.copyOver()
 	}
-	f.Close()
-	return d.copyOver()
+	return err
 }
 
 // Drop ends a draft that could not be written, and takes its space back.
