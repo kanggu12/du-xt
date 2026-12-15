@@ -36,12 +36,12 @@ fail() {
 # names: x64 for what uname -m calls x86_64, arm64 for aarch64.
 case "$(uname -s)" in
   Linux) ;;
-  *) fail "no release for $(uname -s) yet; build from source with Go: make build" ;;
+  *) fail "no release for $(uname -s) yet; with Go: go install github.com/kanggu12/du-xt/cmd/duxt@latest" ;;
 esac
 case "$(uname -m)" in
   x86_64 | amd64) arch=x64 ;;
   aarch64 | arm64) arch=arm64 ;;
-  *) fail "no release for $(uname -m); build from source with Go: make build" ;;
+  *) fail "no release for $(uname -m); with Go: go install github.com/kanggu12/du-xt/cmd/duxt@latest" ;;
 esac
 command -v curl >/dev/null 2>&1 || fail "curl is needed"
 command -v tar >/dev/null 2>&1 || fail "tar is needed"
