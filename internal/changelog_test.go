@@ -28,6 +28,10 @@ func TestTheChangelogIsInShape(t *testing.T) {
 	var prev [3]int
 	links := map[string]string{}
 	unreleased := false
+	// opened is whether the last version's section has said in a sentence
+	// what the release is, before its first ### heading: the release page
+	// starts with it.
+	opened := true
 	for i, l := range lines {
 		switch {
 		case l == "## [Unreleased]":
@@ -51,7 +55,14 @@ func TestTheChangelogIsInShape(t *testing.T) {
 			}
 			prev = v
 			versions = append(versions, m[1]+"."+m[2]+"."+m[3])
+			opened = false
+		case len(versions) > 0 && !opened && l != "" && !strings.HasPrefix(l, "#"):
+			opened = true
 		case subHead.MatchString(l):
+			if len(versions) > 0 && !opened {
+				t.Errorf("line %d: %s does not say in a sentence what the release is, above its first ### heading", i+1, versions[len(versions)-1])
+				opened = true
+			}
 			if name := subHead.FindStringSubmatch(l)[1]; !knownSubHead[name] {
 				t.Errorf("line %d: ### %s is not a Keep a Changelog heading", i+1, name)
 			}
