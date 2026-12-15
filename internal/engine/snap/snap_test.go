@@ -1,0 +1,345 @@
+package snap
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kanggu12/du-xt/internal/core/ledger"
+	"github.com/kanggu12/du-xt/internal/core/tree"
+)
+
+// folder is one folder for a tree made by build.
+type folder struct {
+	path string
+	disk int64
+	id   tree.Identity
+	// empty is how many empty files it has.
+	empty int
+}
+
+// add puts a folder's empty files in its contents.
+func (f folder) add(c *tree.Contents) {
+	for i := range f.empty {
+		c.Add(tree.Entry{Name: fmt.Appendf(nil, "empty%d", i), Ino: uint64(1000 + i), Links: 1}, false)
+	}
+}
+
+// build makes a finished tree of folders. The parent of each comes before it.
+// A folder whose disk is below 0 could not be read.
+func build(t *testing.T, folders ...folder) *tree.Tree {
+	t.Helper()
+	tr := tree.New(tree.Entry{Name: []byte("/top"), Folder: true, Ino: 1, Born: 1}, tree.Options{Identity: true})
+	ids := map[string]tree.ID{"": tree.Top}
+	byParent, byPath := map[string][]folder{}, map[string]folder{}
+	var order []string
+	for _, f := range folders {
+		byPath[f.path] = f
+		parent := ""
+		if i := bytes.LastIndexByte([]byte(f.path), '/'); i >= 0 {
+			parent = f.path[:i]
+		}
+		if _, ok := byParent[parent]; !ok {
+			order = append(order, parent)
+		}
+		byParent[parent] = append(byParent[parent], f)
+	}
+	for _, parent := range order {
+		id, ok := ids[parent]
+		if !ok {
+			t.Fatalf("%q comes before its parent", parent)
+		}
+		c := tr.Contents()
+		byPath[parent].add(&c)
+		kids := byParent[parent]
+		for _, f := range kids {
+			name := f.path[len(parent):]
+			if parent != "" {
+				name = name[1:]
+			}
+			c.Add(tree.Entry{Name: []byte(name), Folder: true, Disk: max(f.disk, 0), Ino: f.id.Ino, Born: f.id.Born}, false)
+		}
+		first, _ := tr.Fill(id, &c)
+		for i, f := range kids {
+			ids[f.path] = first + tree.ID(i)
+		}
+	}
+	// What was not filled is not read.
+	for _, f := range folders {
+		if _, ok := byParent[f.path]; !ok && f.disk >= 0 {
+			c := tr.Contents()
+			f.add(&c)
+			tr.Fill(ids[f.path], &c)
+		}
+	}
+	tr.Finish(ledger.Unreadable)
+	return tr
+}
+
+// all reads a source to the end.
+func all(t *testing.T, s Source) []Folder {
+	t.Helper()
+	var got []Folder
+	for f, ok := s.Next(); ok; f, ok = s.Next() {
+		f.Path = bytes.Clone(f.Path)
+		got = append(got, f)
+	}
+	if err := s.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// saved writes a tree and returns the file.
+func saved(t *testing.T, h Header, tr *tree.Tree) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	if _, err := Write(&b, h, Walk(tr)); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func TestCompareKeepsAFolderBeforeWhatIsInIt(t *testing.T) {
+	paths := []string{"", "a", "a/b", "a/b/c", "a-b", "a.b", "a0", "b", "b/a"}
+	shuffled := slices.Clone(paths)
+	slices.Reverse(shuffled)
+	slices.SortFunc(shuffled, func(a, b string) int { return Compare([]byte(a), []byte(b)) })
+	if !slices.Equal(shuffled, paths) {
+		t.Errorf("%q", shuffled)
+	}
+}
+
+func TestASavedScanReadsBackTheSame(t *testing.T) {
+	tr := build(t,
+		folder{"b", 100, tree.Identity{Ino: 5, Born: 50}, 0},
+		folder{"a-b", 30, tree.Identity{}, 0},
+		folder{"a", 10, tree.Identity{Ino: 3, Born: 30}, 0},
+		folder{"a/line\nbreak", 20, tree.Identity{Ino: 4}, 0},
+		folder{"a/\xff\xfe", -1, tree.Identity{Ino: 6, Born: 60}, 0},
+	)
+	h := Header{Top: "/top", At: time.Unix(0, 1_765_000_000_123_456_789), Complete: false,
+		Options: Options{OneFilesystem: true, Exclude: []string{"*.tmp", "cache"}}}
+	file := saved(t, h, tr)
+	want := all(t, Walk(tr))
+	var paths []string
+	for _, f := range want {
+		paths = append(paths, string(f.Path))
+	}
+	if wantPaths := []string{"", "a", "a/line\nbreak", "a/\xff\xfe", "a-b", "b"}; !slices.Equal(paths, wantPaths) {
+		t.Fatalf("walked %q, want %q", paths, wantPaths)
+	}
+	r, err := Open(bytes.NewReader(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Header(); got.Top != h.Top || !got.At.Equal(h.At) || got.Complete || !got.Options.Equal(h.Options) {
+		t.Errorf("header %+v, want %+v", got, h)
+	}
+	got := all(t, r)
+	if !slices.EqualFunc(got, want, func(a, b Folder) bool { return bytes.Equal(a.Path, b.Path) && a.Sizes == b.Sizes && a.ID == b.ID }) {
+		t.Errorf("read back\n%+v\nwant\n%+v", got, want)
+	}
+	// The folder that was not read, and the ones above it, are ranges.
+	if _, exact := got[0].Disk.Exact(); exact || got[0].Disk.Why() != ledger.Unreadable {
+		t.Errorf("top %+v", got[0].Disk)
+	}
+}
+
+func TestADamagedFileIsRefused(t *testing.T) {
+	tr := build(t, folder{"a", 10, tree.Identity{}, 0}, folder{"a/b", 20, tree.Identity{}, 0})
+	file := saved(t, Header{Top: "/top"}, tr)
+	read := func(b []byte) error {
+		r, err := Open(bytes.NewReader(b))
+		if err != nil {
+			return err
+		}
+		for _, ok := r.Next(); ok; _, ok = r.Next() {
+		}
+		return r.Err()
+	}
+	if err := read(file); err != nil {
+		t.Fatal(err)
+	}
+	// Every byte changed and every length cut short is noticed.
+	for i := range file {
+		b := slices.Clone(file)
+		b[i] ^= 0x10
+		if err := read(b); err == nil {
+			t.Errorf("byte %d changed: no error", i)
+		}
+		if err := read(file[:i]); err == nil {
+			t.Errorf("cut at %d: no error", i)
+		}
+	}
+	b := slices.Clone(file)
+	b[len(magic)] = version + 1
+	if err := read(b); err == nil || errors.Is(err, ErrDamaged) {
+		t.Errorf("a later version: %v", err)
+	}
+}
+
+// changes lists the changes for reading.
+func changes(cs []Change) []string {
+	var lines []string
+	for _, c := range cs {
+		before, _ := c.Before.Disk.Exact()
+		after, _ := c.After.Disk.Exact()
+		line := fmt.Sprintf("%s %v>%v %d>%d", c.Path, c.Was, c.Is, before, after)
+		if c.From != nil {
+			line += " from " + string(c.From)
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+func TestDiffFindsWhatChangedAndWhatMoved(t *testing.T) {
+	before := build(t,
+		folder{"same", 10, tree.Identity{Ino: 2, Born: 2}, 1},
+		folder{"grew", 10, tree.Identity{Ino: 3, Born: 3}, 0},
+		folder{"more", 10, tree.Identity{Ino: 8, Born: 8}, 0},
+		folder{"gone", 10, tree.Identity{Ino: 4, Born: 4}, 0},
+		folder{"old", 10, tree.Identity{Ino: 5, Born: 5}, 0},
+		folder{"old/in", 5, tree.Identity{Ino: 6, Born: 6}, 0},
+		// Without a time of birth, an inode number may have been given again.
+		folder{"undated", 10, tree.Identity{Ino: 7}, 0},
+	)
+	after := build(t,
+		folder{"same", 10, tree.Identity{Ino: 2, Born: 2}, 1},
+		folder{"grew", 30, tree.Identity{Ino: 3, Born: 3}, 0},
+		// One more file that takes no room is a change too.
+		folder{"more", 10, tree.Identity{Ino: 8, Born: 8}, 1},
+		folder{"new", 40, tree.Identity{Ino: 9, Born: 9}, 0},
+		folder{"moved", 10, tree.Identity{Ino: 5, Born: 5}, 0},
+		folder{"moved/in", 5, tree.Identity{Ino: 6, Born: 6}, 0},
+		folder{"elsewhere", 10, tree.Identity{Ino: 7}, 0},
+	)
+	got, err := Diff(Walk(before), Walk(after))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		" true>true 65>115",
+		"elsewhere false>true 0>10",
+		"gone true>false 10>0",
+		"grew true>true 10>30",
+		"more true>true 10>10",
+		"moved true>true 15>15 from old",
+		"moved/in true>true 5>5 from old/in",
+		"new false>true 0>40",
+		"undated true>false 10>0",
+	}
+	if g := changes(got); !slices.Equal(g, want) {
+		t.Errorf("got\n%q\nwant\n%q", g, want)
+	}
+	if g := got[3].Grew(); g != ledger.Exactly(20) {
+		t.Errorf("grew by %v", g)
+	}
+	// A scan read from a file compares the same as one walked.
+	r, err := Open(bytes.NewReader(saved(t, Header{}, before)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := Diff(r, Walk(after))
+	if err != nil || !slices.Equal(changes(again), want) {
+		t.Errorf("from a file: %q, %v", changes(again), err)
+	}
+}
+
+func TestTheStoreFindsTheScanForATime(t *testing.T) {
+	s := Store{t.TempDir()}
+	day := 24 * time.Hour
+	now := time.Date(2026, 12, 15, 10, 0, 0, 123, time.Local)
+	for _, back := range []time.Duration{9 * day, 2 * day, time.Hour} {
+		f, keep, err := s.Create("/data/a b", now.Add(-back))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.WriteString("x")
+		if _, err := keep(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A scan that was never finished, and another folder's, are not listed.
+	if f, _, err := s.Create("/data/a b", now); err != nil {
+		t.Fatal(err)
+	} else {
+		f.Close()
+	}
+	if _, _, err := s.Create("/data", now); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := s.List("/data/a b")
+	if err != nil || len(saved) != 3 {
+		t.Fatalf("%+v, %v", saved, err)
+	}
+	if !saved[0].At.Equal(now.Add(-9*day)) || !saved[2].At.Equal(now.Add(-time.Hour)) {
+		t.Errorf("%+v", saved)
+	}
+	for _, c := range []struct {
+		back time.Duration
+		want int
+	}{{0, 2}, {day, 1}, {2 * day, 1}, {3 * day, 0}, {9 * day, 0}, {10 * day, -1}} {
+		got, ok := Before(saved, now.Add(-c.back))
+		if c.want < 0 && ok || c.want >= 0 && (!ok || got != saved[c.want]) {
+			t.Errorf("%v back: %+v %v", c.back, got, ok)
+		}
+	}
+	if none, err := s.List("/elsewhere"); err != nil || none != nil {
+		t.Errorf("%+v, %v", none, err)
+	}
+}
+
+func TestDiffKeepsTheOrderOfTheWalk(t *testing.T) {
+	// "a-b" sorts before "a/b" byte by byte, and after it in the walk.
+	before := build(t,
+		folder{"a", 10, tree.Identity{}, 0},
+		folder{"a/b", 10, tree.Identity{}, 0},
+		folder{"a-b", 10, tree.Identity{}, 0},
+	)
+	after := build(t,
+		folder{"a", 10, tree.Identity{}, 0},
+		folder{"a-b", 10, tree.Identity{}, 0},
+	)
+	got, err := Diff(Walk(before), Walk(after))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{" true>true 30>20", "a true>true 20>10", "a/b true>false 10>0"}
+	if g := changes(got); !slices.Equal(g, want) {
+		t.Errorf("got\n%q\nwant\n%q", g, want)
+	}
+}
+
+func TestAFolderIsOneNameInTheStore(t *testing.T) {
+	for path, want := range map[string]string{
+		"/":           "%2F",
+		"/srv":        "%2Fsrv",
+		"/data/a b%":  "%2Fdata%2Fa%20b%25",
+		"/x/\xff\n":   "%2Fx%2F%FF%0A",
+		"rel/v-1.2_x": "rel%2Fv-1.2_x",
+		".":           "%2E",
+		"..":          "%2E.",
+	} {
+		if got := escape(path); got != want {
+			t.Errorf("%q is %q, want %q", path, got, want)
+		}
+	}
+	long := "/" + strings.Repeat("folder/", 60)
+	a, b := escape(long), escape(long+"x")
+	if len(a) != longest || len(b) != longest || a == b || a[:100] != b[:100] {
+		t.Errorf("%q\n%q", a, b)
+	}
+	// It is a folder the filesystem takes.
+	s := Store{t.TempDir()}
+	if f, _, err := s.Create(long, time.Now()); err != nil {
+		t.Fatal(err)
+	} else {
+		f.Close()
+	}
+}
