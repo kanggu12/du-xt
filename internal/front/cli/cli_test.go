@@ -106,6 +106,7 @@ func TestCommandLines(t *testing.T) {
 		{"browse --demo --snapshot 80x24 --keys sideways /srv", exitUsage, "", "no key"},
 		{"browse --demo --snapshot 100x24 --keys down,right /srv", exitDone, "/srv/git", ""},
 		{"browse --snapshot 100x24 --keys right a", exitDone, "file", ""},
+		{"browse --demo /srv", exitUsage, "", "--snapshot"},
 		// A time limit ends the screen's scan too, and the screen says so.
 		{"browse --time-limit 1ns --snapshot 100x12 a", exitDone, "stopped before the end", ""},
 		// Without a terminal the screen cannot open, and says what can.

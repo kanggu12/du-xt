@@ -59,6 +59,10 @@ how fast it fills are that disk's.`,
 		if sf.cross && o.OneFilesystem {
 			return usagef("-x and --cross-file-system say the opposite")
 		}
+		// The demo's clock and numbers are made for one frame at a time.
+		if (sf.demo || sf.keys != "") && sf.snapshot == "" {
+			return usagef("--demo and --keys go with --snapshot")
+		}
 		if err := o.prepare(); err != nil {
 			return err
 		}
