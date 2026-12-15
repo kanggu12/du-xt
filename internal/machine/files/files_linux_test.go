@@ -68,6 +68,15 @@ func TestReadGivesWhatLstatDoes(t *testing.T) {
 	tr.Dir("folder/below")
 	tr.File("new\nline", 1)
 	tr.File("\xff", 1)
+	// Owners other than the test's, where it may give them, so that an owner
+	// left out shows: root owns nothing here then.
+	if os.Geteuid() == 0 {
+		for i, name := range []string{"file", "link", "folder"} {
+			if err := os.Lchown(filepath.Join(tr.Path, name), 1000+i, 2000+i); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	// More names than one call returns.
 	for i := range 3000 {
 		tr.File(fmt.Sprintf("%0100d", i), 0)
@@ -89,11 +98,11 @@ func TestReadGivesWhatLstatDoes(t *testing.T) {
 					t.Fatal(err)
 				}
 				st := fi.Sys().(*syscall.Stat_t)
-				want := tree.Entry{Folder: fi.IsDir(), Dev: uint64(st.Dev), Ino: st.Ino, Links: uint64(st.Nlink), Disk: st.Blocks * 512}
+				want := tree.Entry{Folder: fi.IsDir(), Dev: uint64(st.Dev), Ino: st.Ino, Links: uint64(st.Nlink), Disk: st.Blocks * 512, UID: st.Uid, GID: st.Gid}
 				if fi.Mode().IsRegular() || fi.Mode()&os.ModeSymlink != 0 {
 					want.Length = fi.Size()
 				}
-				if e := got[d.Name()]; e.Dev != want.Dev || e.Ino != want.Ino || e.Links != want.Links || e.Disk != want.Disk || e.Length != want.Length || e.Folder != want.Folder {
+				if e := got[d.Name()]; e.Dev != want.Dev || e.Ino != want.Ino || e.Links != want.Links || e.Disk != want.Disk || e.Length != want.Length || e.Folder != want.Folder || e.UID != want.UID || e.GID != want.GID {
 					t.Errorf("%q: %+v, want %+v", d.Name(), e, want)
 				}
 			}

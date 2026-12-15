@@ -253,9 +253,9 @@ func (r *Reader) name(fd int, d []byte, skip Skip, each Each) bool {
 
 // wanted are the parts of a file's information that Entry needs. A network
 // filesystem may have to ask its server for more, so the times are asked for
-// only when they are needed.
+// only when they are needed. The owner and group come with the rest.
 const (
-	wanted = unix.STATX_TYPE | unix.STATX_NLINK | unix.STATX_INO | unix.STATX_SIZE | unix.STATX_BLOCKS
+	wanted = unix.STATX_TYPE | unix.STATX_NLINK | unix.STATX_INO | unix.STATX_SIZE | unix.STATX_BLOCKS | unix.STATX_UID | unix.STATX_GID
 	times  = unix.STATX_BTIME | unix.STATX_MTIME | unix.STATX_CTIME
 )
 
@@ -313,6 +313,7 @@ func (r *Reader) entry() tree.Entry {
 	if r.top.noStatx {
 		st := &r.old
 		e := entry(uint32(st.Mode), uint64(st.Dev), st.Ino, uint64(st.Nlink), uint64(st.Size), uint64(st.Blocks))
+		e.UID, e.GID = st.Uid, st.Gid
 		// The older call has no birth time.
 		if r.top.opts.Times {
 			e.Written = max(st.Mtim.Nano(), st.Ctim.Nano())
@@ -323,6 +324,7 @@ func (r *Reader) entry() tree.Entry {
 	// Numbered as in the older call, so that both give the same entry.
 	dev := unix.Mkdev(st.Dev_major, st.Dev_minor)
 	e := entry(uint32(st.Mode), dev, st.Ino, uint64(st.Nlink), st.Size, st.Blocks)
+	e.UID, e.GID = st.Uid, st.Gid
 	if r.top.opts.Times {
 		// Many filesystems do not keep the birth, and say so in the mask.
 		if st.Mask&unix.STATX_BTIME != 0 {
