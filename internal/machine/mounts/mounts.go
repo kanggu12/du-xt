@@ -68,6 +68,10 @@ type Disk struct {
 	// Mount is where it is mounted, and Source and Type are what the mount
 	// table says of it. They are empty when the table cannot be read.
 	Mount, Source, Type string
+	// Whole is the place that shows the most of it: Mount, unless that shows only a
+	// folder of it and another place the folder above. What happens outside of a
+	// mount has no path there.
+	Whole string
 	// Mounts are all the places where this program sees a folder of it.
 	Mounts []Mount
 	// Overlays are the overlay filesystems that keep their changes on this

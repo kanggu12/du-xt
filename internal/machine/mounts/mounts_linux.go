@@ -38,11 +38,20 @@ func Find(path string) (Disk, error) {
 	// The one that path is on comes first: it is the one that people know the
 	// files by.
 	d.Mounts = []Mount{here}
+	whole := here
 	for _, m := range table {
-		if m.FS == d.FS && m != here {
-			d.Mounts = append(d.Mounts, m)
+		if m.FS != d.FS || m == here {
+			continue
+		}
+		d.Mounts = append(d.Mounts, m)
+		if len(m.Root) < len(whole.Root) {
+			// Something else can be mounted over it.
+			if _, id, err := identify(m.Point); err == nil && id == m.ID {
+				whole = m
+			}
 		}
 	}
+	d.Whole = whole.Point
 	for _, m := range table {
 		upper, ok := m.option("upperdir")
 		if m.Type != "overlay" || !ok {

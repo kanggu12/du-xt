@@ -4,6 +4,7 @@ package compare
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -303,5 +304,34 @@ func TestDuxtNowFollowsAnOpenFileThatIsRenamed(t *testing.T) {
 	explained(t, r, true)
 	if len(r.Files) != 1 || r.Files[0].Path != filepath.Join(dir, "done/app.log.1") {
 		t.Errorf("%+v", r.Files)
+	}
+}
+
+// TestDuxtNowSeesTheWholeDiskFromAPartOfIt watches a folder of a disk that is mounted on
+// its own, while a file is made elsewhere on the disk.
+func TestDuxtNowSeesTheWholeDiskFromAPartOfIt(t *testing.T) {
+	dir, ok := onOwnDisk(t)
+	if !ok {
+		return
+	}
+	part := filepath.Join(t.TempDir(), "part")
+	if err := errors.Join(os.Mkdir(filepath.Join(dir, "shared"), 0o700), os.Mkdir(part, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mount(filepath.Join(dir, "shared"), part, "", syscall.MS_BIND, ""); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Unmount(part, 0) })
+	r := watchWhile(t, part, now.Options{}, func() {
+		if err := os.WriteFile(filepath.Join(dir, "elsewhere"), make([]byte, 100_000), 0o600); err != nil {
+			t.Error(err)
+		}
+	})
+	if r.NoEvents != nil {
+		t.Skipf("no fanotify on tmpfs here: %v", r.NoEvents)
+	}
+	explained(t, r, true)
+	if len(r.Files) != 1 || r.Files[0].Path != filepath.Join(dir, "elsewhere") || r.Disk.Mount != part {
+		t.Errorf("%+v on %+v", r.Files, r.Disk)
 	}
 }

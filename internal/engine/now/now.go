@@ -211,7 +211,7 @@ func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, err
 	if o.OpenOnly {
 		r.NoEvents = errOpenOnly
 	} else {
-		watch, r.NoEvents = fanwatch.Start(cmp.Or(disk.Mount, path))
+		watch, r.NoEvents = fanwatch.Start(cmp.Or(disk.Whole, path))
 	}
 	files := map[key]*seen{}
 	names := map[int]string{}
