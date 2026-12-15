@@ -47,7 +47,7 @@ func TestTheReferenceAgreesWithGNUdu(t *testing.T) {
 	each(t, func(t *testing.T, c testCase, tr *fstree.Tree, top string) {
 		want := measure(t, top, c.opts, reference.Faults{})
 		// The path is an argument to du, which refuses one this long.
-		folders := slices.DeleteFunc(sorted(want), func(p string) bool { return len(p) > 4000 })
+		folders := slices.DeleteFunc(sorted(want), func(p string) bool { return len(p) > 4000 || c.topOnly && p != "." })
 		got, err := reference.GNU(top, folders, c.opts)
 		if err != nil {
 			t.Fatal(err)

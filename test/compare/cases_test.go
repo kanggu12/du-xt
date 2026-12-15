@@ -35,6 +35,9 @@ type testCase struct {
 	opts  reference.Options
 	// top is what to measure, from the tree: the tree itself when empty.
 	top string
+	// topOnly compares only the top with GNU du. Below a folder that is mounted
+	// inside itself, what one folder holds depends on where du starts.
+	topOnly bool
 	// catches names the faults this case has to notice.
 	// TestEveryCaseCatchesItsFaults checks that it does.
 	catches []string
@@ -59,6 +62,7 @@ var faults = map[string]reference.Faults{
 	"hides errors":               {HideErrors: true},
 	"frees files linked outside": {FreedWithLinks: true},
 	"gives up on long paths":     {PathLimit: true},
+	"goes round in circles":      {Circles: true},
 }
 
 var cases = []testCase{
@@ -102,6 +106,23 @@ var cases = []testCase{
 		name:  "another filesystem mounted inside, counted",
 		needs: mounter,
 		build: withMount,
+	},
+	{
+		// mount --bind / /mnt/root shows what is under a mount, and the whole
+		// disk once more below itself, on the same filesystem.
+		name:    "a folder mounted inside itself",
+		needs:   mounter,
+		build:   withCircle,
+		topOnly: true,
+		catches: []string{"goes round in circles"},
+	},
+	{
+		name:    "a folder mounted inside itself, on one filesystem",
+		needs:   mounter,
+		build:   withCircle,
+		topOnly: true,
+		opts:    reference.Options{OneFilesystem: true},
+		catches: []string{"goes round in circles"},
 	},
 	{
 		name: "an exclude pattern with a space",
@@ -255,6 +276,25 @@ var cases = []testCase{
 		},
 		catches: []string{"hides errors"},
 	},
+}
+
+// withCircle mounts the tree inside itself, and a folder of it further down.
+func withCircle(t *testing.T, tr *fstree.Tree) {
+	tr.File("home/file", 3*mb)
+	tr.File("srv/app/data/file", 1*mb)
+	for dir, of := range map[string]string{"mnt/root": ".", "srv/app/data/back": "srv"} {
+		tr.Dir(dir)
+		at := filepath.Join(tr.Path, dir)
+		if err := syscall.Mount(filepath.Join(tr.Path, of), at, "", syscall.MS_BIND, ""); err != nil {
+			t.Fatalf("mount: %v", err)
+		}
+		// Before the tree is removed: through the mount, its folders would go.
+		t.Cleanup(func() {
+			if err := syscall.Unmount(at, syscall.MNT_DETACH); err != nil {
+				t.Errorf("unmount: %v", err)
+			}
+		})
+	}
 }
 
 // withMount mounts two small filesystems in the tree: one right below the top

@@ -43,6 +43,7 @@ type Top struct {
 // meantime. A path from the top would lead nowhere then.
 type Folder struct {
 	top *Top
+	in  *Folder
 	// file says which folder it is, and first whether it is the top.
 	file  tree.File
 	first bool
@@ -120,6 +121,18 @@ func (f *Folder) Leave() {
 		unix.Close(f.fd)
 		f.top.room.Add(1)
 	}
+}
+
+// holds reports whether a folder is this one or above it. A mount can show a folder
+// once more below itself, and reading on would count it twice, as deep as the path
+// can get.
+func (f *Folder) holds(file tree.File) bool {
+	for ; f != nil; f = f.in {
+		if f.file == file {
+			return true
+		}
+	}
+	return false
 }
 
 // Open measures the folder or file at path. It returns an error when there is
@@ -385,7 +398,7 @@ func (r *Reader) Read(at Place, skip Skip, each Each) (here *Folder, err error) 
 			return nil, err
 		}
 	}
-	here = &Folder{top: r.top, file: at.File, fd: fd}
+	here = &Folder{top: r.top, in: at.In, file: at.File, fd: fd}
 	if at.Path == "" {
 		here.first, here.file = true, r.top.Entry.File()
 	}
@@ -433,6 +446,9 @@ func (r *Reader) name(here *Folder, d []byte, skip Skip, each Each) bool {
 	e := r.entry()
 	e.Name = name
 	if r.top.opts.OneFilesystem && e.Dev != r.top.Entry.Dev {
+		return true
+	}
+	if e.Folder && here.holds(e.File()) {
 		return true
 	}
 	return each(e, nil)

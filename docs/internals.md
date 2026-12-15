@@ -89,6 +89,8 @@ in every part of it. If that path leads nowhere and the folder above is not ther
 anywhere, and the size is marked `≥`. Without `statx` and `openat2` (Linux before 4.11 and 5.6, and some containers)
 duxt uses `fstatat`, and opens each part of the path on its own.
 
+A mount can show a folder once more below itself, as `mount --bind / /mnt/root` does. Each folder is compared with those
+it is in, and left out when it is one of them, as in GNU du.
 Only folders are kept (`core/tree`), in pages without pointers. A folder takes 64 bytes and its name. A folder's ID is
 higher than its parent's, so adding every folder to its parent is one pass from the last to the first.
 

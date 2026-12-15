@@ -11,16 +11,28 @@ import (
 //
 // Freed is not added up and stays 0.
 func Total(results []*Result) tree.Sizes {
-	inside := map[tree.File]bool{}
+	// holds says of two results whether the first has the second inside.
+	type pair struct{ outer, inner tree.File }
+	holds := map[pair]bool{}
 	for _, r := range results {
 		for _, f := range r.Met {
-			inside[f] = true
+			holds[pair{r.File, f}] = true
 		}
+	}
+	// inside reports whether a result is left out for one that has it. Through a
+	// mount, two folders can have each other. The first given stands for both.
+	inside := func(i int) bool {
+		for j, r := range results {
+			if holds[pair{r.File, results[i].File}] && (j < i || !holds[pair{results[i].File, r.File}]) {
+				return true
+			}
+		}
+		return false
 	}
 	var sum tree.Sizes
 	counted := map[tree.File]bool{}
-	for _, r := range results {
-		if inside[r.File] || counted[r.File] {
+	for i, r := range results {
+		if inside(i) || counted[r.File] {
 			continue
 		}
 		counted[r.File] = true

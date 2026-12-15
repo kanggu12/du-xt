@@ -95,6 +95,8 @@ A folder with the name of a command is given as `./check`.
   size of the folder above both is the same in duxt and du.
 - Each folder given is measured, even if it is inside another one or was given before. `-c` counts it once.
 - What is deleted during the scan is left out, and the exit code stays 0.
+- A folder that is mounted somewhere inside itself, as `mount --bind / /mnt/root` does, counts once, as with du. duxt
+  shows the folders on the way to the mount without it. `du -s` on one of those counts it.
 - `--apparent-size` leaves out the length of folders, as du does from coreutils 9.2 on.
 - `--exclude='.*'` leaves out hidden files. With du the pattern also matches the `.` in `./src`, and leaves out everything.
 - A wrong option ends with the exit code 2.

@@ -65,6 +65,8 @@ type Faults struct {
 	FreedWithLinks bool
 	// PathLimit gives up on paths longer than one system call takes.
 	PathLimit bool
+	// Circles goes into a folder that a mount shows once more below itself.
+	Circles bool
 }
 
 // Sizes is what a folder measures.
@@ -213,6 +215,8 @@ type lister struct {
 	inside  bool // in another filesystem a fault let in
 	// patterns are o.Exclude, translated when the first is needed.
 	patterns []*regexp.Regexp
+	// above are the folders on the way to the one being listed.
+	above [][2]uint64
 }
 
 // list starts at the top. It returns an error only when the top is not there.
@@ -357,6 +361,14 @@ func length(fi os.FileInfo) int64 {
 
 // folder adds a folder and everything in it.
 func (l *lister) folder(parent *os.Root, p string, fi os.FileInfo) {
+	st := fi.Sys().(*syscall.Stat_t)
+	id := [2]uint64{uint64(st.Dev), st.Ino}
+	// GNU du leaves out a folder that is one of those it is in.
+	if slices.Contains(l.above, id) && !l.f.Circles {
+		return
+	}
+	l.above = append(l.above, id)
+	defer func() { l.above = l.above[:len(l.above)-1] }()
 	l.add(p, fi)
 	root := parent
 	if p != "." {

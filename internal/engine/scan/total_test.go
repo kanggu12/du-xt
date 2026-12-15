@@ -76,3 +76,26 @@ func TestTotalCountsWhatIsSharedOnce(t *testing.T) {
 		}
 	}
 }
+
+// TestTotalOfTwoFoldersThatHaveEachOther adds two folders up of which each is mounted
+// somewhere in the other, and one that the first has.
+func TestTotalOfTwoFoldersThatHaveEachOther(t *testing.T) {
+	result := func(ino uint64, disk int64, met ...uint64) *Result {
+		tr := tree.New(tree.Entry{Name: []byte("top"), Folder: true, Dev: 1, Ino: ino, Disk: disk}, tree.Options{})
+		tr.Finish(0)
+		r := &Result{Tree: tr, File: tree.File{Dev: 1, Ino: ino}}
+		for _, m := range met {
+			r.Met = append(r.Met, tree.File{Dev: 1, Ino: m})
+		}
+		return r
+	}
+	a, b, c := result(1, 100, 2, 3), result(2, 70, 1, 3), result(3, 5)
+	for _, given := range [][]*Result{{a, b, c}, {c, a, b}, {a, c, b, a}} {
+		if got, _ := Total(given).Disk.Min(); got != 100 {
+			t.Errorf("%d, want 100", got)
+		}
+	}
+	if got, _ := Total([]*Result{b, a}).Disk.Min(); got != 70 {
+		t.Errorf("the other first: %d, want 70", got)
+	}
+}
