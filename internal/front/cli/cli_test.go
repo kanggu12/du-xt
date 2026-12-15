@@ -78,6 +78,15 @@ func TestCommandLines(t *testing.T) {
 		// Over the limit is certain, whatever else went wrong.
 		{"check --max=1K gone a", exitOver, "over", "gone"},
 		{"check --max=1G gone a", exitIncomplete, "within", "gone"},
+		{"grew --help", exitDone, "--since", ""},
+		{"grew a", exitDone, "NEW", ""},
+		{"grew --since 7d --json a", exitDone, `"since":`, ""},
+		{"grew --csv a", exitDone, "path,path_base64,new,written,disk", ""},
+		{"grew --since soon a", exitUsage, "", "not a time"},
+		{"grew --since 2999-01-01 a", exitUsage, "", "future"},
+		{"grew --since 0d a", exitUsage, "", "length of time"},
+		{"grew --json --csv a", exitUsage, "", "--csv"},
+		{"grew --json gone", exitIncomplete, `"error":`, "gone"},
 	} {
 		t.Run(c.args, func(t *testing.T) {
 			code, out, errOut := call(t, dir, 0, strings.Fields(c.args)...)

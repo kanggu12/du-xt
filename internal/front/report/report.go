@@ -27,6 +27,7 @@ type Choice struct {
 
 // row is one folder to write.
 type row struct {
+	id tree.ID
 	// path is from the top, and empty for the top itself.
 	path  string
 	file  bool
@@ -40,7 +41,7 @@ func (c Choice) each(t *tree.Tree, last bool, write func(row)) {
 	visit = func(id tree.ID, path string, depth int) {
 		one := func() {
 			if s := t.Sizes(id); c.Show == nil || c.Show(s) {
-				write(row{path, t.IsFile(id), s})
+				write(row{id, path, t.IsFile(id), s})
 			}
 		}
 		if !last {

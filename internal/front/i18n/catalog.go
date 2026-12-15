@@ -8,6 +8,27 @@ var en = map[string]string{
 	"col.freed":    "FREED",
 	"col.inodes":   "ITEMS",
 	"col.name":     "NAME",
+	"col.new":      "NEW",
+	"col.written":  "WRITTEN",
+	"col.now":      "NOW",
+
+	// duxt grew.
+	"grew.since":   "Since %s (%s ago):",
+	"grew.nothing": "Nothing in %s was made or written since %s (%s ago).",
+	"grew.written": "WRITTEN is the size of older files written to in the period. Each grew by anything from nothing to its whole size.",
+	"grew.undated": "Part of it is on a filesystem that does not record when files were made. New files there count as written.",
+
+	// Lengths of time.
+	"time.seconds":     "%d seconds",
+	"time.seconds.one": "%d second",
+	"time.minutes":     "%d minutes",
+	"time.minutes.one": "%d minute",
+	"time.hours":       "%d hours",
+	"time.hours.one":   "%d hour",
+	"time.days":        "%d days",
+	"time.days.one":    "%d day",
+	"time.years":       "%d years",
+	"time.years.one":   "%d year",
 
 	// Below the table.
 	"table.more":     "... and %s more, %s",
@@ -45,6 +66,20 @@ var ko = map[string]string{
 	"col.freed":    "지우면",
 	"col.inodes":   "항목",
 	"col.name":     "이름",
+	"col.new":      "새 파일",
+	"col.written":  "고친 파일",
+	"col.now":      "지금",
+
+	"grew.since":   "%s 이후(%s 전부터):",
+	"grew.nothing": "%s에는 %s 이후(%s 전부터) 새로 생기거나 고친 것이 없습니다.",
+	"grew.written": "고친 파일은 그 기간에 다시 쓴 예전 파일의 크기입니다. 늘어난 양은 0부터 그 크기까지입니다.",
+	"grew.undated": "만든 시각을 적지 않는 파일시스템이 섞여 있어, 그곳의 새 파일은 고친 파일로 셉니다.",
+
+	"time.seconds": "%d초",
+	"time.minutes": "%d분",
+	"time.hours":   "%d시간",
+	"time.days":    "%d일",
+	"time.years":   "%d년",
 
 	"table.more":     "... 외 %s개, %s",
 	"table.at-least": "≥는 최소값입니다. 읽지 못한 부분이 있습니다.",
