@@ -51,7 +51,7 @@ fuzz:
 notices:
 	sh scripts/third-party-notices.sh
 
-## badges: the README's badges in docs/assets/badges, and the newest release in its install command
+## badges: the README's badges in docs/assets/badges, and the newest release in the docs' install commands
 badges:
 	sh scripts/badges.sh
 

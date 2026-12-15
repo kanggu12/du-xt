@@ -37,7 +37,7 @@ badge runs-on "runs%20on-Linux%20x64%20and%20arm64-555"
 # The README's alt text says the same, for a reader without images.
 sed -i -e "s/alt=\"Release v[0-9][0-9.]*\"/alt=\"Release v$version\"/" README.md
 
-# The install command and the release's file names in the README name the
+# The install commands and the release's file names in the docs name the
 # newest release too: each release's installer installs that release, so a
 # command naming an older one would install the older one. The address has the
 # v and the files' names do not.
@@ -45,5 +45,5 @@ sed -i -E \
   -e "s|du-xt/releases/download/v[0-9]+\.[0-9]+\.[0-9]+/|du-xt/releases/download/v$version/|g" \
   -e "s|du-xt-[0-9]+\.[0-9]+\.[0-9]+-|du-xt-$version-|g" \
   -e "s|^(# 1\. Install )v[0-9]+\.[0-9]+\.[0-9]+|\1v$version|" \
-  README.md
-echo "wrote $dir: release v$version; the README's install command names v$version"
+  README.md docs/full-disk.md
+echo "wrote $dir: release v$version; the install commands of the docs name v$version"

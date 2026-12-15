@@ -27,6 +27,6 @@ body:
     id: versions
     attributes:
       label: Versions
-      placeholder: duxt v0.1.0, Ubuntu 24.04, ext4 (findmnt -T on the folder)
+      placeholder: duxt vX.Y.Z, Ubuntu 24.04, ext4 (findmnt -T on the folder)
     validations:
       required: true

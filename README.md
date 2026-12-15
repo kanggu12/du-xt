@@ -1,13 +1,13 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
-    <img alt="du-xt" src="docs/assets/logo-light.svg" width="294">
+    <img alt="du-xt" src="docs/assets/logo-light.svg" width="290">
   </picture>
 </p>
 
 <p align="center">
-  <b>Disk usage for a disk that is filling up.</b><br>
-  What fills it, what grew in it lately, and what grows it right now, with the program that writes.
+  <b>The du for a disk that is filling up.</b><br>
+  What fills it, what grew in it lately, and which program writes to it right now.
 </p>
 
 <p align="center">
@@ -21,18 +21,21 @@
   <a href="#quick-start">Quick start</a> |
   <a href="#what-it-does">What it does</a> |
   <a href="#how-it-works">How it works</a> |
+  <a href="#how-it-compares">How it compares</a> |
   <a href="#documentation">Documentation</a> |
   <a href="#contributing">Contributing</a>
 </p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screen-dark.png">
-  <img alt="The duxt screen on a made-up server's /srv. The header says 18.0G is free, the disk fills at 2.0M a second, and it is full in 2 hours. On the left, the folders by size with what each made in the last day: backup has 148G, 41.0G of it new. Under them, what grew in the last day: backup/daily/2026-12-14/db, git/lfs/objects, tmp and www among others. On the right, backup: its space, its growth over the last hour, day, week, month and year, each bar against its 148G now, and the four folders in it." src="docs/assets/screen-light.png">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-dark.gif">
+    <img alt="The duxt screen on a made-up server's /srv, in motion. The header says 18.0G is free, the disk fills at 2.0M a second, and it is full in 2 hours. On the left are the folders by size with what each made in the last day, and under them what grew; on the right the selected folder, its space and its growth over the last hour, day, week, month and year. The arrow keys go down to postgres, then into backup and its daily folder, where last night's backup made 40.2G. The key n shows what fills the disk now: the files that grow, each with the program that writes it." src="docs/assets/demo-light.gif">
+  </picture>
+</p>
 
-When a disk fills up, the question is what is new. duxt shows the folders by size with what each made in the last day,
-how fast the disk fills, and which files grow it right now and which program writes them, on the first run, with no
-scan saved before. Each folder's size is the one GNU `du -s` gives for it, to the byte, and duxt takes du's common
+When a disk fills up, the question is what is new. duxt answers it on the first run, with no scan saved before: the
+folders by size with what each made in the last day, how fast the disk fills, and the files that grow right now with the
+program that writes each. A folder has the size that GNU `du -s` gives it, to the byte, and duxt takes du's common
 options and writes its lines, so it also works in place of du in scripts.
 
 ## Quick start
@@ -44,74 +47,107 @@ Linux on x64 or arm64:
 curl -fsSL https://github.com/kanggu12/du-xt/releases/download/v0.2.1/du-xt-0.2.1-linux-installer.sh | sh
 export PATH="$HOME/.local/bin:$PATH"   # this shell; the installer says if your PATH needs it
 
-# 2. Open the screen on the root disk: its folders by size, with what each made in the last day.
+# 2. Open the screen on the root disk.
 duxt browse /
 
-# 3. What grows the disk right now, and which program writes it.
-duxt now /
-sudo "$(command -v duxt)" now /   # as root, also the files written and closed between its looks
+# 3. What fills the disk right now, and which program writes it.
+sudo "$(command -v duxt)" now /        # without sudo, what your own programs write
 ```
 
 The same answers as lines, for a terminal or a script:
 
 ```sh
-duxt -sh /srv/*                  # as du -sh
-duxt grew --since 7d /srv        # what was made or written in the last 7 days
-duxt save /srv                   # keep the size of every folder, to compare with later
-duxt diff --since 7d /srv        # what changed since the scan saved a week ago
-duxt check --max=500G /srv       # exit code 3 when it is over the limit
-duxt --json /srv                 # every folder, for a program; also --csv and --prom
+duxt -sh /srv/*               # as du -sh
+duxt grew --since 7d /srv     # what was made or written in the last 7 days
+duxt save /srv                # keep the size of every folder, to compare with later
+duxt diff /srv                # what changed since then; --since 7d takes the scan of a week ago
+duxt check --max=500G /srv    # exit code 3 when it is over the limit
+duxt --json /srv              # every folder, for a program; also --csv and --prom
 ```
 
-With Go, `go install github.com/kanggu12/du-xt/cmd/duxt@latest` builds it from source.
+Is it full already? [When a disk is full](docs/full-disk.md) goes from "no space left on device" to the file behind it.
+With Go, `go install github.com/kanggu12/du-xt/cmd/duxt@latest` builds duxt from source.
 
 ## What it does
 
-- **What fills the disk.** The folders by size, the same bytes as GNU du
-  ([where it differs](docs/usage.md#where-it-differs-from-du) is on purpose), and the space that deleting a folder
-  gives back. A size that misses what could not be read is marked "at least".
-- **What grew lately, on the first run.** `duxt grew` tells the files made in the last days from older files written
-  to, from the times the filesystem keeps, with no scan saved before.
-- **What grows it right now.** `duxt now` reads none of the disk's folders. It watches the disk for a few seconds and
-  names the files that grew, the programs that wrote them, and the deleted files that programs still hold open.
-- **Against a saved scan.** `duxt save` and `duxt diff` give what changed to the byte, with the folders made, deleted
-  or moved.
-- **For scripts.** du's lines and common options, `--json`, `--csv` and `--prom`, and exit codes that tell "over the
-  limit" from "could not measure".
-- **Light.** It changes nothing it measures and opens no connection of its own.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/now-dark.png">
-  <img alt="The now screen on the made-up /srv: it grew 6.0M in 3 seconds, 2.0M a second, and at that rate its 18.0G free is full in 2 hours. The files that grew, each with the program that writes it: incoming.tmp of git-lfs, which is new, access.log of java, a part of the night's backup of backup-agent, and access.log.1, deleted and still held open by java. Under them the deleted files held open take 900M, and each look of the last 18 seconds with how much it grew." src="docs/assets/now-light.png">
-</picture>
+- **What fills the disk right now.** `duxt now` watches for five seconds and names the files that grew, the programs
+  that wrote them, and the deleted files that programs still hold open. It reads no folders, so the size of the disk
+  does not matter.
+- **What grew lately, on the first run.** `duxt grew` shows the files made in the last days, and separately the older
+  files written to. The filesystem keeps both times.
+- **What is large.** The folders by size, the same bytes as GNU du, and the space that deleting one gives back. When
+  part of a folder could not be read, its size has `≥` in front.
+- **What changed, to the byte.** `duxt save` and `duxt diff` compare two scans, with the folders made, deleted or moved.
+- **For scripts.** du's lines and options, JSON, CSV and Prometheus, and exit codes that tell "over the limit" from
+  "could not measure".
+- **Light.** One program of 8 MB. It changes nothing it measures and opens no connection.
 
 ## How it works
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/answers-dark.svg">
-  <img alt="Where each answer of duxt comes from, on a time axis from a year ago to now. duxt /srv: what is there, from one scan of the folders, the same bytes as GNU du. duxt grew --since 7d /srv: the last seven days, from the times of the files in that scan, made in the period or older and written to. duxt diff --since 7d /srv: the same seven days against a scan duxt save kept then, every folder to the byte, with what was deleted or moved. duxt now /srv: the last seconds, without a scan: the files written, the programs that write them, and the free space." src="docs/assets/answers-light.svg">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/answers-dark.svg">
+    <img alt="What each command of duxt counts, on one time line from a year ago to now. Columns of cells are the space of /srv by when its files were made. duxt browse /srv counts all of it, with what the last day made in blue. duxt grew --since 7d counts what the last seven days made, and the older files written to in them apart. duxt diff --since 7d sets it against a scan that duxt save kept then, so it also has what is gone. duxt now counts only what is written while it watches, with the program that writes it." src="docs/assets/answers-light.svg">
+  </picture>
+</p>
 
-A scan reads every folder once, several at a time, and asks the filesystem about each file with one call that also gives
-the time it was made. That is how one scan answers both what is there and what is new: a file made in the last seven
-days counts as new, and an older one written to since counts as written. `duxt now` asks the kernel instead: `/proc` has
-the files each program holds open, with root fanotify reports each file made, written and closed, moved or deleted, and
-the used space is read before the first look and after the last. [Internals](docs/internals.md) has the layers, each
-size's meaning, and the tests that compare duxt with GNU du.
+One scan answers both what is there and what is new, as the filesystem tells when each file was made along with its
+size. `duxt now` asks the kernel instead: `/proc` has the files each program holds open, and as root fanotify reports
+each file made, written and closed, moved or deleted in between.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/pieces-dark.svg">
+    <img alt="How duxt is put together. On the left what it reads: every folder once, with getdents64 and statx; the scans duxt save kept; and the kernel, with /proc, fanotify and the filesystem's own count. In the middle the parts that work with it: the scan with 16 to 32 readers, the comparison of two scans side by side, and the watch that looks every second. All of them give sizes that are exact or say what they are at least. On the right where those go: the screen, tables for people, du's lines, JSON, CSV and Prometheus, and the exit code." src="docs/assets/pieces-light.svg">
+  </picture>
+</p>
+
+[Internals](docs/internals.md) has the layers, the meaning of each size, and the tests that compare duxt with GNU du.
+
+## How it compares
+
+Other tools find what is large, and some delete it from their screens. duxt deletes nothing; it is for what is new.
+
+| | duxt | du | ncdu | gdu | dua | dust |
+|:---|:---:|:---:|:---:|:---:|:---:|:---:|
+| Files that grow now, and the program | yes | | | | | |
+| What grew lately | files made, files written to | | | files written to | | files written to |
+| Compares two scans | yes | | | | yes | |
+| Space that deleting gives back | yes, for hard links | | yes, for hard links | yes, for reflinks | | |
+| du's options and lines | yes | yes | | | | |
+| A screen to go through the folders | yes | | yes | yes | yes | |
+| Deletes from its screen | | | yes | yes | yes | |
+| Runs on macOS / Windows too | | macOS | macOS | both | both | both |
+
+GNU du 9.7, ncdu 2.9.1, gdu 6.0.0, dua 3.2.0 and dust 1.2.8, in December 2026.
+
+The first scan of a disk, with nothing of it in the cache:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/speed-dark.svg">
+    <img alt="The first scan of a disk, with nothing of it in the cache, in seconds, as the middle of three runs on 4 CPUs. SSD, 580,000 files and folders: duxt 2.3, gdu 2.5, dua 5.3, dust 6.1, GNU du 18.1, ncdu 18.2. a disk over a network, 45,000, each answer after 1 ms: duxt 0.5, gdu 1.0, dua 1.7, dust 1.7, GNU du 6.0, ncdu 6.0." src="docs/assets/speed-light.svg">
+  </picture>
+</p>
+
+[Speed](docs/internals.md#speed) says how this was measured.
 
 ## What it runs on
 
-Linux on x64 or arm64. `duxt grew` tells new files from older ones where the filesystem records when each file was
-made; elsewhere it says so and counts them as written to. `duxt now` sees each file written and closed when it runs as
-root on Linux 5.9 or newer, and otherwise the files programs hold open. `duxt doctor` says which of these work on a
-folder. macOS and Windows are planned.
+Linux on x64 or arm64. `duxt grew` tells new files from older ones where the filesystem records when each file was made,
+as ext4, XFS, Btrfs and tmpfs do; elsewhere it says so and counts them as written to. `duxt now` sees each file written
+and closed when it runs as root on Linux 5.9 or newer, and otherwise the files programs hold open. `duxt doctor` says
+which of these work on a folder. macOS and Windows are planned.
 
 ## Documentation
 
 | Guide | What it covers |
 |:---|:---|
-| [Usage](docs/usage.md) | the screen, the table, what grows now and what grew, saved scans, owners, what duxt can see, du's options, exit codes, JSON, CSV and Prometheus |
-| [Internals](docs/internals.md) | the layers, what each size means, how a scan works, saved scans, how `duxt now` watches, the screen, the tests |
+| [When a disk is full](docs/full-disk.md) | from the error to the file, the program or the folder, question by question |
+| [The screen](docs/screen.md) | its parts, its keys, and which disk it shows |
+| [Commands](docs/commands.md) | every command and option, how to read each table, where duxt differs from du, exit codes |
+| [Output for programs](docs/formats.md) | JSON, CSV and Prometheus |
+| [Internals](docs/internals.md) | the layers, what each size means, how a scan and a watch work, the speed, the tests |
 
 ## Contributing
 

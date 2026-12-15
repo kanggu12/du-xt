@@ -77,8 +77,10 @@ jobs:
             echo "the release badge does not say v$v: run make badges"
             exit 1
           fi
-          grep -qF "releases/download/v$v/du-xt-$v-linux-installer.sh" README.md || { echo "README.md has no install command for v$v: run make badges"; exit 1; }
-          stale=$(grep -noE 'du-xt/releases/download/v[0-9]+\.[0-9]+\.[0-9]+/|du-xt-[0-9]+\.[0-9]+\.[0-9]+-|^# 1\. Install v[0-9]+\.[0-9]+\.[0-9]+' README.md |
+          for page in README.md docs/full-disk.md; do
+            grep -qF "releases/download/v$v/du-xt-$v-linux-installer.sh" $page || { echo "$page has no install command for v$v: run make badges"; exit 1; }
+          done
+          stale=$(grep -noE 'du-xt/releases/download/v[0-9]+\.[0-9]+\.[0-9]+/|du-xt-[0-9]+\.[0-9]+\.[0-9]+-|^# 1\. Install v[0-9]+\.[0-9]+\.[0-9]+' README.md docs/full-disk.md |
             grep -vF -e "/v$v/" -e "du-xt-$v-" -e "Install v$v" || true)
           if [ -n "$stale" ]; then
             echo "these name another release than v$v: run make badges"

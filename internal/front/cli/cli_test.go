@@ -17,6 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+
 	"github.com/kanggu12/du-xt/internal/core/ledger"
 	"github.com/kanggu12/du-xt/internal/core/tree"
 	"github.com/kanggu12/du-xt/internal/core/units"
@@ -676,5 +679,60 @@ func TestASavedLinkOfTheFirstVersionIsExplained(t *testing.T) {
 	// A file is called one.
 	if code, out, _ := call(t, dir, 0, "save", "b.txt"); code != exitDone || !strings.Contains(out, "Saved b.txt: a file, 4.0K, in ") {
 		t.Errorf("exit %d: %s", code, out)
+	}
+}
+
+// TestTheDocsHaveEveryCommandAndOption looks for each in the guides: the name of a command in a
+// heading of Commands, or as the screen's, and each option under the command or where it stands
+// for all scans.
+func TestTheDocsHaveEveryCommandAndOption(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile("../../../docs/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	commands, screen := read("commands.md"), read("screen.md")
+	// section is what stands under a heading, down to the next of its level.
+	section := func(head string) string {
+		_, rest, ok := strings.Cut(commands, "\n## "+head+"\n")
+		if !ok {
+			t.Fatalf("commands.md has no heading %q", head)
+		}
+		body, _, _ := strings.Cut(rest, "\n## ")
+		return body
+	}
+	common := section("Options of every scan")
+	root := newRoot(streams{out: io.Discard, err: io.Discard}, nil)
+	seen := 0
+	check := func(c *cobra.Command, body string) {
+		c.Flags().VisitAll(func(f *pflag.Flag) {
+			if f.Hidden || f.Name == "help" || f.Name == "version" {
+				return
+			}
+			seen++
+			if !strings.Contains(body, "--"+f.Name) && !strings.Contains(common, "--"+f.Name) {
+				t.Errorf("the docs do not have --%s of %s", f.Name, c.CommandPath())
+			}
+			if f.Shorthand != "" && !strings.Contains(body, "`-"+f.Shorthand) && !strings.Contains(common, "`-"+f.Shorthand) && !strings.Contains(body, " -"+f.Shorthand) {
+				t.Errorf("the docs do not have -%s of %s", f.Shorthand, c.CommandPath())
+			}
+		})
+	}
+	check(root, section("duxt"))
+	for _, c := range root.Commands() {
+		switch c.Name() {
+		case "help", "completion", "version":
+		case "browse":
+			check(c, screen)
+		case "save", "diff":
+			check(c, section("duxt save and duxt diff"))
+		default:
+			check(c, section("duxt "+c.Name()))
+		}
+	}
+	if seen < 60 {
+		t.Errorf("only %d options were looked for", seen)
 	}
 }

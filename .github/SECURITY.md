@@ -2,8 +2,8 @@
 
 ## Reporting a vulnerability
 
-Report a security problem privately: on GitHub, open the repository's **Security** tab and
-choose **Report a vulnerability**.
+Report a security problem privately: on GitHub, open the repository's **Security** tab and choose **Report a
+vulnerability**.
 
 Say what an attacker can do, how to reproduce it, and which version you ran (a release tag or a commit). The
 maintainer replies, agrees on a fix with you, and publishes an advisory with the fixed release. It credits you unless

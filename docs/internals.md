@@ -1,18 +1,28 @@
 # du-xt internals
 
-- [Layout](#layout)
-- [Sizes](#sizes)
-- [Ranges](#ranges)
-- [Scanning](#scanning)
-- [Saved scans](#saved-scans)
-- [Watching](#watching)
+How duxt works, for changing it or for trusting it. What it does for a person is in [Commands](commands.md).
+
+- [Layout](#layout): the packages and their layers
+- [Sizes](#sizes) and [ranges](#ranges): what each number means, and what it says when a part is missing
+- [Scanning](#scanning): the readers, a hard disk, folders that move, [files with several
+  names](#files-with-several-names), [growth](#growth), [owners](#owners)
+- [Speed](#speed): the first scan of a disk, beside other tools
+- [Saved scans](#saved-scans): the file, and the comparison
+- [Watching](#watching): how `duxt now` finds the files and their programs
 - [The screen](#the-screen)
-- [Tests](#tests)
+- [Tests](#tests): GNU du, a reference, and the faults both have to notice
 
 ## Layout
 
 The packages are in layers, and a package imports from its own layer and the ones below it.
 `internal/layers_test.go` checks this, and fails on a folder that is in no layer.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/layers-dark.svg">
+    <img alt="The packages in layers, each importing from its own layer and the ones below. cmd: duxt. front, what people and programs see: cli, tui, report, i18n. engine, what a command does: scan, now, snap, doctor. machine, what the system is asked: files, procs, fanwatch, mounts, accounts. core, sums and words without input or output: tree, ledger, pattern, units, visible." src="assets/layers-light.svg">
+  </picture>
+</p>
 
 | Layer | Package | What it holds |
 |:---|:---|:---|
@@ -70,24 +80,46 @@ unexplained.
 
 ## Scanning
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/pieces-dark.svg">
+    <img alt="How duxt is put together. On the left what it reads: every folder once, with getdents64 and statx; the scans duxt save kept; and the kernel, with /proc, fanotify and the filesystem's own count. In the middle the parts that work with it: the scan with 16 to 32 readers, the comparison of two scans side by side, and the watch that looks every second. All of them give sizes that are exact or say what they are at least. On the right where those go: the screen, tables for people, du's lines, JSON, CSV and Prometheus, and the exit code." src="assets/pieces-light.svg">
+  </picture>
+</p>
+
+### The readers
+
 Each reader takes a folder from a shared list, reads its names with `getdents64`, asks for the size of each with
 `statx`, and puts the folders it found on the list. The first two levels are read in order, so that a scan that is
 stopped early has seen the large folders. Below them the newest folder comes first, which keeps the list short. The
-first starts the others when it finds folders for them. `-j` sets how many there are. By default it is 16, and up to 32
-with more CPUs: with nothing in the cache a scan waits for its disk, which answers many questions at once, so a computer
-with few CPUs gains as much as a larger one.
+first reader starts the others when it finds folders for them. `-j` sets how many there are. By default it is 16, and up
+to 32 with more CPUs: with nothing in the cache a scan waits for its disk, which answers many questions at once, so a
+computer with few CPUs gains as much as a larger one.
+
+### A hard disk
 
 A hard disk has one arm, which many readers send back and forth. Nothing tells such a disk apart, as the disks of most
 virtual machines say that they turn as well. So a scan that gets fewer than 3,000 names a second lets one reader work
 alone for a few seconds, and leaves it at that when the disk gave more than before and after. It looks again after 40
 seconds, and then after twice the time, as the next folders can be on another disk. A single reader takes the folders by
 their inode numbers, from the lowest to the highest and again: filesystems such as ext4 put a folder near the place that
-its number stands for, so the arm goes one way. On a simulated hard disk with 137,000 files and folders that takes a
-third of the time of `du`. With `-j` the number is the one given.
+its number stands for, so the arm goes one way. On a simulated hard disk with 137,000 files and folders a scan took
+25 to 42 seconds, by how soon it found this out, and GNU du 128. With `-j` the number is the one given.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/seeks-dark.svg">
+    <img alt="The way of a hard disk's arm over the disk during a scan. With 16 readers it goes back and forth between places far apart: 64 seconds for 45,000 files and folders on a simulated disk. With one reader that takes the folders by their inode numbers it goes over the disk one way: 6 seconds." src="assets/seeks-light.svg">
+  </picture>
+</p>
+
+### A large folder
 
 A folder that goes on after the first buffer of names, about 1,000 of them, is a large one. Its reader shares the names
 of each further buffer out among helpers, and passes the answers on in their order. A helper starts only while fewer
 than `-j` readers and helpers are at work.
+
+### Folders that move
 
 A folder that has folders in it stays open until each of them was opened from it, by name and without following a
 symbolic link. So a scan finds them when a folder above gets another name meanwhile, as an unpacking program or a log
@@ -97,6 +129,8 @@ and one left out. Where another one has the name, or none, the folder is looked 
 that is limited to a quarter of the scan's, as a large folder can be deleted while it is read. One that is not found in
 time may be anywhere, and the size is marked `≥`. A folder that moves into one that was read before is missed, and looks
 as if it was deleted.
+
+### Open files
 
 That takes a file descriptor for each folder with others waiting in it. Up to 32 fit in the table that a program starts
 with. A scan that takes longer than 0.1 seconds and needs more makes room for 8,192, or a quarter of the limit for open
@@ -109,6 +143,8 @@ opens each part of the path on its own.
 A mount can show a folder once more below itself, as `mount --bind / /mnt/root` does. Each folder is compared with those
 it is in, and left out when it is one of them, as in GNU du.
 
+### The tree
+
 Only folders are kept (`core/tree`), in pages without pointers. In a larger tree each reader has its next pages ready
 before it takes the lock, and has written to them: the kernel gives a page its memory at the first write, and the other
 readers would wait for that. A folder takes 64 bytes and its name. A folder's ID is higher than its parent's, so adding
@@ -117,15 +153,14 @@ every folder to its parent is one pass from the last to the first.
 ### Files with several names
 
 A file with several links has to count once in every folder, however many of its names are below it. Its size is added
-at each folder that holds a name. Where the ways up from two of them meet, it is taken away once:
+at each folder that holds a name. Where the ways up from two of them meet, it is taken away once.
 
-```
-      top          − size, where the ways from a and d meet
-     /   \
-    a     d        d: + size
-   / \             a: − size, where the ways from b and c meet
-  b   c            b: + size, c: + size
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/links-dark.svg">
+    <img alt="How a file with several names counts once. film.mkv of 4G has the names b/film.mkv, c/film.mkv and d/film.mkv. Its size is added in b, c and d. The ways up from b and c meet in a, and the way from d meets them in top, so it is taken away once at each of the two. Every folder then has 4G: top, a, b, c and d. Added up by name, top would have 12G." src="assets/links-light.svg">
+  </picture>
+</p>
 
 Every folder then has the size once. The space that a folder frees is the same sum, taken only at the places below
 which all links of the file were found. The result does not depend on the order of reading.
@@ -157,6 +192,24 @@ sums when it fills the folder. A file with several names is added once, for its 
 A folder that could not be opened has its reason in the tree, and so does every folder above it. A scan that is stopped
 gives its readers half a second. After that the tree is closed: a reader that comes back later changes nothing, and
 every folder that was never read counts as interrupted.
+
+## Speed
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/speed-dark.svg">
+    <img alt="The first scan of a disk, with nothing of it in the cache, in seconds, as the middle of three runs on 4 CPUs. SSD, 580,000 files and folders: duxt 2.3, gdu 2.5, dua 5.3, dust 6.1, GNU du 18.1, ncdu 18.2. a disk over a network, 45,000, each answer after 1 ms: duxt 0.5, gdu 1.0, dua 1.7, dust 1.7, GNU du 6.0, ncdu 6.0." src="assets/speed-light.svg">
+  </picture>
+</p>
+
+Each tool ran three times on each disk in a virtual machine with 4 CPUs, after the kernel had dropped everything it kept
+of the disk, and the middle time counts. They were duxt 0.2.1, GNU du 9.7, gdu 6.0.0, dua 3.2.0, dust 1.2.8 and ncdu
+2.9.1, as they come, without options for the number of readers. The SSD is the computer's own, opened without its cache.
+The disk over a network is the same one behind [nbdkit](https://libguestfs.org/nbdkit.1.html), with a filter that
+answers each request after a millisecond.
+
+With everything in the cache a scan waits for no disk. The 580,000 files and folders then take duxt 0.32 seconds, gdu
+0.40, GNU du 1.1, ncdu 1.1, dua 1.2 and dust 1.7.
 
 ## Saved scans
 
@@ -218,7 +271,7 @@ unexplained, and nothing counts twice.
 `tui` draws with Bubble Tea. It asks the machine through a `Backend`: a scan, the filesystem and how full it is, and a
 watch, from the same packages as the commands, so the screen and the commands show the same. `Demo` is a made-up
 server's `/srv` with a clock that stands still, and `duxt browse --demo --snapshot 120x30 /srv` draws one frame of it;
-the pictures in the README are such frames. `--keys down,right,n,wait` presses keys first, and `wait` lets the screen
+the pictures in these guides are such frames. `--keys down,right,n,wait` presses keys first, and `wait` lets the screen
 of what grows now take one more look.
 
 The screen keeps the disk's used space of the last ten seconds, read once a second, for the rate in the header. It is

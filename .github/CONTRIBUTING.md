@@ -8,8 +8,8 @@
 
 ## Build and test
 
-You need Go (the version in `go.mod`; `go` fetches it if yours is older), shellcheck, a C compiler for the race detector,
-and GNU du, on Linux.
+You need Go (the version in `go.mod`; `go` fetches it if yours is older), shellcheck, a C compiler for the race
+detector, and GNU du, on Linux.
 
 ```sh
 git clone https://github.com/kanggu12/du-xt && cd du-xt
@@ -24,18 +24,29 @@ make fuzz      # every fuzz target, 30s each; a failing input lands in testdata/
 
 A change to how something is measured needs a case that fails without it.
 
-- **A folder that is measured wrong** goes into `cases` in `test/compare/cases_test.go`, as a function that builds it and
-  the options to measure it with. Run it alone with `go test ./test/compare -run '/a_sparse_file'`.
-- **A new way of measuring wrong** goes into `reference.Faults` and `faults`, and into the `catches` of a case. The tests
-  then check that the case notices it.
+- **A folder that is measured wrong** goes into `cases` in `test/compare/cases_test.go`, as a function that builds it
+  and the options to measure it with. This runs one alone, measured by duxt too:
+
+  ```sh
+  make build && DUXT=$PWD/dist/duxt go test ./test/compare -run '(Agrees|Catches).*/a_sparse_file'
+  ```
+
+- **A new way of measuring wrong** goes into `reference.Faults` and `faults`, and into the `catches` of a case. The
+  tests then check that the case notices it.
 - **A new reason for a size that is not exact** goes into `ledger.Reason` with its name. The name is part of the JSON
   output and does not change after a release.
+- **A new option or command** goes into [Commands](../docs/commands.md) as well, under its command or under "Options of
+  every scan". A test looks for each of them there.
+- **Words on the screen or in a table** go into `internal/front/i18n`, in English and in Korean.
+
+Links between the pages of the docs, and the light and the dark version of each picture, are checked by
+`internal/docs_test.go`.
 
 ## Release
 
 A release is a `## [X.Y.Z] - date` section in `CHANGELOG.md` that opens with a sentence on what the release is, its
-link at the bottom, `make badges` (the README's badges, and the release in its install command), `make notices` when the
-dependencies changed, a commit, and an annotated `vX.Y.Z` tag on it once CI is green. The section is the release's
+link at the bottom, `make badges` (the badges, and the release in the install commands of the docs), `make notices` when
+the dependencies changed, a commit, and an annotated `vX.Y.Z` tag on it once CI is green. The section is the release's
 notes: `.github/workflows/release.yml` refuses a tag without one, and `internal/changelog_test.go` checks the file's
 shape. `make snapshot` builds the release's files in `dist/` as the release workflow does. Versions follow
 [semantic versioning](https://semver.org/).
