@@ -1,6 +1,7 @@
 package procs
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"os"
@@ -21,6 +22,9 @@ type Scanner struct {
 	tables map[string]map[int]mounts.Mount
 	// self is the root and the mount namespace of this program.
 	self view
+	// buf receives names, links and the texts of /proc. A server can have tens of
+	// thousands of files open, and each is looked at every second.
+	buf []byte
 }
 
 // view is what makes the paths of two programs mean the same file.
@@ -31,7 +35,7 @@ type view struct {
 
 // NewScanner makes a Scanner for the files on the mounts that keep accepts.
 func NewScanner(keep func(mounts.Mount) bool) *Scanner {
-	return &Scanner{keep: keep, tables: map[string]map[int]mounts.Mount{}, self: viewOf("/proc/self")}
+	return &Scanner{keep: keep, tables: map[string]map[int]mounts.Mount{}, self: viewOf("/proc/self"), buf: make([]byte, 32<<10)}
 }
 
 // viewOf looks up the root and the mounts of a program. What cannot be seen stays empty.
@@ -61,14 +65,16 @@ func (s *Scanner) Scan() (opens []Open, refused int, err error) {
 			continue
 		}
 		proc := "/proc/" + name
-		fds, err := list(proc + "/fd")
+		// Opened once, and asked by short names from here: the kernel would look
+		// the program up again for each whole path.
+		dir, fds, err := s.files(proc + "/fd")
 		if err != nil && !holdsNothing(proc) {
 			// A program that is just being started is refused for a moment.
-			fds, err = list(proc + "/fd")
+			dir, fds, err = s.files(proc + "/fd")
 		}
 		switch {
 		// It ended in the meantime.
-		case errors.Is(err, fs.ErrNotExist):
+		case errors.Is(err, fs.ErrNotExist), errors.Is(err, unix.ESRCH):
 			continue
 		case err != nil:
 			// The kernel refuses these as well when they are the user's own.
@@ -82,11 +88,11 @@ func (s *Scanner) Scan() (opens []Open, refused int, err error) {
 			// The link says what it is without asking the filesystem: pipes,
 			// sockets and the like have no path, and are most of what
 			// programs hold open.
-			path, err := os.Readlink(proc + "/fd/" + fd)
-			if err != nil || !strings.HasPrefix(path, "/") {
+			path, ok := s.link(dir, fd)
+			if !ok {
 				continue
 			}
-			id, writing, ok := fdinfo(proc + "/fdinfo/" + fd)
+			id, writing, ok := s.fdinfo(dir, fd)
 			if !ok {
 				continue
 			}
@@ -104,7 +110,7 @@ func (s *Scanner) Scan() (opens []Open, refused int, err error) {
 			if !known || !s.keep(m) {
 				continue
 			}
-			if o, ok := open(proc+"/fd/"+fd, path); ok {
+			if o, ok := open(dir, fd, path); ok {
 				o.PID, o.Writing, o.Mount = pid, writing, m
 				// A root or a table that could not be seen is taken as ours.
 				o.Contained = v.root.Ino != 0 && (v.root.Dev != s.self.root.Dev || v.root.Ino != s.self.root.Ino)
@@ -112,8 +118,47 @@ func (s *Scanner) Scan() (opens []Open, refused int, err error) {
 				opens = append(opens, o)
 			}
 		}
+		unix.Close(dir)
 	}
 	return opens, refused, nil
+}
+
+// files opens a program's folder of open files, and lists them. The folder is open only
+// without an error.
+func (s *Scanner) files(path string) (dir int, names []string, err error) {
+	dir, err = unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return -1, nil, err
+	}
+	for {
+		n, err := unix.ReadDirent(dir, s.buf)
+		if err == unix.EINTR {
+			continue
+		}
+		if err != nil {
+			unix.Close(dir)
+			return -1, nil, err
+		}
+		if n == 0 {
+			return dir, names, nil
+		}
+		// "." and ".." are left out by this.
+		_, _, names = unix.ParseDirent(s.buf[:n], -1, names)
+	}
+}
+
+// link reads what an open file is. ok is false for what has no path.
+func (s *Scanner) link(dir int, fd string) (path string, ok bool) {
+	for {
+		n, err := unix.Readlinkat(dir, fd, s.buf)
+		switch {
+		case err == unix.EINTR:
+		case err != nil || n == 0 || s.buf[0] != '/':
+			return "", false
+		default:
+			return string(s.buf[:n]), true
+		}
+	}
 }
 
 // tableOf is the mount table of a program by the numbers of the mounts.
@@ -159,31 +204,38 @@ func holdsNothing(proc string) bool {
 	return fields[0] == "Z" || fields[0] == "X" || flags&(ending|threadOfKernel) != 0
 }
 
-// fdinfo reads the mount of an open file, and whether it was opened for writing.
-func fdinfo(path string) (mount int, writing, ok bool) {
-	b, err := os.ReadFile(path)
+// fdinfo reads the mount of an open file, and whether it was opened for writing. dir is
+// the folder of the open files, beside which the one with their texts is.
+func (s *Scanner) fdinfo(dir int, fd string) (mount int, writing, ok bool) {
+	f, err := unix.Openat(dir, "../fdinfo/"+fd, unix.O_RDONLY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return 0, false, false
 	}
-	for line := range strings.Lines(string(b)) {
-		name, value, _ := strings.Cut(line, ":")
-		switch value = strings.TrimSpace(value); name {
+	defer unix.Close(f)
+	// What is asked for is in the first lines. The text of an eventpoll can be long.
+	n, err := unix.Read(f, s.buf)
+	if err != nil || n <= 0 {
+		return 0, false, false
+	}
+	for line := range bytes.Lines(s.buf[:n]) {
+		name, value, _ := bytes.Cut(line, []byte(":"))
+		switch value = bytes.TrimSpace(value); string(name) {
 		case "flags":
-			flags, _ := strconv.ParseUint(value, 8, 64)
+			flags, _ := strconv.ParseUint(string(value), 8, 64)
 			writing = flags&unix.O_ACCMODE != unix.O_RDONLY
 		case "mnt_id":
-			mount, err = strconv.Atoi(value)
-			ok = err == nil
+			mount, err = strconv.Atoi(string(value))
+			return mount, writing, err == nil
 		}
 	}
-	return mount, writing, ok
+	return 0, false, false
 }
 
-// open asks about one open file by its link in /proc. ok is false for what is no
-// regular file, and for what went away.
-func open(link, path string) (o Open, ok bool) {
+// open asks about one open file by its link in the folder of them. ok is false for what is
+// no regular file, and for what went away.
+func open(dir int, fd, path string) (o Open, ok bool) {
 	var st unix.Statx_t
-	if unix.Statx(unix.AT_FDCWD, link, 0, unix.STATX_TYPE|unix.STATX_INO|unix.STATX_NLINK|unix.STATX_BLOCKS|unix.STATX_BTIME, &st) != nil {
+	if unix.Statx(dir, fd, 0, unix.STATX_TYPE|unix.STATX_INO|unix.STATX_NLINK|unix.STATX_BLOCKS|unix.STATX_BTIME, &st) != nil {
 		return Open{}, false
 	}
 	if st.Mode&unix.S_IFMT != unix.S_IFREG {
