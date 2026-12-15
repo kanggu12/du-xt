@@ -278,12 +278,14 @@ $ duxt doctor /srv/data
              Listing the folder took 2.5ms.
 ```
 
-The answers are the times of up to 200 names of the folder, asked one after another as a scan with one reader asks
-them. A network filesystem answers each over the network, so they are what a scan of it waits for. The code is 1 when
-the folder cannot be read, and 0 otherwise, whatever the filesystem can or cannot do.
+The space is the filesystem's size, as df has it, and what of it an ordinary user can still write. The answers are the
+times of up to 200 names of the folder, asked one after another as a scan with one reader asks them; in a larger folder
+the listing is of its first 200. A network filesystem answers each over the network, so they are what a scan of it
+waits for. A link to a folder is followed, and every line is about that folder. The code is 1 when the folder or its
+names cannot be read, and 0 otherwise, whatever the filesystem can or cannot do.
 
-`--json` writes the same as one object: `filesystem` with `mount`, `type` and `source`, `space` with `used` and `free`,
-`dated`, `events`, `refused`, `saved` with `dir` and the times in `at`, and `answers` with `names`, `list_ns`,
+`--json` writes the same as one object: `filesystem` with `mount`, `type` and `source`, `space` with `size`, `used` and
+`free`, `dated`, `events`, `refused`, `saved` with `dir` and the times in `at`, and `answers` with `names`, `list_ns`,
 `middle_ns`, `p99_ns` and `slowest_ns`. A part that could not be found out is `null`, with its error beside it, as
 `answers_error`.
 

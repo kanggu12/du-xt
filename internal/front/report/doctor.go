@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kanggu12/du-xt/internal/core/units"
+	"github.com/kanggu12/du-xt/internal/core/visible"
 	"github.com/kanggu12/du-xt/internal/engine/doctor"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 )
@@ -18,9 +19,11 @@ import (
 // from.
 func Doctor(w io.Writer, r *doctor.Report, now time.Time) {
 	if r.DiskErr != nil {
-		fmt.Fprintln(w, i18n.T("doctor.no-disk", text(r.Path), r.DiskErr))
+		fmt.Fprintln(w, i18n.T("doctor.no-disk", visible.Text(r.Path), visible.Text(r.DiskErr.Error())))
 	} else {
-		fmt.Fprintln(w, i18n.T("doctor.on", text(r.Path), text(r.Disk.Source), text(r.Disk.Type), text(r.Disk.Mount)))
+		// A name can hold anything, a control character too, and the
+		// terminal is not to read it as one.
+		fmt.Fprintln(w, i18n.T("doctor.on", visible.Text(r.Path), visible.Text(r.Disk.Source), visible.Text(r.Disk.Type), visible.Text(r.Disk.Mount)))
 	}
 	fmt.Fprintln(w)
 	parts := [][2]string{
@@ -45,7 +48,7 @@ func Doctor(w io.Writer, r *doctor.Report, now time.Time) {
 }
 
 // unknown is a part that could not be found out.
-func unknown(err error) string { return i18n.T("doctor.unknown", err) }
+func unknown(err error) string { return i18n.T("doctor.unknown", visible.Text(err.Error())) }
 
 // space is how full the filesystem is.
 func space(r *doctor.Report) string {
@@ -70,7 +73,7 @@ func dated(r *doctor.Report) string {
 func watchable(r *doctor.Report) string {
 	var lines []string
 	if r.Events != nil {
-		lines = append(lines, i18n.T("doctor.no-events", r.Events))
+		lines = append(lines, i18n.T("doctor.no-events", visible.Text(r.Events.Error())))
 	} else {
 		lines = append(lines, i18n.T("doctor.events"))
 	}
@@ -91,10 +94,10 @@ func saved(r *doctor.Report, now time.Time) string {
 	case r.StoreErr != nil:
 		return unknown(r.StoreErr)
 	case len(r.Saved) == 0:
-		return i18n.T("doctor.none-saved", text(r.Store))
+		return i18n.T("doctor.none-saved", visible.Text(r.Store))
 	}
 	last := r.Saved[len(r.Saved)-1]
-	return i18n.TN("doctor.saved-are", len(r.Saved), Count(int64(len(r.Saved))), Ago(now.Sub(last)), text(r.Store))
+	return i18n.TN("doctor.saved-are", len(r.Saved), Count(int64(len(r.Saved))), Ago(now.Sub(last)), visible.Text(r.Store))
 }
 
 // answers is how fast the filesystem answered.
@@ -117,6 +120,10 @@ func answers(r *doctor.Report) string {
 		line = i18n.T("doctor.asked-few", n, brief(middle), brief(slowest))
 	default:
 		line = i18n.T("doctor.asked", n, brief(middle), brief(p99), brief(slowest))
+	}
+	// At the most names asked, the folder can have more, unread.
+	if len(r.Probe.Asks) >= doctor.Asks {
+		return line + "\n" + i18n.T("doctor.listed-first", n, brief(r.Probe.List))
 	}
 	return line + "\n" + i18n.T("doctor.listed", brief(r.Probe.List))
 }

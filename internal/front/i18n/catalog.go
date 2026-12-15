@@ -80,6 +80,7 @@ var en = map[string]string{
 	"doctor.asked-few":     "%s names asked one at a time: half answered within %s, the slowest in %s.",
 	"doctor.asked-one":     "One name asked: it answered in %s.",
 	"doctor.listed":        "Listing the folder took %s.",
+	"doctor.listed-first":  "Listing its first %s names took %s.",
 	"doctor.empty":         "The folder is empty; listing it took %s.",
 	// The screen.
 	"tui.small":          "Too small: duxt needs 40×12.",
@@ -262,6 +263,7 @@ var ko = map[string]string{
 	"doctor.asked-few":    "하나씩 물은 이름 %s개: 절반이 %s 안에 답했고, 가장 느린 답은 %s.",
 	"doctor.asked-one":    "물은 이름 1개: %s 안에 답했습니다.",
 	"doctor.listed":       "폴더 목록을 읽는 데 %s.",
+	"doctor.listed-first": "폴더 목록에서 처음 %s개 이름을 읽는 데 %s.",
 	"doctor.empty":        "폴더가 비었습니다. 목록을 읽는 데 %s.",
 	"tui.small":           "창이 작습니다: 40×12 필요",
 	"tui.looks":           "볼 때마다 · 가장 많이 는 %s 기준",

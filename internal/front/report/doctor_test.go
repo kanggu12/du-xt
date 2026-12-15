@@ -70,6 +70,23 @@ func TestDoctorSaysWhatIsNotKnown(t *testing.T) {
 	}
 }
 
+// TestDoctorSaysWhatItRead writes the report of a folder with more names
+// than were asked about, and of a path with a control character in it.
+func TestDoctorSaysWhatItRead(t *testing.T) {
+	r := &doctor.Report{Path: "/srv/esc\x1b[7m", Disk: mounts.Disk{Mount: "/srv", Type: "ext4", Source: "/dev/sda2"}}
+	for range doctor.Asks {
+		r.Probe.Asks = append(r.Probe.Asks, time.Millisecond)
+	}
+	var b strings.Builder
+	Doctor(&b, r, time.Now())
+	if !strings.Contains(b.String(), "Listing its first 200 names took") {
+		t.Errorf("no first names in\n%s", b.String())
+	}
+	if strings.Contains(b.String(), "\x1b") {
+		t.Errorf("a raw escape in %q", b.String())
+	}
+}
+
 // TestDoctorInKorean lines up the labels of the Korean words, which are two
 // cells wide each.
 func TestDoctorInKorean(t *testing.T) {

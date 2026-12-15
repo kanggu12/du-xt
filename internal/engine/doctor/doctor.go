@@ -15,9 +15,9 @@ import (
 	"github.com/kanggu12/du-xt/internal/machine/procs"
 )
 
-// asks is how many names of the folder are timed: enough for the slowest of
+// Asks is how many names of the folder are timed: enough for the slowest of
 // a hundred to mean something, and quick on a slow server.
-const asks = 200
+const Asks = 200
 
 // Report is what was found. Each part has the error that kept it from being
 // known, and is left out then.
@@ -76,7 +76,7 @@ func Run(path string, store snap.Store, storeErr error) *Report {
 			r.Saved = append(r.Saved, s.At)
 		}
 	}
-	r.Probe, r.ProbeErr = files.Ask(path, asks)
+	r.Probe, r.ProbeErr = files.Ask(path, Asks)
 	return r
 }
 

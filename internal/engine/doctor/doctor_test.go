@@ -76,8 +76,8 @@ func TestDatedAgreesWithGrew(t *testing.T) {
 
 // TestAskTakesAtMostSoMany asks about a folder larger than the questions.
 func TestAskTakesAtMostSoMany(t *testing.T) {
-	r := Run(folder(t, asks+20), snap.Store{Dir: t.TempDir()}, nil)
-	if len(r.Probe.Asks) != asks {
+	r := Run(folder(t, Asks+20), snap.Store{Dir: t.TempDir()}, nil)
+	if len(r.Probe.Asks) != Asks {
 		t.Errorf("%d asked", len(r.Probe.Asks))
 	}
 	empty := Run(t.TempDir(), snap.Store{Dir: t.TempDir()}, nil)
