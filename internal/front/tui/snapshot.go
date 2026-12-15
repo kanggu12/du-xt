@@ -14,7 +14,10 @@ import (
 func Snapshot(b Backend, top string, w, h int, dark bool, keys []string) (string, error) {
 	m := newModel(context.Background(), b, top)
 	m.width, m.height, m.th = w, h, NewTheme(dark)
-	m = step(m, m.measure())
+	// measure, look and readUsage change the model they are called on, so
+	// each is called before the model is handed to step.
+	cmd := m.measure()
+	m = step(m, cmd)
 	m = step(m, m.findDisk())
 	// step leaves the read the disk asks for untaken: the reads below are
 	// the ones the frame shows.
@@ -29,7 +32,8 @@ func Snapshot(b Backend, top string, w, h int, dark bool, keys []string) (string
 		// wait lets the now screen take one more look.
 		if k == "wait" {
 			if m.mode == modeNow {
-				m = step(m, m.look())
+				cmd := m.look()
+				m = step(m, cmd)
 			}
 			continue
 		}

@@ -249,7 +249,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.th = NewTheme(msg.IsDark())
 		}
 	case startMsg:
-		return m, m.measure()
+		// The command changes m, so it is made before m is returned.
+		cmd := m.measure()
+		return m, cmd
 	case scannedMsg:
 		m.scanning, m.res, m.err = false, msg.r, msg.err
 		if m.mode == modeScan {
@@ -282,7 +284,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.looks = m.looks[max(len(m.looks)-mostLooks, 0):]
 		}
 		if m.mode == modeNow && msg.err == nil {
-			return m, m.look()
+			// The command changes m, so it is made before m is returned.
+			cmd := m.look()
+			return m, cmd
 		}
 	case tickMsg:
 		m.ticks++
@@ -388,7 +392,9 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 		m.mode, m.helpOff = modeHelp, 0
 	case "r":
 		if !m.scanning {
-			return m, m.measure()
+			// The command changes m, so it is made before m is returned.
+			cmd := m.measure()
+			return m, cmd
 		}
 	}
 	return m, nil
