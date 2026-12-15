@@ -651,7 +651,7 @@ func (m model) largestIn(id tree.ID, n int) []tree.ID {
 		kids[i] = first + tree.ID(i)
 	}
 	kids = largest(kids, max(n, mostGrown), func(a, b tree.ID) int {
-		return cmp.Or(cmp.Compare(least(t.Sizes(b).Disk), least(t.Sizes(a).Disk)), bytes.Compare(t.Name(a), t.Name(b)))
+		return cmp.Or(cmp.Compare(t.Disk(b), t.Disk(a)), bytes.Compare(t.Name(a), t.Name(b)))
 	}, nil)
 	if m.cache != nil {
 		m.cache.inside[id] = kids

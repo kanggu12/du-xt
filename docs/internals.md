@@ -92,8 +92,10 @@ duxt uses `fstatat`, and opens each part of the path on its own.
 A mount can show a folder once more below itself, as `mount --bind / /mnt/root` does. Each folder is compared with those
 it is in, and left out when it is one of them, as in GNU du.
 
-Only folders are kept (`core/tree`), in pages without pointers. A folder takes 64 bytes and its name. A folder's ID is
-higher than its parent's, so adding every folder to its parent is one pass from the last to the first.
+Only folders are kept (`core/tree`), in pages without pointers. In a larger tree each reader has its next pages ready
+before it takes the lock, and has written to them: the kernel gives a page its memory at the first write, and the other
+readers would wait for that. A folder takes 64 bytes and its name. A folder's ID is higher than its parent's, so adding
+every folder to its parent is one pass from the last to the first.
 
 ### Files with several names
 
@@ -117,10 +119,11 @@ each folder where ways meet, what to add back, which is few folders even on a di
 
 ### Growth
 
-For `duxt grew` the readers also ask when each file was made and last written. The moments of the table's first lines and
-`--since` split time into periods. A folder keeps two numbers for each: the space made in it, and the space made or written
-in it. Only folders with something newer than the oldest moment take room for them, which on most disks is a small part.
-They add up from the folders below, and files with several names are placed as their sizes are.
+For `duxt grew` the readers also ask when each file was made and last written. The moments of the table's first lines
+and `--since` split time into periods. A folder keeps two numbers for each: the space made in it, and the space made or
+written in it. Only folders with something newer than the oldest moment take room for them, and nearly all of those have
+files of one period only: those keep one pair, and the others a row of all periods. They add up from the folders below,
+and files with several names are placed as their sizes are.
 
 The growth since a moment is then a sum over the periods after it, for any of the moments without a new scan. Where a
 filesystem does not record when files were made, the last change of a file's information stands in for its last write:

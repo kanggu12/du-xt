@@ -11,6 +11,7 @@ import (
 	"cmp"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
 )
@@ -128,7 +129,10 @@ type node struct {
 	// ages is the place of the folder's ages, counted from 1, or 0 when nothing
 	// in it is newer than Options.Since. undated is the newest period with a
 	// file of unknown birth, or 0.
-	ages    uint32
+	ages uint32
+	// period is the only period with anything new in the folder, whose pair
+	// ages is then, or 0 when ages has all periods.
+	period  uint8
 	undated uint8
 	file    bool
 	// filled is set once the folder was read, or found to be unreadable.
@@ -145,8 +149,13 @@ const (
 
 // Tree is the folders of one scan.
 type Tree struct {
+	// large is set once the tree has several pages: readers then make pages
+	// ready before they take the lock.
+	large atomic.Bool
 	// mu guards everything below until Finish; after it nothing changes.
-	mu    sync.Mutex
+	mu sync.Mutex
+	// spare are the pages of the reader that holds the lock, or nil.
+	spare *spare
 	done  bool
 	pages [][]node
 	n     int
@@ -274,9 +283,13 @@ func (t *Tree) grow(c child, names []byte) {
 		if t.n == 0 {
 			size = firstPage
 		}
-		t.pages = append(t.pages, make([]node, 0, size))
+		t.pages = append(t.pages, takeNodes(t.spare, size))
 		if t.identity {
-			t.ids = append(t.ids, make([]Identity, 0, size))
+			t.ids = append(t.ids, takeIDs(t.spare, size))
+		}
+		// From a few pages on, readers make pages ready ahead of the lock.
+		if t.n >= 4*perPage && !t.large.Load() {
+			t.large.Store(true)
 		}
 	}
 	if t.identity {
@@ -298,7 +311,11 @@ func (t *Tree) keep(name []byte) (block uint32, at uint16) {
 		// The first blocks are small, because many trees are. A block is at most
 		// 64 KiB, so a place in it fits in 16 bits.
 		room := 1 << min(6+2*len(t.names), 16)
-		t.names = append(t.names, make([]byte, 0, max(room, len(name))))
+		if b := takeNames(t.spare, max(room, len(name))); b != nil {
+			t.names = append(t.names, b)
+		} else {
+			t.names = append(t.names, make([]byte, 0, max(room, len(name))))
+		}
 		last++
 	}
 	b := &t.names[last]
@@ -311,8 +328,16 @@ func (t *Tree) keep(name []byte) (block uint32, at uint16) {
 // others follow in the order they were added to c. ok is false when the tree is
 // finished, and nothing was recorded.
 func (t *Tree) Fill(id ID, c *Contents) (first ID, ok bool) {
+	// The memory the folder can need is made and touched before the lock: the
+	// kernel gives a page its memory on the first write, and the other readers
+	// would wait for that.
+	if t.large.Load() {
+		c.spare.ready(t)
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.spare = &c.spare
+	defer func() { t.spare = nil }()
 	if t.done {
 		return 0, false
 	}
@@ -359,6 +384,8 @@ type Contents struct {
 	// quicker than a map.
 	owners Owners
 	owned  []ownedBy
+	// spare are pages ready for the tree.
+	spare spare
 }
 
 // ownedBy is what one owner has in a folder.
@@ -411,7 +438,7 @@ type child struct {
 // Reset empties c for the next folder and keeps its memory.
 func (c *Contents) Reset() {
 	c.ages.reset()
-	*c = Contents{children: c.children[:0], names: c.names[:0], links: c.links[:0], since: c.since, ages: c.ages, owners: c.owners, owned: c.owned[:0]}
+	*c = Contents{children: c.children[:0], names: c.names[:0], links: c.links[:0], since: c.since, ages: c.ages, owners: c.owners, owned: c.owned[:0], spare: c.spare}
 }
 
 // Len is the number of children so far.
@@ -519,6 +546,16 @@ func (t *Tree) Sizes(id ID) Sizes {
 		Freed:    ranged(n.sum.freed, n.over, overFreed, oddDisk, n.why),
 		Inodes:   ranged(n.sum.inodes, n.over, overInodes, 0, n.why),
 	}
+}
+
+// Disk is the least space a folder takes on disk, as Sizes tells it, for
+// ordering many folders: Sizes makes four ranges each time.
+func (t *Tree) Disk(id ID) int64 {
+	n := t.at(id)
+	if n.over&overDisk != 0 {
+		return ledger.Limit
+	}
+	return n.sum.disk
 }
 
 // Files is what the files right in a folder measure, its subfolders left out.

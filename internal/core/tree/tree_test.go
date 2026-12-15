@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unsafe"
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
 )
@@ -174,6 +175,14 @@ func (m *model) grew(i int) (made, written int64, undated bool) {
 	}
 	visit(m)
 	return made, written, undated
+}
+
+// TestAFolderTakesOneCacheLine holds the size of a node: a disk can have tens of millions
+// of folders, and each is one.
+func TestAFolderTakesOneCacheLine(t *testing.T) {
+	if n := unsafe.Sizeof(node{}); n != 64 {
+		t.Errorf("a folder takes %d bytes", n)
+	}
 }
 
 // TestDeepestLosesATenthAtMost follows a chain of folders that each have a little
