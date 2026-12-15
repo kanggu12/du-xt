@@ -6,6 +6,10 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-15
+
+The first release, for Linux on x64 and arm64: what fills a disk, what grew in it lately, and what grows it right now.
+
 ### Added
 
 - `duxt folder` shows what is in a folder, the largest first, with the space on disk, the length of the files, and the
@@ -27,4 +31,5 @@ that only fixes raises the patch number. Each release's section here is its rele
 - `duxt doctor` says what duxt can see of a folder: whether the filesystem records when files are made, whether
   fanotify can watch it, the programs whose files cannot be read, the saved scans, and how fast it answers.
 
-[Unreleased]: https://github.com/kanggu12/du-xt/commits/main
+[Unreleased]: https://github.com/kanggu12/du-xt/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/kanggu12/du-xt/releases/tag/v0.1.0
