@@ -226,8 +226,9 @@ BEFORE    NOW  CHANGE  NAME
 Unlike `duxt grew`, this sees what was deleted, and a file restored with an old date counts where it is. The sizes are
 exact to the byte, as in the table of a folder.
 
-Scans are kept in `$XDG_STATE_HOME/duxt/saved`, or `~/.local/state/duxt/saved`, in a folder for each folder scanned.
-`-o file` writes one elsewhere. A saved scan is compressed, with about 18 bytes for each folder.
+Scans are kept in `$XDG_STATE_HOME/duxt/saved`, or `~/.local/state/duxt/saved`, in a folder for each folder scanned. `-o
+file` writes one elsewhere, and takes the place of a file of that name only once it is whole. A saved scan is
+compressed, with about 18 bytes for each folder.
 
 | Option | What it does |
 |:---|:---|

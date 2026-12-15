@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -259,23 +261,25 @@ func TestTheStoreFindsTheScanForATime(t *testing.T) {
 	day := 24 * time.Hour
 	now := time.Date(2026, 12, 15, 10, 0, 0, 123, time.Local)
 	for _, back := range []time.Duration{9 * day, 2 * day, time.Hour} {
-		f, keep, err := s.Create("/data/a b", now.Add(-back))
+		f, err := s.Create("/data/a b", now.Add(-back))
 		if err != nil {
 			t.Fatal(err)
 		}
 		f.WriteString("x")
-		if _, err := keep(); err != nil {
+		if _, err := f.Keep(); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// A scan that was never finished, and another folder's, are not listed.
-	if f, _, err := s.Create("/data/a b", now); err != nil {
+	if f, err := s.Create("/data/a b", now); err != nil {
 		t.Fatal(err)
 	} else {
 		f.Close()
 	}
-	if _, _, err := s.Create("/data", now); err != nil {
+	if f, err := s.Create("/data", now); err != nil {
 		t.Fatal(err)
+	} else {
+		f.Close()
 	}
 	saved, err := s.List("/data/a b")
 	if err != nil || len(saved) != 3 {
@@ -331,7 +335,7 @@ func TestAFolderIsOneNameInTheStore(t *testing.T) {
 	}
 	// It is a folder the filesystem takes.
 	s := Store{t.TempDir()}
-	if f, _, err := s.Create(long, time.Now()); err != nil {
+	if f, err := s.Create(long, time.Now()); err != nil {
 		t.Fatal(err)
 	} else {
 		f.Close()
@@ -356,14 +360,14 @@ func TestAStoppedScanDoesNotHideAWholeOne(t *testing.T) {
 			tr.Fill(first, &c)
 		}
 		tr.Finish(why | ledger.Unreadable)
-		f, keep, err := s.Create("/data", now.Add(-back))
+		f, err := s.Create("/data", now.Add(-back))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := Write(f, Header{Top: "/data"}, Walk(tr)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := keep(); err != nil {
+		if _, err := f.Keep(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -471,5 +475,78 @@ func TestTheChangeMeasuredIsANumberWithAnyPartUnread(t *testing.T) {
 	c.Before.Disk, c.After.Disk = ledger.AtLeast(100, ledger.Interrupted), ledger.Exactly(130)
 	if _, ok := c.Grew().Min(); ok || c.Measured() != 30 {
 		t.Errorf("%v, measured %d", c.Grew(), c.Measured())
+	}
+}
+
+// TestAFailedSaveHarmsNothing drops drafts as a full disk makes save do: the older
+// file stays as it was, and nothing else is left.
+func TestAFailedSaveHarmsNothing(t *testing.T) {
+	dir := t.TempDir()
+	left := func(dir string) (names []string) {
+		list, _ := os.ReadDir(dir)
+		for _, n := range list {
+			names = append(names, n.Name())
+		}
+		return names
+	}
+	name := filepath.Join(dir, "root.duxt")
+	if err := os.WriteFile(name, []byte("the older scan"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link.duxt")
+	if err := os.Symlink("root.duxt", link); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []string{name, link} {
+		f, err := CreateAt(at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.WriteString("half of")
+		f.Drop()
+		if b, _ := os.ReadFile(name); string(b) != "the older scan" || !slices.Equal(left(dir), []string{"link.duxt", "root.duxt"}) {
+			t.Errorf("%s dropped: %q in %q", at, b, left(dir))
+		}
+	}
+	// One that is kept takes the place of the file, with its rights, and the
+	// link still leads to it.
+	f, err := CreateAt(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString("the newer scan")
+	if _, err := f.Keep(); err != nil {
+		t.Fatal(err)
+	}
+	i, err := os.Lstat(name)
+	if b, _ := os.ReadFile(link); err != nil || string(b) != "the newer scan" || i.Mode() != 0o640 || !slices.Equal(left(dir), []string{"link.duxt", "root.duxt"}) {
+		t.Errorf("kept: %q, %v, %v, %q", b, i.Mode(), err, left(dir))
+	}
+	// In the store, a first scan that fails leaves not even its folder, and a
+	// draft of a killed program goes after a day.
+	s := Store{filepath.Join(dir, "saved")}
+	if f, err = s.Create("/data", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	f.Drop()
+	if got := left(s.Dir); got != nil {
+		t.Errorf("left in the store: %q", got)
+	}
+	var drafts []string
+	for _, age := range []time.Duration{time.Hour, 25 * time.Hour} {
+		f, err := s.Create("/data", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+		os.Chtimes(f.Name(), time.Time{}, time.Now().Add(-age))
+		drafts = append(drafts, f.Name())
+	}
+	if f, err = s.Create("/data", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	f.Drop()
+	if got := left(s.folder("/data")); !slices.Equal(got, []string{filepath.Base(drafts[0])}) {
+		t.Errorf("left of the drafts: %q", got)
 	}
 }

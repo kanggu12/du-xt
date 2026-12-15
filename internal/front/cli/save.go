@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -72,16 +71,14 @@ func header(top string, at time.Time, r *scan.Result, o scanOptions) snap.Header
 
 // save writes a scan to a file, or to the store when the name is empty.
 func save(s streams, r *scan.Result, h snap.Header, name string) error {
-	var f *os.File
-	var keep func() (string, error)
+	var f *snap.Draft
 	var err error
 	if name != "" {
-		f, err = os.Create(name)
-		keep = func() (string, error) { return name, f.Close() }
+		f, err = snap.CreateAt(name)
 	} else {
 		var store snap.Store
 		if store, err = snap.DefaultStore(); err == nil {
-			f, keep, err = store.Create(h.Top, h.At)
+			f, err = store.Create(h.Top, h.At)
 		}
 	}
 	if err != nil {
@@ -89,10 +86,10 @@ func save(s streams, r *scan.Result, h snap.Header, name string) error {
 	}
 	n, err := snap.Write(f, h, snap.Walk(r.Tree))
 	if err != nil {
-		f.Close()
+		f.Drop()
 		return err
 	}
-	where, err := keep()
+	where, err := f.Keep()
 	if err != nil {
 		return err
 	}

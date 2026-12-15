@@ -33,12 +33,12 @@ func TestAFolderIsLookedAt(t *testing.T) {
 	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	// Two saved scans, made out of order.
 	for _, when := range []time.Time{at.Add(time.Hour), at} {
-		f, keep, err := store.Create(dir, when)
+		f, err := store.Create(dir, when)
 		if err != nil {
 			t.Fatal(err)
 		}
 		f.WriteString("anything")
-		if _, err := keep(); err != nil {
+		if _, err := f.Keep(); err != nil {
 			t.Fatal(err)
 		}
 	}

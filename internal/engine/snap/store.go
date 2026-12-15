@@ -76,30 +76,134 @@ func escape(path string) string {
 	return name[:longest-33] + "~" + hex.EncodeToString(sum[:16])
 }
 
-// Create makes a new file for a scan of top made at a time, and the folders it
-// goes in. It is written under a temporary name: Keep gives it its real one.
-func (s Store) Create(top string, at time.Time) (f *os.File, keep func() (string, error), err error) {
+// Draft is a saved scan being written. It is under a temporary name until Keep gives
+// it its own, so that a write that fails, most often on a full disk, harms no older
+// file and leaves nothing behind.
+type Draft struct {
+	*os.File
+	// path is the name it gets, and temp whether it has another until then.
+	path string
+	temp bool
+	// stored is set in the store, where the folder it is in is duxt's own.
+	stored bool
+}
+
+// drafting starts the name of a draft in the store, and stale is the age at which one
+// was left by a program that was killed: no scan is written for as long.
+const (
+	drafting = ".saving-"
+	stale    = 24 * time.Hour
+)
+
+// Create starts the file for a scan of top made at a time, and makes the folders it
+// goes in.
+func (s Store) Create(top string, at time.Time) (*Draft, error) {
 	dir := s.folder(top)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	f, err = os.CreateTemp(dir, ".saving-*")
+	// The drafts of programs that were killed take space, and have no reader.
+	if names, err := os.ReadDir(dir); err == nil {
+		for _, n := range names {
+			if i, err := n.Info(); err == nil && strings.HasPrefix(n.Name(), drafting) && time.Since(i.ModTime()) > stale {
+				os.Remove(filepath.Join(dir, n.Name()))
+			}
+		}
+	}
+	f, err := os.CreateTemp(dir, drafting+"*")
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	path := filepath.Join(dir, at.UTC().Format(stamp)+ext)
-	keep = func() (string, error) {
-		// What was written is on the disk before it has its name, so a crash
-		// leaves a whole file or a temporary one.
-		if err := f.Sync(); err != nil {
-			return "", err
+	return &Draft{File: f, path: filepath.Join(dir, at.UTC().Format(stamp)+ext), temp: true, stored: true}, nil
+}
+
+// CreateAt starts the file for a scan under a name of the caller's.
+func CreateAt(name string) (*Draft, error) {
+	i, err := os.Stat(name)
+	switch {
+	case err == nil && !i.Mode().IsRegular():
+		// A pipe or a device is written to. It cannot be replaced.
+		f, err := os.OpenFile(name, os.O_WRONLY, 0)
+		return &Draft{File: f, path: name}, err
+	case err == nil:
+		// The file behind a link is replaced, and the link stays.
+		if name, err = filepath.EvalSymlinks(name); err != nil {
+			return nil, err
 		}
-		if err := f.Close(); err != nil {
-			return "", err
-		}
-		return path, os.Rename(f.Name(), path)
+	case !errors.Is(err, fs.ErrNotExist):
+		return nil, err
 	}
-	return f, keep, nil
+	// The program and the time make a name of its own. os.CreateTemp would let
+	// only the owner read it, and this is to be a file as any other.
+	draft := filepath.Join(filepath.Dir(name), fmt.Sprintf("%s%d-%d", drafting, os.Getpid(), time.Now().UnixNano()))
+	f, err := os.OpenFile(draft, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+	if err != nil && i != nil {
+		// A file can be writable in a folder that is not. Nothing can stand
+		// beside it there, so it is written over.
+		f, err := os.Create(name)
+		return &Draft{File: f, path: name}, err
+	}
+	if err != nil {
+		return nil, err
+	}
+	d := &Draft{File: f, path: name, temp: true}
+	if i != nil {
+		// It has the rights of the one it replaces.
+		if err := f.Chmod(i.Mode().Perm()); err != nil {
+			d.Drop()
+			return nil, err
+		}
+	}
+	return d, nil
+}
+
+// named is an error of the draft with the name that the file was to get. Its own is
+// gone by the time anyone reads it.
+func (d *Draft) named(err error) error {
+	if e := (*fs.PathError)(nil); errors.As(err, &e) && e.Path == d.Name() {
+		return &fs.PathError{Op: e.Op, Path: d.path, Err: e.Err}
+	}
+	return err
+}
+
+// Write is File's, with the name that the file is to get in its errors.
+func (d *Draft) Write(b []byte) (int, error) {
+	n, err := d.File.Write(b)
+	return n, d.named(err)
+}
+
+// Keep gives the file its name, and returns it.
+func (d *Draft) Keep() (string, error) {
+	if !d.temp {
+		return d.path, d.Close()
+	}
+	// What was written is on the disk before it has its name, so a crash leaves
+	// a whole file or a draft. A full disk can say so only here.
+	err := d.Sync()
+	if closing := d.Close(); err == nil {
+		err = closing
+	}
+	if err == nil {
+		err = os.Rename(d.Name(), d.path)
+	}
+	if err != nil {
+		os.Remove(d.Name())
+		return "", d.named(err)
+	}
+	return d.path, nil
+}
+
+// Drop ends a draft that could not be written, and takes its space back.
+func (d *Draft) Drop() {
+	d.Close()
+	if d.temp {
+		os.Remove(d.Name())
+	}
+	if d.stored {
+		// The folder made for a first scan goes as well. One with anything in
+		// it stays, as Remove refuses that.
+		os.Remove(filepath.Dir(d.Name()))
+	}
 }
 
 // List returns the saved scans of top, the oldest first.
