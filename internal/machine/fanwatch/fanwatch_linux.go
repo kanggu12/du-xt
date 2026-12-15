@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -27,7 +28,7 @@ type Watch struct {
 
 	// What the reader collects. Stop waits for it to end before it returns
 	// them.
-	changes map[string]*Change
+	changes map[place]*Change
 	lost    bool
 	// dirs are the paths of the folders by their handles. A folder that was
 	// deleted has none.
@@ -35,6 +36,10 @@ type Watch struct {
 	// names are the programs by their pid, looked up once.
 	names map[int32]string
 }
+
+// place is a name in a folder, by the folder's handle: a folder keeps its
+// handle when it, or one above it, is renamed.
+type place struct{ dir, name string }
 
 // Start watches the filesystem that mount is the top of. It needs root.
 func Start(mount string) (*Watch, error) {
@@ -53,7 +58,7 @@ func Start(mount string) (*Watch, error) {
 		return nil, err
 	}
 	w := &Watch{fd: fd, mount: m, stop: make(chan struct{}), done: make(chan struct{}),
-		changes: map[string]*Change{}, dirs: map[string]string{}, names: map[int32]string{}}
+		changes: map[place]*Change{}, dirs: map[string]string{}, names: map[int32]string{}}
 	go w.run()
 	return w, nil
 }
@@ -64,9 +69,39 @@ func (w *Watch) Stop() (changes map[string]*Change, lost bool) {
 	close(w.stop)
 	<-w.done
 	unix.Close(w.fd)
-	unix.Close(w.mount)
-	return w.changes, w.lost
+	defer unix.Close(w.mount)
+	// The folders are asked for their paths again: what was written in one
+	// that was renamed since is at its new path.
+	changes = make(map[string]*Change, len(w.changes))
+	now := map[string]string{}
+	var gone []place
+	for at, c := range w.changes {
+		dir, known := now[at.dir]
+		if !known {
+			dir = w.reopen(at.dir)
+			now[at.dir] = dir
+		}
+		if dir == "" {
+			gone = append(gone, at)
+			continue
+		}
+		changes[path(dir, at.name)] = c
+	}
+	// A folder that is gone keeps the path it had, where another one can be by
+	// now. What is there today comes first.
+	for _, at := range gone {
+		p, old := path(w.dirs[at.dir], at.name), w.changes[at]
+		if c := changes[p]; c != nil {
+			c.Deleted = c.Deleted || old.Deleted
+		} else {
+			changes[p] = old
+		}
+	}
+	return changes, w.lost
 }
+
+// path puts a name behind a folder.
+func path(dir, name string) string { return strings.TrimSuffix(dir, "/") + "/" + name }
 
 // run reads the events until Stop, and once more after it.
 func (w *Watch) run() {
@@ -81,7 +116,13 @@ func (w *Watch) run() {
 		}
 		for {
 			n, err := unix.Read(w.fd, buf)
+			if err == unix.EINTR {
+				continue
+			}
 			if err != nil || n <= 0 {
+				// EAGAIN says that there are no more for now. Anything else is
+				// events that were not read.
+				w.lost = w.lost || err != nil && err != unix.EAGAIN
 				break
 			}
 			w.parse(buf[:n])
@@ -121,8 +162,8 @@ func (w *Watch) parse(b []byte) {
 				break
 			}
 			if kind == unix.FAN_EVENT_INFO_TYPE_DFID_NAME {
-				if path, ok := w.path(info[infoHead+fsidSize : length]); ok {
-					w.add(path, mask, pid)
+				if at, ok := w.where(info[infoHead+fsidSize : length]); ok {
+					w.add(at, mask, pid)
 				}
 			}
 			info = info[length:]
@@ -130,15 +171,16 @@ func (w *Watch) parse(b []byte) {
 	}
 }
 
-// path turns a folder's handle and a name into a path.
-func (w *Watch) path(rec []byte) (string, bool) {
+// where reads the folder and the name of an event. ok is false for a folder that is gone
+// before its first event is read.
+func (w *Watch) where(rec []byte) (at place, ok bool) {
 	if len(rec) < 8 {
-		return "", false
+		return at, false
 	}
 	size := int(binary.NativeEndian.Uint32(rec))
 	kind := int32(binary.NativeEndian.Uint32(rec[4:]))
 	if 8+size > len(rec) {
-		return "", false
+		return at, false
 	}
 	handle, name := rec[8:8+size], rec[8+size:]
 	for i, c := range name {
@@ -147,19 +189,21 @@ func (w *Watch) path(rec []byte) (string, bool) {
 			break
 		}
 	}
-	key := strconv.Itoa(int(kind)) + string(handle)
-	dir, known := w.dirs[key]
+	at = place{strconv.Itoa(int(kind)) + ":" + string(handle), string(name)}
+	dir, known := w.dirs[at.dir]
 	if !known {
 		dir = w.open(kind, handle)
-		w.dirs[key] = dir
+		w.dirs[at.dir] = dir
 	}
-	if dir == "" {
-		return "", false
-	}
-	if dir == "/" {
-		return "/" + string(name), true
-	}
-	return dir + "/" + string(name), true
+	return at, dir != ""
+}
+
+// reopen finds the path that a folder has now, from its key in dirs, or "" when it is
+// gone.
+func (w *Watch) reopen(key string) string {
+	kind, handle, _ := strings.Cut(key, ":")
+	n, _ := strconv.Atoi(kind)
+	return w.open(int32(n), []byte(handle))
 }
 
 // open finds the path of a folder from its handle, or "" when it is gone.
@@ -177,16 +221,25 @@ func (w *Watch) open(kind int32, handle []byte) string {
 }
 
 // add records one event.
-func (w *Watch) add(path string, mask uint64, pid int32) {
-	c := w.changes[path]
+func (w *Watch) add(at place, mask uint64, pid int32) {
+	p := path(w.dirs[at.dir], at.name)
+	c := w.changes[at]
 	if c == nil {
 		c = &Change{}
-		w.changes[path] = c
+		w.changes[at] = c
 		// An older file is measured at once. A new one had nothing before.
 		if mask&unix.FAN_CREATE == 0 {
 			var st unix.Stat_t
-			if unix.Lstat(path, &st) == nil {
-				c.First, c.Measured = st.Blocks*512, true
+			err := unix.Lstat(p, &st)
+			if err != nil && mask&unix.FAN_DELETE == 0 {
+				// Its folder can have another name since the first event.
+				if dir := w.reopen(at.dir); dir != "" {
+					w.dirs[at.dir], p = dir, path(dir, at.name)
+					err = unix.Lstat(p, &st)
+				}
+			}
+			if err == nil {
+				c.First, c.Measured = int64(st.Blocks)*512, true
 			}
 		}
 	}
@@ -195,7 +248,7 @@ func (w *Watch) add(path string, mask uint64, pid int32) {
 	arrived := mask&(unix.FAN_CREATE|unix.FAN_MOVED_TO) != 0
 	deleted := mask&unix.FAN_DELETE != 0
 	// Whether a file is there now tells which came first.
-	if deleted && (!arrived || exists(path)) {
+	if deleted && (!arrived || exists(p)) {
 		// Only the first file there is known to be older than the watch.
 		c.Deleted = c.Deleted || (!c.Made && !c.Moved)
 	}

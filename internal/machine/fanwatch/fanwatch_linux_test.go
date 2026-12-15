@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -87,5 +88,62 @@ func TestStopWithNothingDone(t *testing.T) {
 	w := start(t, t.TempDir())
 	if _, lost := w.Stop(); lost {
 		t.Error("lost")
+	}
+}
+
+// TestAFolderRenamedDuringTheWatchKeepsItsFiles writes files in a folder that is renamed
+// before, between and after them, as a program that unpacks does. They are told where
+// they are in the end. Another folder takes the place of one that was deleted.
+func TestAFolderRenamedDuringTheWatchKeepsItsFiles(t *testing.T) {
+	dir := t.TempDir()
+	at := func(p string) string { return filepath.Join(dir, p) }
+	do := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name string, n int) { t.Helper(); do(os.WriteFile(at(name), make([]byte, n), 0o600)) }
+	do(os.MkdirAll(at("pkg.tmp/deep"), 0o700))
+	do(os.Mkdir(at("build"), 0o700))
+	write("pkg.tmp/deep/older", 40_000)
+	write("build/old", 10)
+	w := start(t, dir)
+	write("pkg.tmp/deep/one", 10)
+	write("build/new", 10)
+	do(os.Remove(at("build/old")))
+	// Until the first events were read, with the folder's first name.
+	time.Sleep(2 * pause)
+	do(os.Rename(at("pkg.tmp"), at("pkg")))
+	write("pkg/deep/two", 10)
+	f, err := os.OpenFile(at("pkg/deep/older"), os.O_WRONLY|os.O_APPEND, 0)
+	do(err)
+	_, err = f.Write(make([]byte, 40_000))
+	do(err)
+	do(f.Close())
+	do(os.RemoveAll(at("build")))
+	do(os.Mkdir(at("build"), 0o700))
+	write("build/new", 10)
+	time.Sleep(2 * pause)
+	changes, lost := w.Stop()
+	if lost {
+		t.Error("events were lost")
+	}
+	for _, name := range []string{"pkg/deep/one", "pkg/deep/two", "build/new"} {
+		if c := changes[at(name)]; c == nil || !c.Made || !c.Written {
+			t.Errorf("%s: %+v", name, c)
+		}
+	}
+	// It was measured by the folder's new name.
+	if c := changes[at("pkg/deep/older")]; c == nil || !c.Measured || c.Made {
+		t.Errorf("older: %+v", c)
+	}
+	if c := changes[at("build/old")]; c == nil || !c.Deleted {
+		t.Errorf("a file deleted in a folder that is gone: %+v", c)
+	}
+	for p := range changes {
+		if strings.Contains(p, "pkg.tmp") {
+			t.Errorf("a path that is not there any more: %s", p)
+		}
 	}
 }
