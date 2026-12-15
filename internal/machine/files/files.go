@@ -17,6 +17,9 @@ type Options struct {
 	OneFilesystem bool
 	// Times asks for when each file was made and last written.
 	Times bool
+	// Readers is how many readers there will be. While some of them have no folder,
+	// others can be helped with a large one. 0 is none to help.
+	Readers int
 }
 
 // Place says where a folder below the top is. The zero value is the top.

@@ -1,10 +1,12 @@
 package files
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
@@ -458,5 +460,57 @@ func TestALongScanMakesRoomForMoreFolders(t *testing.T) {
 	}
 	if got := top.room.Load(); got != top.later+fewKept {
 		t.Errorf("room for %d after all were left, want %d", got, top.later+fewKept)
+	}
+}
+
+// TestALargeFolderIsSharedOut reads a folder of several buffers with helpers and without:
+// the same names with the same answers in the same order, and never more at work than
+// there are readers.
+func TestALargeFolderIsSharedOut(t *testing.T) {
+	tr := fstree.New(t)
+	for i := range 9000 {
+		tr.File(fmt.Sprintf("a-name-that-is-not-too-short-%05d", i), int64(i%5)*1000)
+	}
+	tr.Dir("folder")
+	tr.Settle()
+	for _, s := range systems {
+		t.Run(s.name, func(t *testing.T) {
+			list := func(readers int, stop int) (all []tree.Entry) {
+				top := on(t, tr.Path, Options{Readers: readers, Times: true}, s.noStatx, s.noOpenat2)
+				skip := func(name []byte) bool { return strings.HasSuffix(string(name), "7") }
+				here, err := top.Reader().Read(Place{}, skip, func(e tree.Entry, err error) bool {
+					if err != nil {
+						t.Errorf("%q: %v", e.Name, err)
+					}
+					if n := top.busy.Load(); int(n) > max(readers, 1) {
+						t.Errorf("%d at work, and %d readers", n, readers)
+					}
+					e.Name = bytes.Clone(e.Name)
+					all = append(all, e)
+					return len(all) != stop
+				})
+				here.Keep(0)
+				if err != nil {
+					t.Error(err)
+				}
+				if n := top.busy.Load(); n != 0 {
+					t.Errorf("%d still at work", n)
+				}
+				return all
+			}
+			alone, helped := list(1, 0), list(8, 0)
+			if len(alone) != 9000-900+1 || len(helped) != len(alone) {
+				t.Fatalf("%d names alone and %d with helpers", len(alone), len(helped))
+			}
+			for i := range alone {
+				if !reflect.DeepEqual(alone[i], helped[i]) {
+					t.Fatalf("name %d: %+v, with helpers %+v", i, alone[i], helped[i])
+				}
+			}
+			// Stopped in the middle of a buffer that was shared out.
+			if got := list(8, 5000); len(got) != 5000 {
+				t.Errorf("stopped after %d names, want 5000", len(got))
+			}
+		})
 	}
 }

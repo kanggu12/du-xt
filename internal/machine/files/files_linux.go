@@ -29,6 +29,9 @@ type Top struct {
 	// readers can find out about openat2 at the same time.
 	noStatx   bool
 	noOpenat2 atomic.Bool
+	// busy is how many readers and helpers are at work. Helpers only come while
+	// there are fewer than Options.Readers.
+	busy atomic.Int32
 	// room is how many more folders can be kept open now, and later how many
 	// more once there are numbers for them. grown is set when grow was started,
 	// and opened is when the top was.
@@ -353,7 +356,22 @@ type Reader struct {
 	// for every file would be most of what the program allocates.
 	info unix.Statx_t
 	old  unix.Stat_t
+	// places and answers are for the names of one buffer that is shared out, and
+	// helpers for those who take a part.
+	places  []int
+	answers []answer
+	helpers []Reader
 }
+
+// answer is what a question about one name gave.
+type answer struct {
+	e   tree.Entry
+	err error
+}
+
+// share is how many names each helper takes at least: for fewer, starting it costs more
+// than it brings.
+const share = 128
 
 // buffer is room for the names of one getdents64 call.
 type buffer [64 << 10]byte
@@ -402,13 +420,23 @@ func (r *Reader) Read(at Place, skip Skip, each Each) (here *Folder, err error) 
 	if at.Path == "" {
 		here.first, here.file = true, r.top.Entry.File()
 	}
-	for {
+	r.top.busy.Add(1)
+	defer r.top.busy.Add(-1)
+	for first := true; ; first = false {
 		n, err := retry(func() (int, error) { return unix.Getdents(fd, r.buf[:]) })
 		if gone(err) || (n == 0 && err == nil) {
 			return here, nil
 		}
 		if err != nil {
 			return here, err
+		}
+		// A folder that goes on after a whole buffer is a large one, and the other
+		// readers may have nothing else to do.
+		if !first && r.top.opts.Readers > 1 {
+			if !r.shared(here, r.buf[:n], skip, each) {
+				return here, nil
+			}
+			continue
 		}
 		for rest := r.buf[:n]; len(rest) > 0; {
 			size := binary.NativeEndian.Uint16(rest[direntSize:])
@@ -424,26 +452,94 @@ func (r *Reader) Read(at Place, skip Skip, each Each) (here *Folder, err error) 
 // replaced by something else, after its name was read.
 func gone(err error) bool { return err == unix.ENOENT || err == unix.ENOTDIR }
 
-// name measures one name in a folder and passes it on. d is its entry in the folder.
-// It returns false when each does.
-func (r *Reader) name(here *Folder, d []byte, skip Skip, each Each) bool {
+// shared measures the names of one buffer with the help of as many as have nothing to do,
+// and passes them on in their order. It returns false when each does.
+func (r *Reader) shared(here *Folder, b []byte, skip Skip, each Each) bool {
+	// Where the names are. The patterns are asked here: they are not made for
+	// several at a time.
+	r.places = r.places[:0]
+	for at := 0; at < len(b); {
+		d := b[at:]
+		if name := nameOf(d); string(name) != "." && string(name) != ".." && (skip == nil || !skip(name)) {
+			r.places = append(r.places, at)
+		}
+		at += int(binary.NativeEndian.Uint16(d[direntSize:]))
+	}
+	r.answers = append(r.answers[:0], make([]answer, len(r.places))...)
+	// part asks about some of the names.
+	part := func(by *Reader, from, to int) {
+		for i := from; i < to; i++ {
+			a := &r.answers[i]
+			if a.err = by.measure(here.fd, nameOf(b[r.places[i]:])); a.err == nil {
+				a.e = by.entry()
+			}
+		}
+	}
+	most := len(r.places)/share - 1
+	helpers := 0
+	for helpers < most {
+		if int(r.top.busy.Add(1)) > r.top.opts.Readers {
+			r.top.busy.Add(-1)
+			break
+		}
+		helpers++
+	}
+	for len(r.helpers) < helpers {
+		r.helpers = append(r.helpers, Reader{top: r.top})
+	}
+	size := (len(r.places) + helpers) / (helpers + 1)
+	var all sync.WaitGroup
+	for i := range helpers {
+		all.Add(1)
+		go func() {
+			defer all.Done()
+			defer r.top.busy.Add(-1)
+			part(&r.helpers[i], min((i+1)*size, len(r.places)), min((i+2)*size, len(r.places)))
+		}()
+	}
+	part(r, 0, min(size, len(r.places)))
+	all.Wait()
+	for i, at := range r.places {
+		if !r.pass(here, b[at:], r.answers[i].e, r.answers[i].err, each) {
+			return false
+		}
+	}
+	return true
+}
+
+// nameOf is the name in a folder's entry. A zero byte is behind it.
+func nameOf(d []byte) []byte {
 	name := d[direntName:]
 	end := 0
 	for name[end] != 0 {
 		end++
 	}
-	name = name[:end]
+	return name[:end]
+}
+
+// name measures one name in a folder and passes it on. d is its entry in the folder.
+// It returns false when each does.
+func (r *Reader) name(here *Folder, d []byte, skip Skip, each Each) bool {
+	name := nameOf(d)
 	if string(name) == "." || string(name) == ".." || (skip != nil && skip(name)) {
 		return true
 	}
 	err := r.measure(here.fd, name)
+	if err != nil {
+		return r.pass(here, d, tree.Entry{}, err, each)
+	}
+	return r.pass(here, d, r.entry(), nil, each)
+}
+
+// pass gives an answer about a name on. It returns false when each does.
+func (r *Reader) pass(here *Folder, d []byte, e tree.Entry, err error, each Each) bool {
+	name := nameOf(d)
 	if gone(err) {
 		return true
 	}
 	if err != nil {
 		return each(tree.Entry{Name: name, Folder: d[direntType] == unix.DT_DIR}, err)
 	}
-	e := r.entry()
 	e.Name = name
 	if r.top.opts.OneFilesystem && e.Dev != r.top.Entry.Dev {
 		return true

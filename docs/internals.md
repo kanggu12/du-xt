@@ -76,6 +76,10 @@ has seen the large folders. Below them the newest folder comes first, which keep
 reader for each CPU, from 4 to 16, and `-j` sets the number; the first starts the others when it finds folders for
 them.
 
+A folder that goes on after the first buffer of names, about 1,000 of them, is a large one. Its reader shares the names
+of each further buffer out among as many helpers as there are readers without a folder, and passes the answers on in
+their order. With the helpers there are never more at work than `-j` allows.
+
 A folder that has folders in it stays open until each of them was opened from it, by name and without following a
 symbolic link. So a scan finds them when a folder above gets another name meanwhile, as an unpacking program or a log
 rotation gives it, and nobody can lead it elsewhere by replacing a folder with a link. A folder whose own name is gone

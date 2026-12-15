@@ -123,6 +123,10 @@ func (o Options) Excluded(path string) bool {
 func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, error) {
 	// The tree only counts times that the reader asked for.
 	o.Times = o.Times || len(o.Since) > 0 || o.Identity
+	if o.Readers <= 0 {
+		o.Readers = DefaultReaders()
+	}
+	o.Options.Readers = o.Readers
 	top, err := files.Open(path, o.Options)
 	if err != nil {
 		return nil, err
