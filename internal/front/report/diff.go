@@ -1,0 +1,303 @@
+package report
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/base64"
+	"encoding/csv"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/kanggu12/du-xt/internal/core/ledger"
+	"github.com/kanggu12/du-xt/internal/core/tree"
+	"github.com/kanggu12/du-xt/internal/core/units"
+	"github.com/kanggu12/du-xt/internal/core/visible"
+	"github.com/kanggu12/du-xt/internal/engine/scan"
+	"github.com/kanggu12/du-xt/internal/engine/snap"
+	"github.com/kanggu12/du-xt/internal/front/i18n"
+)
+
+// Compared is two scans of a folder and what changed between them, for `duxt
+// diff`.
+type Compared struct {
+	// Path is the folder as it was given.
+	Path string
+	// Before and After say what the two scans were. AfterNow is set when the
+	// later one was made by the command, at Now.
+	Before, After snap.Header
+	AfterNow      bool
+	Now           time.Time
+	// Changes are the folders that differ, sorted as snap.Compare sorts them.
+	Changes []snap.Change
+}
+
+// DiffComplete reports whether both scans read everything.
+func DiffComplete(c *Compared) bool { return c.Before.Complete && c.After.Complete }
+
+// DiffTable writes what changed for people: the folder, then the folders in it
+// that changed, the most first.
+type DiffTable struct {
+	W io.Writer
+	// Width is the width of the terminal, and Rows how many folders to show. 0
+	// is no limit.
+	Width, Rows int
+}
+
+// Add writes one comparison.
+func (t DiffTable) Add(c *Compared) {
+	at := c.Before.At.Local()
+	if c.AfterNow {
+		fmt.Fprintln(t.W, i18n.T("diff.since", at.Format("2006-01-02 15:04"), Ago(c.Now.Sub(at))))
+	} else {
+		fmt.Fprintln(t.W, i18n.T("diff.between", at.Format("2006-01-02 15:04"), c.After.At.Local().Format("2006-01-02 15:04")))
+	}
+	if len(c.Changes) == 0 {
+		fmt.Fprintln(t.W, i18n.T("diff.nothing", visible.Text(c.Path)))
+		t.notes(c)
+		return
+	}
+	k := index(c.Changes)
+	// The later scan is the folder now, or another saved one.
+	later := i18n.T("col.after")
+	if c.AfterNow {
+		later = i18n.T("col.now")
+	}
+	cells := [][]string{{i18n.T("col.before"), later, i18n.T("col.change"), i18n.T("col.name")}}
+	if top, ok := k.at(""); ok {
+		cells = append(cells, []string{sizeIf(top.Before.Disk, top.Was), sizeIf(top.After.Disk, top.Is), signed(top.Grew()), visible.Text(c.Path)})
+	}
+	rows := k.kids[""]
+	shown := rows
+	if t.Rows > 0 && len(rows) > t.Rows+1 {
+		shown = rows[:t.Rows]
+	}
+	for _, i := range shown {
+		end, name := k.deepest(i)
+		ch := c.Changes[end]
+		cells = append(cells, []string{sizeIf(ch.Before.Disk, ch.Was), sizeIf(ch.After.Disk, ch.Is), signed(ch.Grew()), name + state(ch)})
+	}
+	columns(t.W, t.Width, cells, func(i int) bool { return i < 3 })
+	if rest := rows[len(shown):]; len(rest) > 0 {
+		var sum ledger.Bytes
+		for _, i := range rest {
+			sum = sum.Plus(c.Changes[i].Grew())
+		}
+		fmt.Fprintln(t.W, i18n.T("table.more", Count(int64(len(rest))), signed(sum)))
+	}
+	t.notes(c)
+}
+
+// notes explain the table above them.
+func (t DiffTable) notes(c *Compared) {
+	if !c.Before.Options.Equal(c.After.Options) {
+		fmt.Fprintln(t.W, i18n.T("diff.options", options(c.Before.Options), options(c.After.Options)))
+	}
+	if !DiffComplete(c) {
+		fmt.Fprintln(t.W, i18n.T("table.at-least"))
+	}
+}
+
+// options writes the options of a scan that change what it counts, as on the
+// command line.
+func options(o snap.Options) string {
+	var words []string
+	if o.OneFilesystem {
+		words = append(words, "-x")
+	}
+	if o.Follow {
+		words = append(words, "-D")
+	}
+	for _, p := range o.Exclude {
+		words = append(words, "--exclude="+strconv.Quote(p))
+	}
+	if len(words) == 0 {
+		return i18n.T("diff.no-options")
+	}
+	return visible.Text(strings.Join(words, " "))
+}
+
+// sizeIf is a folder's size in a scan, or a dash when it was not there.
+func sizeIf(b ledger.Bytes, there bool) string {
+	if !there {
+		return "-"
+	}
+	return Size(b)
+}
+
+// signed writes a change of size with its sign, and ≥ when it can be more.
+func signed(b ledger.Bytes) string {
+	n := least(b)
+	s := units.Show(max(n, -n))
+	switch {
+	case n > 0:
+		s = "+" + s
+	case n < 0:
+		s = "-" + s
+	}
+	if !isExact(b) {
+		return "≥" + s
+	}
+	return s
+}
+
+// state says what happened to a folder besides its size.
+func state(c snap.Change) string {
+	switch {
+	case c.From != nil:
+		return " " + i18n.T("diff.moved", visible.Text(string(c.From))+"/")
+	case !c.Was:
+		return " " + i18n.T("diff.new")
+	case !c.Is:
+		return " " + i18n.T("diff.gone")
+	}
+	return ""
+}
+
+// changeIndex finds the changes by path, and the changes in each folder, the
+// largest first.
+type changeIndex struct {
+	changes []snap.Change
+	byPath  map[string]int
+	kids    map[string][]int
+}
+
+// index builds a changeIndex.
+func index(changes []snap.Change) changeIndex {
+	k := changeIndex{changes: changes, byPath: map[string]int{}, kids: map[string][]int{}}
+	for i, c := range changes {
+		path := string(c.Path)
+		k.byPath[path] = i
+		if path == "" {
+			continue
+		}
+		parent := ""
+		if j := strings.LastIndexByte(path, '/'); j >= 0 {
+			parent = path[:j]
+		}
+		k.kids[parent] = append(k.kids[parent], i)
+	}
+	for _, list := range k.kids {
+		slices.SortFunc(list, func(a, b int) int {
+			ga, gb := least(changes[a].Grew()), least(changes[b].Grew())
+			return cmp.Or(cmp.Compare(max(gb, -gb), max(ga, -ga)), bytes.Compare(changes[a].Path, changes[b].Path))
+		})
+	}
+	return k
+}
+
+// at is the change of a path.
+func (k changeIndex) at(path string) (snap.Change, bool) {
+	i, ok := k.byPath[path]
+	if !ok {
+		return snap.Change{}, false
+	}
+	return k.changes[i], true
+}
+
+// deepest follows a folder down while one folder in it holds nearly all of its
+// change, as GrewTable does, and returns that one with the path to it.
+func (k changeIndex) deepest(i int) (end int, name string) {
+	path := string(k.changes[i].Path)
+	name = visible.Text(path[strings.LastIndexByte(path, '/')+1:]) + "/"
+	for {
+		c := k.changes[i]
+		// A folder that came or went, or moved, is the news itself.
+		if !c.Was || !c.Is || c.From != nil {
+			return i, name
+		}
+		all := least(c.Grew())
+		kids := k.kids[string(c.Path)]
+		if len(kids) == 0 || all == 0 {
+			return i, name
+		}
+		most := least(k.changes[kids[0]].Grew())
+		// What the other folders in it changed, up or down. Space freed in one
+		// and taken in another can add up to little, and the row would hide both.
+		var others int64
+		for _, j := range kids[1:] {
+			g := least(k.changes[j].Grew())
+			others += max(g, -g)
+		}
+		// The one folder has to change it to within a tenth, and the rest
+		// together by less than a tenth.
+		tenth := max(all, -all) / 10
+		if d := all - most; max(d, -d) > tenth || others > tenth {
+			return i, name
+		}
+		i = kids[0]
+		kid := string(k.changes[i].Path)
+		name += visible.Text(kid[strings.LastIndexByte(kid, '/')+1:]) + "/"
+	}
+}
+
+// DiffJSON writes a comparison as one object on one line.
+func DiffJSON(w io.Writer, c *Compared) {
+	fmt.Fprintf(w, `{"schema":%d,`, schema)
+	named(w, "top", c.Path)
+	fmt.Fprintf(w, `,"complete":%v,"before":{"at":%q,"complete":%v},"after":{"at":%q,"complete":%v},"folders":[`,
+		DiffComplete(c), c.Before.At.Format(time.RFC3339Nano), c.Before.Complete, c.After.At.Format(time.RFC3339Nano), c.After.Complete)
+	for i, ch := range c.Changes {
+		if i > 0 {
+			io.WriteString(w, ",")
+		}
+		io.WriteString(w, "{")
+		named(w, "path", cmp.Or(string(ch.Path), "."))
+		if ch.From != nil {
+			io.WriteString(w, ",")
+			named(w, "from", string(ch.From))
+		}
+		line := fmt.Appendf(nil, `,"was":%v,"is":%v,"before":`, ch.Was, ch.Is)
+		line = appendSizes(line, ch.Before)
+		line = appendSizes(append(line, `,"after":`...), ch.After)
+		line = appendRange(append(line, `,"grew":`...), ch.Grew())
+		w.Write(append(line, '}'))
+	}
+	io.WriteString(w, "]}\n")
+}
+
+// appendSizes adds the four sizes of a folder as an object.
+func appendSizes(to []byte, s tree.Sizes) []byte {
+	to = appendRange(append(to, `{"disk":`...), s.Disk)
+	to = appendRange(append(to, `,"apparent":`...), s.Apparent)
+	to = appendRange(append(to, `,"freed":`...), s.Freed)
+	to = appendRange(append(to, `,"inodes":`...), s.Inodes)
+	return append(to, '}')
+}
+
+// DiffCSV writes the folders that changed as rows, with the space on disk.
+func DiffCSV(w io.Writer, c *Compared) {
+	out := csv.NewWriter(w)
+	out.Write([]string{"path", "path_base64", "before", "after", "change", "state", "from", "at_least_because"})
+	for _, ch := range c.Changes {
+		path, raw := scan.Join(c.Path, string(ch.Path)), ""
+		if !valid(path) {
+			raw = base64.StdEncoding.EncodeToString([]byte(path))
+		}
+		num := func(b ledger.Bytes, there bool) string {
+			if !there {
+				return ""
+			}
+			return strconv.FormatInt(least(b), 10)
+		}
+		what := "changed"
+		switch {
+		case ch.From != nil:
+			what = "moved"
+		case !ch.Was:
+			what = "new"
+		case !ch.Is:
+			what = "gone"
+		}
+		from := ""
+		if ch.From != nil {
+			from = text(scan.Join(c.Path, string(ch.From)))
+		}
+		why := ch.Before.Disk.Why() | ch.After.Disk.Why()
+		out.Write([]string{text(path), raw, num(ch.Before.Disk, ch.Was), num(ch.After.Disk, ch.Is), strconv.FormatInt(least(ch.Grew()), 10), what, from, strings.Join(why.Names(), " ")})
+	}
+	out.Flush()
+}

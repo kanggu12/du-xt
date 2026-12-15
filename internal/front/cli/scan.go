@@ -31,6 +31,9 @@ type scanOptions struct {
 	excludeFrom []string
 	limit       time.Duration
 	allErrors   bool
+	// patterns are all the patterns of --exclude and --exclude-from, once
+	// prepare has read them.
+	patterns []string
 }
 
 // flags adds the options to a command.
@@ -72,6 +75,7 @@ func (o *scanOptions) prepare() error {
 		}
 	}
 	o.Exclude = pattern.New(patterns)
+	o.patterns = patterns
 	return nil
 }
 

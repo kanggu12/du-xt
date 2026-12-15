@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -93,6 +94,16 @@ func TestCommandLines(t *testing.T) {
 		{"now --for soon a", exitUsage, "", "--for"},
 		{"now a b.txt", exitUsage, "", "one folder"},
 		{"now gone", exitIncomplete, "", "gone: no such file"},
+		{"save --help", exitDone, "--output", ""},
+		{"save a b.txt", exitUsage, "", "one folder"},
+		{"diff --help", exitDone, "--since", ""},
+		{"diff a b.txt", exitUsage, "", "one folder"},
+		{"diff --to x a", exitUsage, "", "--from"},
+		{"diff --from x --since 7d a", exitUsage, "", "--since"},
+		{"diff --since soon a", exitUsage, "", "not a time"},
+		{"diff --json --csv a", exitUsage, "", "--csv"},
+		{"diff --from gone a", exitIncomplete, "", "gone"},
+		{"diff --from b.txt a", exitIncomplete, "", "b.txt: not a saved scan"},
 	} {
 		t.Run(c.args, func(t *testing.T) {
 			code, out, errOut := call(t, dir, 0, strings.Fields(c.args)...)
@@ -328,5 +339,51 @@ func TestNowWatchesTheDiskOfAFolder(t *testing.T) {
 	code, out, _ = call(t, dir, 80, "now", "--for", "1s")
 	if code != exitDone && code != exitIncomplete || !strings.Contains(out, " in 1 second") {
 		t.Errorf("exit %d: %s", code, out)
+	}
+}
+
+func TestDiffComparesWithTheSavedScan(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	tr := fstree.New(t)
+	tr.File("a/file", 100_000)
+	tr.File("a/b.txt", 10)
+	tr.File("a/old/x", 20_000)
+	tr.Settle()
+	if code, _, errOut := call(t, tr.Path, 0, "diff", "a"); code != exitIncomplete || !strings.Contains(errOut, "duxt save") {
+		t.Errorf("nothing saved: exit %d, %s", code, errOut)
+	}
+	if code, out, errOut := call(t, tr.Path, 0, "save", "a"); code != exitDone || !strings.Contains(out, "Saved a: 2 folders, ") || errOut != "" {
+		t.Fatalf("exit %d: %s%s", code, out, errOut)
+	}
+	if code, out, _ := call(t, tr.Path, 0, "diff", "a"); code != exitDone || !strings.Contains(out, "Nothing in a changed.") {
+		t.Errorf("exit %d: %s", code, out)
+	}
+	// The same scan, saved where it is asked to be.
+	if code, _, errOut := call(t, tr.Path, 0, "save", "--exclude", "*.txt", "-o", "texts.duxt", "a"); code != exitDone {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	// The scan now counts as the saved one did, unless told otherwise.
+	if _, out, _ := call(t, tr.Path, 0, "diff", "--from", "texts.duxt", "a"); !strings.Contains(out, "Nothing in a changed.") {
+		t.Errorf("%s", out)
+	}
+	if _, out, _ := call(t, tr.Path, 0, "diff", "--from", "texts.duxt", "--exclude", "*.log", "a"); !strings.Contains(out, `--exclude="*.txt" and with --exclude="*.log"`) {
+		t.Errorf("%s", out)
+	}
+	tr.File("a/new/y", 50_000)
+	if err := os.Rename(filepath.Join(tr.Path, "a/old"), filepath.Join(tr.Path, "a/kept")); err != nil {
+		t.Fatal(err)
+	}
+	tr.Settle()
+	code, out, _ := call(t, tr.Path, 80, "diff", "a")
+	if code != exitDone || !regexp.MustCompile(`\+\S+K  new/ \(new\)`).MatchString(out) || !strings.Contains(out, "BEFORE    NOW  CHANGE") {
+		t.Errorf("exit %d: %s", code, out)
+	}
+	// A filesystem that records when folders were made tells the move.
+	if !strings.Contains(out, "kept/ (moved from old/)") && !strings.Contains(out, "kept/ (new)") {
+		t.Errorf("the folder moved: %s", out)
+	}
+	_, out, _ = call(t, tr.Path, 0, "diff", "--from", "texts.duxt", "--to", "texts.duxt")
+	if !strings.Contains(out, "Nothing in "+filepath.Join(tr.Path, "a")+" changed.") {
+		t.Errorf("%s", out)
 	}
 }

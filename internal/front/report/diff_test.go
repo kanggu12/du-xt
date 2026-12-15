@@ -1,0 +1,201 @@
+package report
+
+import (
+	"encoding/json"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kanggu12/du-xt/internal/core/ledger"
+	"github.com/kanggu12/du-xt/internal/core/tree"
+	"github.com/kanggu12/du-xt/internal/engine/snap"
+	"github.com/kanggu12/du-xt/internal/front/i18n"
+)
+
+// disk is sizes with only the space on disk, in K.
+func disk(k int64) tree.Sizes { return tree.Sizes{Disk: ledger.Exactly(k << 10)} }
+
+// compared is a comparison of /data a day apart.
+func compared() *Compared {
+	now := time.Date(2026, 12, 15, 9, 0, 0, 0, time.Local)
+	change := func(path string, before, after int64) snap.Change {
+		return snap.Change{Path: []byte(path), Before: disk(before), After: disk(after), Was: true, Is: true}
+	}
+	gone, made := change("tmp", 300, 0), change("new", 0, 20)
+	gone.Is, made.Was = false, false
+	moved := change("kept", 50, 50)
+	moved.From = []byte("old")
+	return &Compared{
+		Path:     "/data",
+		Before:   snap.Header{Top: "/data", At: now.Add(-24 * time.Hour), Complete: true},
+		After:    snap.Header{Top: "/data", At: now, Complete: true},
+		AfterNow: true,
+		Now:      now,
+		// The order snap.Compare gives.
+		Changes: []snap.Change{
+			change("", 1000, 1900),
+			moved,
+			// Nearly all of logs grew in logs/app/2026, and that is the row.
+			change("logs", 100, 1300),
+			change("logs/app", 90, 1250),
+			change("logs/app/2026", 0, 1150),
+			change("logs/web", 10, 50),
+			made,
+			gone,
+		},
+	}
+}
+
+// diffTable writes a comparison as a table.
+func diffTable(c *Compared, rows int) string {
+	var b strings.Builder
+	DiffTable{W: &b, Width: 80, Rows: rows}.Add(c)
+	return b.String()
+}
+
+func TestDiffTable(t *testing.T) {
+	got := diffTable(compared(), 0)
+	want := `Since the scan of 2026-12-14 09:00 (1 day ago):
+BEFORE    NOW  CHANGE  NAME
+  1.0M   1.9M   +900K  /data
+     0   1.1M   +1.1M  logs/app/2026/
+  300K      -   -300K  tmp/ (gone)
+     -  20.0K  +20.0K  new/ (new)
+ 50.0K  50.0K       0  kept/ (moved from old/)
+`
+	space := regexp.MustCompile(` +`)
+	if space.ReplaceAllString(got, " ") != space.ReplaceAllString(want, " ") {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	// The sizes are right under their heading.
+	lines := strings.Split(got, "\n")
+	if end := strings.Index(lines[1], "NOW") + 3; lines[2][end-1] != 'M' || lines[4][end-1] != '-' {
+		t.Errorf("not aligned:\n%s", got)
+	}
+}
+
+func TestDiffTableSaysWhatIsLeftOut(t *testing.T) {
+	c := compared()
+	c.Before.Options = snap.Options{Exclude: []string{"*.tmp"}}
+	c.After.Complete = false
+	// Part of logs/app/2026 could not be read, and so of every folder above.
+	for _, i := range []int{0, 2, 3, 4} {
+		c.Changes[i].After.Disk = ledger.AtLeast(least(c.Changes[i].After.Disk), ledger.Unreadable)
+	}
+	got := diffTable(c, 2)
+	for _, want := range []string{
+		"≥1.9M  ≥+900K  /data",
+		"≥1.1M  ≥+1.1M  logs/app/2026/",
+		"... and 2 more, +20.0K",
+		`The two scans counted differently, with --exclude="*.tmp" and with no options`,
+		"≥ means at least",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+}
+
+func TestDiffTableOfTwoSavedScans(t *testing.T) {
+	c := compared()
+	c.AfterNow = false
+	c.Changes = nil
+	got := diffTable(c, 0)
+	if want := "From the scan of 2026-12-14 09:00 to the scan of 2026-12-15 09:00:\nNothing in /data changed.\n"; got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestDiffTableInKorean(t *testing.T) {
+	defer i18n.Set(i18n.English)
+	i18n.Set(i18n.Korean)
+	got := diffTable(compared(), 0)
+	for _, want := range []string{"2026-12-14 09:00 저장본(1일 전) 이후:", "전", "지금", "변화", "tmp/ (없어짐)", "new/ (새 폴더)", "kept/ (old/에서 옮김)"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+}
+
+func TestDiffJSON(t *testing.T) {
+	c := compared()
+	c.Changes[1].From = []byte("old\xff")
+	var b strings.Builder
+	DiffJSON(&b, c)
+	if strings.Count(b.String(), "\n") != 1 {
+		t.Errorf("not one line: %q", b.String())
+	}
+	var got struct {
+		Complete bool `json:"complete"`
+		Folders  []struct {
+			Path       string `json:"path"`
+			From       string `json:"from"`
+			FromBase64 []byte `json:"from_base64"`
+			Was, Is    bool
+			Before     struct{ Disk struct{ Min, Max int64 } }
+			Grew       struct{ Min, Max int64 }
+		} `json:"folders"`
+	}
+	if err := json.Unmarshal([]byte(b.String()), &got); err != nil {
+		t.Fatalf("%v: %s", err, b.String())
+	}
+	f := got.Folders
+	if !got.Complete || len(f) != 8 || f[0].Path != "." || f[0].Grew.Min != 900<<10 || f[0].Grew.Max != 900<<10 {
+		t.Errorf("%+v", got)
+	}
+	if string(f[1].FromBase64) != "old\xff" || f[1].Before.Disk.Min != 50<<10 || f[7].Is || !f[7].Was {
+		t.Errorf("%+v", f)
+	}
+}
+
+func TestDiffCSV(t *testing.T) {
+	var b strings.Builder
+	DiffCSV(&b, compared())
+	lines := strings.Split(strings.TrimSpace(b.String()), "\n")
+	want := []string{
+		"path,path_base64,before,after,change,state,from,at_least_because",
+		"/data,,1024000,1945600,921600,changed,,",
+		"/data/kept,,51200,51200,0,moved,/data/old,",
+		"/data/new,,,20480,20480,new,,",
+		"/data/tmp,,307200,,-307200,gone,,",
+	}
+	for _, w := range want {
+		found := false
+		for _, l := range lines {
+			found = found || l == w
+		}
+		if !found {
+			t.Errorf("no %q in\n%s", w, b.String())
+		}
+	}
+}
+
+func TestDiffTableDoesNotHideWhatWasDeleted(t *testing.T) {
+	c := compared()
+	made, gone := snap.Change{Path: []byte("daily/new"), After: disk(1000), Is: true}, snap.Change{Path: []byte("daily/old"), Before: disk(900), Was: true}
+	c.Changes = []snap.Change{
+		{Path: nil, Before: disk(1000), After: disk(1100), Was: true, Is: true},
+		// 1000K came and 900K went: the folder is the row, not where the
+		// most came.
+		{Path: []byte("daily"), Before: disk(900), After: disk(1000), Was: true, Is: true},
+		made, gone,
+	}
+	if got := diffTable(c, 0); !strings.Contains(got, "+100K  daily/\n") {
+		t.Errorf("%s", got)
+	}
+	// With little gone, the new one is the row.
+	c.Changes[3].Before = disk(5)
+	c.Changes[1].Before = disk(5)
+	if got := diffTable(c, 0); !strings.Contains(got, "daily/new/ (new)") {
+		t.Errorf("%s", got)
+	}
+	// The one folder is the whole change, but two others changed as much
+	// between them.
+	c.Changes[1].Before, c.Changes[1].After = disk(1000), disk(1100)
+	c.Changes[2].After, c.Changes[3].Before = disk(100), disk(95)
+	c.Changes = append(c.Changes, snap.Change{Path: []byte("daily/same"), Before: disk(0), After: disk(95), Was: true, Is: true})
+	if got := diffTable(c, 0); !strings.Contains(got, "  daily/\n") {
+		t.Errorf("%s", got)
+	}
+}

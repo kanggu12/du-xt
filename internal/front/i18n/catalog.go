@@ -13,6 +13,9 @@ var en = map[string]string{
 	"col.now":      "NOW",
 	"col.grew":     "GREW",
 	"col.by":       "BY",
+	"col.before":   "BEFORE",
+	"col.change":   "CHANGE",
+	"col.after":    "AFTER",
 
 	// duxt grew.
 	"grew.since":   "Since %s (%s ago):",
@@ -42,6 +45,18 @@ var en = map[string]string{
 	"now.open-only":   "Only files held open were watched (fanotify: %v). Files written and closed in between are missing.",
 	"now.lost":        "The kernel dropped events, so some files made in the time are missing.",
 	"now.held":        "Deleted files that programs still hold open take %s. It comes back when they close them:",
+
+	// duxt save and duxt diff.
+	"save.saved":      "Saved %s: %s folders, %s, in %s",
+	"save.saved.one":  "Saved %s: %s folder, %s, in %s",
+	"diff.since":      "Since the scan of %s (%s ago):",
+	"diff.between":    "From the scan of %s to the scan of %s:",
+	"diff.nothing":    "Nothing in %s changed.",
+	"diff.options":    "The two scans counted differently, with %s and with %s, and part of the change can come from that.",
+	"diff.no-options": "no options",
+	"diff.moved":      "(moved from %s)",
+	"diff.new":        "(new)",
+	"diff.gone":       "(gone)",
 
 	// Lengths of time.
 	"time.seconds":     "%d seconds",
@@ -96,6 +111,9 @@ var ko = map[string]string{
 	"col.now":      "지금",
 	"col.grew":     "늘어난 양",
 	"col.by":       "프로그램",
+	"col.before":   "전",
+	"col.change":   "변화",
+	"col.after":    "후",
 
 	"grew.since":   "%s 이후(%s 전부터):",
 	"grew.nothing": "%s에는 %s 이후(%s 전부터) 새로 생기거나 고친 것이 없습니다.",
@@ -121,6 +139,16 @@ var ko = map[string]string{
 	"now.open-only":  "열려 있는 파일만 보았습니다(fanotify: %v). 그 사이에 쓰고 닫은 파일은 빠집니다.",
 	"now.lost":       "커널이 알림 일부를 버려, 그동안 만든 파일 일부가 빠졌습니다.",
 	"now.held":       "지웠지만 프로그램이 아직 열어 둔 파일: %s. 프로그램이 닫으면 비워집니다.",
+
+	"save.saved":      "%s 저장함: 폴더 %s개, %s, %s",
+	"diff.since":      "%s 저장본(%s 전) 이후:",
+	"diff.between":    "%s 저장본에서 %s 저장본까지:",
+	"diff.nothing":    "%s에서 바뀐 것이 없습니다.",
+	"diff.options":    "두 저장본은 옵션이 달라(%s, %s) 그만큼 차이가 날 수 있습니다.",
+	"diff.no-options": "옵션 없음",
+	"diff.moved":      "(%s에서 옮김)",
+	"diff.new":        "(새 폴더)",
+	"diff.gone":       "(없어짐)",
 
 	"time.seconds": "%d초",
 	"time.minutes": "%d분",

@@ -1,0 +1,115 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+
+	"github.com/kanggu12/du-xt/internal/core/tree"
+	"github.com/kanggu12/du-xt/internal/core/visible"
+	"github.com/kanggu12/du-xt/internal/engine/scan"
+	"github.com/kanggu12/du-xt/internal/engine/snap"
+	"github.com/kanggu12/du-xt/internal/front/i18n"
+	"github.com/kanggu12/du-xt/internal/front/report"
+)
+
+// newSave is `duxt save`.
+func newSave(s streams) *cobra.Command {
+	var o scanOptions
+	var out string
+	c := &cobra.Command{
+		Use:   "save [folder]",
+		Short: "Save the size of every folder, to compare with later",
+		Long: `Save the size of every folder, to compare with later.
+
+duxt diff compares a saved scan with the folder as it is then, or with another
+saved scan. Scans are kept in $XDG_STATE_HOME/duxt/saved, or in
+~/.local/state/duxt/saved, unless -o names a file.`,
+		Example: `  duxt save /data
+  duxt save -x -o root.duxt /`,
+	}
+	f := c.Flags()
+	f.SortFlags = false
+	f.StringVarP(&out, "output", "o", "", "write it to this `file`")
+	o.flags(f)
+	c.RunE = func(c *cobra.Command, args []string) error {
+		paths, err := given(args)
+		if err != nil {
+			return err
+		}
+		if len(paths) > 1 {
+			return usagef("save takes one folder")
+		}
+		if err := o.prepare(); err != nil {
+			return err
+		}
+		o.Identity = true
+		top, err := filepath.Abs(paths[0])
+		if err != nil {
+			return err
+		}
+		at := time.Now()
+		var saveErr error
+		err = o.each(c.Context(), paths, s, func(r *scan.Result) {
+			saveErr = save(s, r, header(top, at, r, o), out)
+		}, func(string, error) {})
+		return errors.Join(saveErr, err)
+	}
+	return c
+}
+
+// header is what a saved scan says about itself.
+func header(top string, at time.Time, r *scan.Result, o scanOptions) snap.Header {
+	return snap.Header{Top: top, At: at, Complete: report.Complete(r), Options: snap.Options{
+		OneFilesystem: o.OneFilesystem, Follow: o.Follow, Exclude: o.patterns,
+	}}
+}
+
+// save writes a scan to a file, or to the store when the name is empty.
+func save(s streams, r *scan.Result, h snap.Header, name string) error {
+	var f *os.File
+	var keep func() (string, error)
+	var err error
+	if name != "" {
+		f, err = os.Create(name)
+		keep = func() (string, error) { return name, f.Close() }
+	} else {
+		var store snap.Store
+		if store, err = snap.DefaultStore(); err == nil {
+			f, keep, err = store.Create(h.Top, h.At)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	n, err := snap.Write(f, h, snap.Walk(r.Tree))
+	if err != nil {
+		f.Close()
+		return err
+	}
+	where, err := keep()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(s.out, i18n.TN("save.saved", n, visible.Text(r.Path), report.Count(int64(n)), report.Size(r.Tree.Sizes(tree.Top).Disk), visible.Text(where)))
+	return nil
+}
+
+// counting are the options that change what a scan counts.
+var counting = []string{"one-file-system", "exclude", "exclude-from", "dereference-args"}
+
+// sameAs sets the options that change what is counted to those of a saved scan,
+// unless the command line gave any of them.
+func (o *scanOptions) sameAs(f *pflag.FlagSet, saved snap.Options) {
+	for _, name := range counting {
+		if f.Changed(name) {
+			return
+		}
+	}
+	o.OneFilesystem, o.Follow, o.exclude = saved.OneFilesystem, saved.Follow, saved.Exclude
+}
