@@ -107,7 +107,7 @@ func TestCommandLines(t *testing.T) {
 		{"browse --demo --snapshot 100x24 --keys down,right /srv", exitDone, "/srv/git", ""},
 		{"browse --snapshot 100x24 --keys right a", exitDone, "file", ""},
 		// Without a terminal the screen cannot open, and says what can.
-		{"browse a", exitIncomplete, "", "duxt FOLDER"},
+		{"browse a", exitIncomplete, "", "duxt with a folder"},
 		{"doctor --help", exitDone, "doctor [folder]", ""},
 		{"doctor a b.txt", exitUsage, "", "one folder"},
 		{"doctor a", exitDone, "One name asked: it answered in ", ""},

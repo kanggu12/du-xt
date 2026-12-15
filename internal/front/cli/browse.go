@@ -97,7 +97,7 @@ func browse(c *cobra.Command, s streams, top string, o scanOptions, sf screenFla
 		return err
 	}
 	if !s.screen {
-		return errors.New("the screen needs a terminal; duxt FOLDER writes the same as lines")
+		return errors.New("the screen needs a terminal; duxt with a folder writes the same as lines")
 	}
 	return tui.Run(c.Context(), b, top, tui.Options{Theme: sf.theme})
 }

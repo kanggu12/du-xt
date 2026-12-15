@@ -4,7 +4,9 @@
 - [Sizes](#sizes)
 - [Ranges](#ranges)
 - [Scanning](#scanning)
+- [Saved scans](#saved-scans)
 - [Watching](#watching)
+- [The screen](#the-screen)
 - [Tests](#tests)
 
 ## Layout
@@ -36,8 +38,6 @@ The packages are in layers, and a package imports from its own layer and the one
 | any | `version` | the version of the build |
 | tests only | `testutil/fstree` | folders of files for tests, by hand and at random |
 | | `testutil/reference` | the reference measurement, its faults, and GNU du |
-
-Between machine and front there are also `settings` and `app`, which have no packages yet.
 
 ## Sizes
 
@@ -72,8 +72,9 @@ unexplained.
 
 Each reader takes a folder from a shared list, reads its names with `getdents64`, asks for the size of each with `statx`,
 and puts the folders it found on the list. The first two levels are read in order, so that a scan that is stopped early
-has seen the large folders. Below them the newest folder comes first, which keeps the list short. There are up to 16
-readers; the first starts the others when it finds folders for them.
+has seen the large folders. Below them the newest folder comes first, which keeps the list short. By default there is a
+reader for each CPU, from 4 to 16, and `-j` sets the number; the first starts the others when it finds folders for
+them.
 
 A folder is opened by its path from the top with `openat2`, which refuses symbolic links in every part of it. Nobody can
 lead a running scan elsewhere by replacing a folder with a link. Without `statx` and `openat2` (Linux before 4.11 and 5.6,

@@ -54,4 +54,4 @@ By contributing you agree that your contribution is licensed under the [MIT Lice
 
 - **A wrong number:** open an [issue](https://github.com/kanggu12/du-xt/issues/new/choose) with the command, its output,
   what `du` says for the same folder, and what `duxt doctor folder` says.
-- **A security problem:** see [SECURITY.md](SECURITY.md), not an issue.
+- **A security problem:** report it privately, as [SECURITY.md](SECURITY.md) says.

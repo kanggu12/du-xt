@@ -70,7 +70,7 @@ terminal that does not tell its colors. Without a terminal, `duxt browse` ends w
 | FREED | the space that removing it frees; shown when that is less than DISK for some entry |
 | ITEMS | the number of files and folders |
 
-For a whole disk, add `-x`, which leaves out other disks mounted in it: `duxt -x /`.
+`-x` leaves out other disks mounted inside, so `duxt -x /` shows the root disk alone.
 
 The words follow the locale, in English or Korean. `DUXT_LANG=en` or `ko` sets them.
 
@@ -98,15 +98,15 @@ A folder with the name of a command is given as `./check`.
 - `--exclude='.*'` leaves out hidden files. With du the pattern also matches the `.` in `./src`, and leaves out everything.
 - A wrong option ends with the exit code 2.
 - The order is always by name.
-- `-L`, `-l`, `-P`, `-S`, `--time` and `--files0-from` are not there, and `DU_BLOCK_SIZE` and the other variables for the
-  block size are not read.
+- `-H`, `-L`, `-l`, `-P`, `-S`, `--time`, `--time-style` and `--files0-from` are not there; `-D` is the same as du's
+  `-H`. `DU_BLOCK_SIZE` and the other variables for the block size are not read.
 
 ## What could not be read
 
 A size with `≥` in front is the least it can be: part of the folder could not be read, or the scan was stopped. Lines in
 du's format have the bare number, as with du. In both cases the reasons are on stderr and the exit code is 1.
 
-`--errors` lists everything that could not be read instead of the first few.
+`--errors` lists everything that could not be read. Without it, the first five are listed.
 
 `--time-limit=5m` stops after that time, and Ctrl-C stops at once. Both show what was measured until then. The first two
 levels of folders are read first, so the large ones are in the result. A server that does not answer delays the result by
@@ -151,7 +151,7 @@ How it watches:
   made in the watch counts in full. An older file first seen during the watch is marked ≥: it grew by at least what
   came after that.
 - Without root, the files written and closed between two looks are missing, and so are the programs of other users.
-  The lines below the table say so, and the exit code is 1.
+  The lines below the table say so. When a program could not be looked at, the exit code is 1.
 
 Many small files of one folder are one line, as `/var/tmp/backup/` is here. A file that grew a quarter of its folder's
 growth keeps a line of its own, and so does a deleted one. The line below the table sets the files against what the
@@ -178,7 +178,7 @@ WRITTEN    200M     1.1G   3.1G    3.2G    3.5G     9.0G    12.0G   15.0G
 Since 2026-12-14 15:02 (1 day ago):
   NEW  WRITTEN    NOW                         NAME
 40.2G     3.1G   182G                         /srv
-40.0G        0   120G  ████████████████  99%  backup/daily/2026-12-14/db/
+40.0G        0  40.1G  ████████████████  99%  backup/daily/2026-12-14/db/
  210M     3.1G  44.1G  ░░░░░░░░░░░░░░░░   1%  git/
 WRITTEN is the size of older files written to in the period. Each grew by anything from nothing to its whole size.
 ```
@@ -210,15 +210,15 @@ changed since, the most first:
 
 ```
 $ duxt save /srv
-Saved /srv: 61,204 folders, 182G, in /home/me/.local/state/duxt/saved/%2Fsrv/20261208T033000.000000000Z.duxt
+Saved /srv: 61,204 folders, 143G, in /home/me/.local/state/duxt/saved/%2Fsrv/20261208T033000.000000000Z.duxt
 ...
 $ duxt diff /srv
 Since the scan of 2026-12-08 03:30 (7 days ago):
 BEFORE    NOW  CHANGE  NAME
-  182G   200G  +18.5G  /srv
-     -  19.4G  +19.4G  backup/daily/2026-12-14/ (new)
+  143G   182G  +39.2G  /srv
+     -  40.1G  +40.1G  backup/daily/2026-12-14/ (new)
   1.2G      -   -1.2G  cache/ (gone)
- 44.1G  44.3G   +210M  git/
+ 43.9G  44.1G   +210M  git/
   600M   640M  +40.0M  www/ (moved from site/)
 ```
 

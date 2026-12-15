@@ -30,10 +30,10 @@
   <img alt="The duxt screen on a made-up server's /srv. The header says 18.0G is free, the disk fills at 2.0M a second, and it is full in 2 hours. On the left, the folders by size with what each made in the last day: backup has 148G, 41.0G of it new. Under them, where the new files are: backup/daily/2026-12-14/db, git/lfs/incoming, tmp and www/uploads/2026-12. On the right, backup: its space, its growth over the last hour, day, week, month and year, each bar against its 148G now, and the four folders in it." src="docs/assets/screen-light.png">
 </picture>
 
-When a disk fills up, du tells you what is big; the question is what is new. duxt shows the folders by size with what
-each made in the last day, how fast the disk fills, and which files grow it right now and which program writes them,
-on the first run, with no scan saved before. Its sizes are GNU du's to the byte, and it takes du's options, so it also
-works in place of du in scripts.
+When a disk fills up, the question is what is new. duxt shows the folders by size with what each made in the last day,
+how fast the disk fills, and which files grow it right now and which program writes them, on the first run, with no
+scan saved before. Each folder's size is the one GNU `du -s` gives for it, to the byte, and duxt takes du's common
+options and writes its lines, so it also works in place of du in scripts.
 
 ## Quick start
 
@@ -47,8 +47,9 @@ export PATH="$HOME/.local/bin:$PATH"   # this shell; the installer says if your 
 # 2. Open the screen on the root disk: its folders by size, with what each made in the last day.
 duxt browse /
 
-# 3. What grows the disk right now, and which program writes it. As root it sees every file written.
+# 3. What grows the disk right now, and which program writes it.
 duxt now /
+sudo "$(command -v duxt)" now /   # as root, also the files written and closed between its looks
 ```
 
 The same answers as lines, for a terminal or a script:
@@ -66,18 +67,18 @@ With Go, `go install github.com/kanggu12/du-xt/cmd/duxt@latest` builds it from s
 
 ## What it does
 
-- **What fills the disk.** The folders by size, the same bytes as GNU du ([where it differs](docs/usage.md#where-it-differs-from-du)
-  is on purpose), and the space that deleting a folder gives back. What it cannot read makes a size "at least", never
-  a smaller one.
+- **What fills the disk.** The folders by size, the same bytes as GNU du
+  ([where it differs](docs/usage.md#where-it-differs-from-du) is on purpose), and the space that deleting a folder
+  gives back. A size that misses what could not be read is marked "at least".
 - **What grew lately, on the first run.** `duxt grew` tells the files made in the last days from older files written
   to, from the times the filesystem keeps, with no scan saved before.
-- **What grows it right now.** `duxt now` reads no folders. It watches the disk for a few seconds and names the files
-  that grew, the programs that wrote them, and the deleted files that programs still hold open.
+- **What grows it right now.** `duxt now` reads none of the disk's folders. It watches the disk for a few seconds and
+  names the files that grew, the programs that wrote them, and the deleted files that programs still hold open.
 - **Against a saved scan.** `duxt save` and `duxt diff` give what changed to the byte, with the folders made, deleted
   or moved.
 - **For scripts.** du's lines and common options, `--json`, `--csv` and `--prom`, and exit codes that tell "over the
   limit" from "could not measure".
-- **Light.** It only reads, opens no connection, and keeps a size for each folder, not a list of files.
+- **Light.** It changes nothing it measures, opens no connection of its own, and keeps one size for each folder.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/now-dark.png">
@@ -88,29 +89,29 @@ With Go, `go install github.com/kanggu12/du-xt/cmd/duxt@latest` builds it from s
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/answers-dark.svg">
-  <img alt="Where each answer of duxt comes from, on a time axis from a year ago to now. duxt FOLDER: what is there, from one scan of the folders, the same bytes as GNU du. duxt grew --since 7d: the last seven days, from the times of the files in that scan, made in the period or older and written to. duxt diff --since 7d: the same seven days against a scan duxt save kept then, every folder to the byte, with what was deleted or moved. duxt now: the last seconds, without a scan: the files written, the programs that write them, and the free space." src="docs/assets/answers-light.svg">
+  <img alt="Where each answer of duxt comes from, on a time axis from a year ago to now. duxt /srv: what is there, from one scan of the folders, the same bytes as GNU du. duxt grew --since 7d /srv: the last seven days, from the times of the files in that scan, made in the period or older and written to. duxt diff --since 7d /srv: the same seven days against a scan duxt save kept then, every folder to the byte, with what was deleted or moved. duxt now /srv: the last seconds, without a scan: the files written, the programs that write them, and the free space." src="docs/assets/answers-light.svg">
 </picture>
 
-A scan reads every folder once, several at a time, and asks the filesystem about each file with one call that also
-gives the time it was made. That is how one scan answers both what is there and what is new: a file made in the last
-seven days counts as new, and an older one written to since counts as written. `duxt now` asks the kernel instead:
-fanotify reports each file written, `/proc` has the files each program holds open, and the free space is read
-between looks. [Internals](docs/internals.md) has the layers, each size's meaning, and the tests that compare duxt with
-GNU du.
+A scan reads every folder once, several at a time, and asks the filesystem about each file with one call that also gives
+the time it was made. That is how one scan answers both what is there and what is new: a file made in the last seven
+days counts as new, and an older one written to since counts as written. `duxt now` asks the kernel instead: `/proc` has
+the files each program holds open, with root fanotify reports each file made, written and closed, moved or deleted, and
+the used space is read before the first look and after the last. [Internals](docs/internals.md) has the layers, each
+size's meaning, and the tests that compare duxt with GNU du.
 
 ## What it runs on
 
 Linux on x64 or arm64. `duxt grew` tells new files from older ones where the filesystem records when each file was
 made; elsewhere it says so and counts them as written to. `duxt now` sees each file written and closed when it runs as
-root on Linux 5.9 or newer, and otherwise the files programs hold open. `duxt doctor FOLDER` says which of these work
-there. macOS and Windows are planned.
+root on Linux 5.9 or newer, and otherwise the files programs hold open. `duxt doctor` says which of these work on a
+folder. macOS and Windows are planned.
 
 ## Documentation
 
 | Guide | What it covers |
 |:---|:---|
 | [Usage](docs/usage.md) | the screen, the table, what grows now and what grew, saved scans, owners, what duxt can see, du's options, exit codes, JSON, CSV and Prometheus |
-| [Internals](docs/internals.md) | the layers, what each size means, how a scan works, the screen, the tests |
+| [Internals](docs/internals.md) | the layers, what each size means, how a scan works, saved scans, how `duxt now` watches, the screen, the tests |
 
 ## Contributing
 
