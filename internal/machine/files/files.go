@@ -11,6 +11,8 @@ type Options struct {
 	// OneFilesystem does not read a folder that is on another filesystem than
 	// the top.
 	OneFilesystem bool
+	// Times asks for when each file was made and last written.
+	Times bool
 }
 
 // Skip is asked about every name before it is measured, and leaves it out when it

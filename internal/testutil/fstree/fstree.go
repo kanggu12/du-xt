@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // Tree is a folder a test fills. An operation that fails ends the test, so no
@@ -138,6 +139,12 @@ func (tr *Tree) Socket(path string) {
 func (tr *Tree) Mode(path string, mode os.FileMode) {
 	tr.t.Helper()
 	tr.must(tr.root.Chmod(path, mode))
+}
+
+// Touch sets a file's last access and write to t.
+func (tr *Tree) Touch(path string, t time.Time) {
+	tr.t.Helper()
+	tr.must(tr.root.Chtimes(path, t, t))
 }
 
 // Settle has the filesystem write everything out. Delayed allocation can still

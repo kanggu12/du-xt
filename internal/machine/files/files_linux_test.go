@@ -8,6 +8,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/kanggu12/du-xt/internal/core/tree"
 	"github.com/kanggu12/du-xt/internal/testutil/fstree"
@@ -239,5 +240,29 @@ func TestReadStopsWhenToldTo(t *testing.T) {
 	})
 	if err != nil || n != 3 {
 		t.Errorf("read %d names (%v), want 3", n, err)
+	}
+}
+
+func TestTimesAreReadOnlyWhenAskedFor(t *testing.T) {
+	tr := fstree.New(t)
+	tr.File("file", 10)
+	written := time.Date(2001, 2, 3, 4, 5, 6, 7, time.UTC)
+	tr.Touch("file", written)
+	tr.Settle()
+	for _, s := range systems {
+		t.Run(s.name, func(t *testing.T) {
+			if e := read(t, on(t, tr.Path, Options{}, s.noStatx, s.noOpenat2).Reader(), "")["file"]; e.Born != 0 || e.Written != 0 {
+				t.Errorf("times without asking: %d, %d", e.Born, e.Written)
+			}
+			e := read(t, on(t, tr.Path, Options{Times: true}, s.noStatx, s.noOpenat2).Reader(), "")["file"]
+			// Without a birth, the change of the time is the last change.
+			if s.noStatx != (e.Written != written.UnixNano()) {
+				t.Errorf("written %d, set to %d", e.Written, written.UnixNano())
+			}
+			// The file was made just now. Without statx nobody says when.
+			if born := time.Unix(0, e.Born); s.noStatx != (e.Born == 0) || (e.Born != 0 && time.Since(born) > time.Minute) {
+				t.Errorf("born %v", born)
+			}
+		})
 	}
 }

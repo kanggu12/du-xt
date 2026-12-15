@@ -252,8 +252,20 @@ func (r *Reader) name(fd int, d []byte, skip Skip, each Each) bool {
 }
 
 // wanted are the parts of a file's information that Entry needs. A network
-// filesystem may have to ask its server for more.
-const wanted = unix.STATX_TYPE | unix.STATX_NLINK | unix.STATX_INO | unix.STATX_SIZE | unix.STATX_BLOCKS
+// filesystem may have to ask its server for more, so the times are asked for
+// only when they are needed.
+const (
+	wanted = unix.STATX_TYPE | unix.STATX_NLINK | unix.STATX_INO | unix.STATX_SIZE | unix.STATX_BLOCKS
+	times  = unix.STATX_BTIME | unix.STATX_MTIME | unix.STATX_CTIME
+)
+
+// wanted is what this top asks about each file.
+func (t *Top) wanted() int {
+	if t.opts.Times {
+		return wanted | times
+	}
+	return wanted
+}
 
 // measure asks about one name in an open folder. name is followed by a zero byte
 // in the buffer it is part of.
@@ -264,7 +276,7 @@ func (r *Reader) measure(fd int, name []byte) error {
 	// The call itself and not unix.Statx, which copies the name every time.
 	for {
 		_, _, errno := unix.Syscall6(unix.SYS_STATX, uintptr(fd), uintptr(unsafe.Pointer(&name[0])),
-			unix.AT_SYMLINK_NOFOLLOW|unix.AT_NO_AUTOMOUNT, wanted, uintptr(unsafe.Pointer(&r.info)), 0)
+			unix.AT_SYMLINK_NOFOLLOW|unix.AT_NO_AUTOMOUNT, uintptr(r.top.wanted()), uintptr(unsafe.Pointer(&r.info)), 0)
 		switch errno {
 		case 0:
 			return nil
@@ -291,7 +303,7 @@ func (r *Reader) stat(fd int, path string, flags int) error {
 		if r.top.noStatx {
 			return 0, unix.Fstatat(fd, path, &r.old, flags|unix.AT_NO_AUTOMOUNT)
 		}
-		return 0, unix.Statx(fd, path, flags|unix.AT_NO_AUTOMOUNT, wanted, &r.info)
+		return 0, unix.Statx(fd, path, flags|unix.AT_NO_AUTOMOUNT, r.top.wanted(), &r.info)
 	})
 	return err
 }
@@ -300,12 +312,35 @@ func (r *Reader) stat(fd int, path string, flags int) error {
 func (r *Reader) entry() tree.Entry {
 	if r.top.noStatx {
 		st := &r.old
-		return entry(uint32(st.Mode), uint64(st.Dev), st.Ino, uint64(st.Nlink), uint64(st.Size), uint64(st.Blocks))
+		e := entry(uint32(st.Mode), uint64(st.Dev), st.Ino, uint64(st.Nlink), uint64(st.Size), uint64(st.Blocks))
+		// The older call has no birth time.
+		if r.top.opts.Times {
+			e.Written = max(st.Mtim.Nano(), st.Ctim.Nano())
+		}
+		return e
 	}
 	st := &r.info
 	// Numbered as in the older call, so that both give the same entry.
 	dev := unix.Mkdev(st.Dev_major, st.Dev_minor)
-	return entry(uint32(st.Mode), dev, st.Ino, uint64(st.Nlink), st.Size, st.Blocks)
+	e := entry(uint32(st.Mode), dev, st.Ino, uint64(st.Nlink), st.Size, st.Blocks)
+	if r.top.opts.Times {
+		// Many filesystems do not keep the birth, and say so in the mask.
+		if st.Mask&unix.STATX_BTIME != 0 {
+			e.Born, e.Written = nanos(st.Btime), nanos(st.Mtime)
+		} else {
+			e.Written = max(nanos(st.Mtime), nanos(st.Ctime))
+		}
+	}
+	return e
+}
+
+// nanos is a time of statx in nanoseconds since 1970. A time before that is
+// taken as unknown: no file of interest is that old.
+func nanos(t unix.StatxTimestamp) int64 {
+	if t.Sec <= 0 || t.Sec > math.MaxInt64/1_000_000_000-1 {
+		return 0
+	}
+	return t.Sec*1e9 + int64(t.Nsec)
 }
 
 // entry puts the numbers together.

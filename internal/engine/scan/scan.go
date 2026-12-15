@@ -32,6 +32,9 @@ type Options struct {
 	// result then says which of them are inside this one. It may have this one
 	// as well.
 	Others map[tree.File]bool
+	// Since are moments, oldest first, in nanoseconds since 1970, for
+	// tree.Grew. Setting them sets Times.
+	Since []int64
 }
 
 // Result is a measured folder.
@@ -102,6 +105,8 @@ func (o Options) Excluded(path string) bool {
 // Run measures the folder or file at path. The error is for a path with nothing to
 // measure. When ctx ends, Run returns what was measured until then.
 func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, error) {
+	// The tree only counts times that the reader asked for.
+	o.Times = o.Times || len(o.Since) > 0
 	top, err := files.Open(path, o.Options)
 	if err != nil {
 		return nil, err
@@ -156,7 +161,7 @@ func Join(top, path string) string {
 
 // run measures what a source has. done is false when a reader did not come back.
 func run(ctx context.Context, path string, src source, o Options, p *Progress) (res *Result, done bool) {
-	s := &scan{path: path, top: tree.File{Dev: src.top.Dev, Ino: src.top.Ino}, o: o, progress: p, tree: tree.New(src.top, tree.Options{KeepLinked: o.Others != nil})}
+	s := &scan{path: path, top: tree.File{Dev: src.top.Dev, Ino: src.top.Ino}, o: o, progress: p, tree: tree.New(src.top, tree.Options{KeepLinked: o.Others != nil, Since: o.Since})}
 	s.ready.L = &s.mu
 	res = &Result{Path: path, Tree: s.tree, File: s.top}
 	p.count(src.top)
@@ -265,7 +270,7 @@ func (s *scan) read(ctx context.Context, src source) (done bool) {
 		s.unused--
 		s.running++
 		go func() {
-			w := worker{scan: s, src: src.reader()}
+			w := worker{scan: s, src: src.reader(), contents: s.tree.Contents()}
 			w.run()
 			w.src.Close()
 			s.mu.Lock()
