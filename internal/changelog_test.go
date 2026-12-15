@@ -32,14 +32,28 @@ func TestTheChangelogIsInShape(t *testing.T) {
 	// what the release is, before its first ### heading: the release page
 	// starts with it.
 	opened := true
+	// unopened says so when the last version's section ends, or comes to a
+	// heading or a link, without that sentence.
+	unopened := func(i int) {
+		if len(versions) > 0 && !opened {
+			t.Errorf("line %d: %s does not say in a sentence what the release is, above its first ### heading", i+1, versions[len(versions)-1])
+			opened = true
+		}
+	}
 	for i, l := range lines {
 		switch {
+		// A link is no sentence, so it comes before the case that takes one.
+		case linkLine.MatchString(l):
+			unopened(i)
+			m := linkLine.FindStringSubmatch(l)
+			links[m[1]] = m[2]
 		case l == "## [Unreleased]":
 			if len(versions) > 0 || unreleased {
 				t.Errorf("line %d: [Unreleased] must come first, once", i+1)
 			}
 			unreleased = true
 		case strings.HasPrefix(l, "## "):
+			unopened(i)
 			m := versionHead.FindStringSubmatch(l)
 			if m == nil {
 				t.Errorf("line %d: %q is not ## [X.Y.Z] - YYYY-MM-DD", i+1, l)
@@ -59,18 +73,13 @@ func TestTheChangelogIsInShape(t *testing.T) {
 		case len(versions) > 0 && !opened && l != "" && !strings.HasPrefix(l, "#"):
 			opened = true
 		case subHead.MatchString(l):
-			if len(versions) > 0 && !opened {
-				t.Errorf("line %d: %s does not say in a sentence what the release is, above its first ### heading", i+1, versions[len(versions)-1])
-				opened = true
-			}
+			unopened(i)
 			if name := subHead.FindStringSubmatch(l)[1]; !knownSubHead[name] {
 				t.Errorf("line %d: ### %s is not a Keep a Changelog heading", i+1, name)
 			}
-		case linkLine.MatchString(l):
-			m := linkLine.FindStringSubmatch(l)
-			links[m[1]] = m[2]
 		}
 	}
+	unopened(len(lines))
 	if !unreleased {
 		t.Error("no [Unreleased] section")
 	}
