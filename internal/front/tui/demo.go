@@ -22,8 +22,10 @@ type Demo struct {
 	// At is when the demo stands, and ticks how many seconds have gone.
 	At    time.Time
 	ticks int
-	// looks counts the looks of the now screen.
-	looks int
+	// looks counts the looks of the now screen, and uploaded is how large the upload that
+	// they see has become.
+	looks    int
+	uploaded int64
 }
 
 // NewDemo returns the demo at a fixed time.
@@ -191,16 +193,18 @@ func (d *Demo) Watch(_ context.Context, path string, o now.Options) (*now.Result
 	// the last second.
 	d.ticks += int(took/time.Second) - 1
 	grew := int64(took/time.Second) * []int64{2, 3, 1, 2, 4, 2}[d.looks%6] * mb
+	// The upload goes on from look to look, and the backup writes a new part in each.
+	d.uploaded += grew / 2
 	r := &now.Result{
 		Disk:   mounts.Disk{Path: path, Mount: "/srv", Type: "ext4", Source: "/dev/sdb1"},
 		Took:   took,
 		Before: mounts.Usage{Used: demoUsed, Free: demoFree},
 		After:  mounts.Usage{Used: demoUsed + grew, Free: demoFree - grew},
 		Files: []now.File{
-			{Path: "/srv/git/lfs/objects/incoming.tmp", New: true, Grew: ledger.Exactly(grew / 2), Disk: grew / 2, By: []now.Proc{{PID: 907, Name: "git-lfs"}}},
+			{Path: "/srv/git/lfs/objects/incoming.tmp", New: d.looks == 1, Grew: ledger.Exactly(grew / 2), Disk: d.uploaded, By: []now.Proc{{PID: 907, Name: "git-lfs"}}},
 			{Path: "/srv/www/logs/access.log", Grew: ledger.Exactly(grew / 4), Disk: 2 * gb, By: java},
 			{Path: "/srv/www/logs/access.log.1", Deleted: true, Grew: ledger.Exactly(grew / 8), Disk: 900 * mb, By: java},
-			{Path: "/srv/backup/daily/2026-12-15/db/part-0001", New: true, Grew: ledger.Exactly(grew / 8), Disk: grew / 8, By: backup},
+			{Path: fmt.Sprintf("/srv/backup/daily/2026-12-15/db/part-%04d", d.looks), New: true, Grew: ledger.Exactly(grew / 8), Disk: grew / 8, By: backup},
 		},
 		Held: []now.File{{Path: "/srv/www/logs/access.log.1", Deleted: true, Disk: 900 * mb, By: java}},
 	}
