@@ -271,7 +271,7 @@ func (m model) mainView() string {
 		return m.page(left, status, m.keys())
 	}
 	// The right pane keeps a cell at the edge, as the header and its rule.
-	lw := m.width * 56 / 100
+	lw := m.width * 55 / 100
 	rw := m.width - lw - 6
 	left, right := m.leftPane(lw, h), m.details(rw, h)
 	body := make([]string, h)

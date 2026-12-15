@@ -801,7 +801,7 @@ func TestTheSentenceIsWhole(t *testing.T) {
 			m := screen(t, w, 40)
 			for range m.rows() {
 				text, _ := m.verdict(mustSelect(t, m))
-				pane := w - w*56/100 - 6
+				pane := w - w*55/100 - 6
 				lines := m.details(pane, 36)
 				got := strings.Join(strings.Fields(ansi.Strip(lines[1])+" "+ansi.Strip(lines[2])), " ")
 				if got != text {
@@ -993,9 +993,9 @@ func TestOtherFilesystemsAreSaid(t *testing.T) {
 // TestTheBarsOfThePaneHaveRoom measures them at the least width that has a pane, and looks
 // for the name of the scale and the share of the selected folder.
 func TestTheBarsOfThePaneHaveRoom(t *testing.T) {
-	for w, least := range map[int]int{100: 10, 120: 19, 160: 30} {
+	for w, least := range map[int]int{100: 11, 120: 20, 160: 30} {
 		m := screen(t, w, 40)
-		lines := m.details(w-w*56/100-6, 36)
+		lines := m.details(w-w*55/100-6, 36)
 		bars := 0
 		for _, l := range lines {
 			if n := strings.Count(ansi.Strip(l), "■"); n > 0 {
