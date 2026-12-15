@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // Tree is a folder a test fills. An operation that fails ends the test, so no
@@ -155,9 +157,7 @@ func (tr *Tree) Settle() {
 	tr.must(err)
 	defer d.Close()
 	// syncfs: this filesystem only, not every disk of the machine.
-	if _, _, errno := syscall.Syscall(sysSyncfs, d.Fd(), 0, 0); errno != 0 {
-		tr.must(errno)
-	}
+	tr.must(unix.Syncfs(int(d.Fd())))
 }
 
 // noise is a stream of bytes that look random and are the same every time.

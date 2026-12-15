@@ -58,9 +58,11 @@ func (d Disk) Usage() (Usage, error) {
 	if err := unix.Statfs(d.Path, &st); err != nil {
 		return Usage{}, err
 	}
-	block := st.Frsize
+	// The sizes are 32 bits wide on a 32-bit machine and 64 on others, so
+	// they are widened before they multiply the counts.
+	block := int64(st.Frsize)
 	if block == 0 {
-		block = st.Bsize
+		block = int64(st.Bsize)
 	}
 	// Free is what an ordinary user can still write. Space kept for root is in
 	// neither number.

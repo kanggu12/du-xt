@@ -24,6 +24,8 @@ vet:
 	go vet $(PKGS)
 	GOOS=darwin go vet $(PKGS)
 	GOOS=windows go vet $(PKGS)
+	# A 32-bit machine has no release, but go install builds there too.
+	GOARCH=386 go vet $(PKGS)
 
 lint:
 	go run $(STATICCHECK) $(PKGS)
