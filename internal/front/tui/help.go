@@ -1,0 +1,142 @@
+package tui
+
+import (
+	"image/color"
+	"math"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/kanggu12/du-xt/internal/front/i18n"
+	"github.com/kanggu12/du-xt/internal/version"
+)
+
+// logoW and logoH are the big logo's size in pixels: six rows of half blocks
+// and thirteen cells, as wsl-spawner's. A cell's half is a little taller
+// than wide, so the disk is drawn a little wider than tall to look round.
+const logoW, logoH = 13, 12
+
+// bigLogo is the chip drawn large: a disk three quarters full. The free
+// quarter is a quiet color: at this size a filled quarter reads better than
+// the chip's outline.
+func (t Theme) bigLogo() []string {
+	// Each pixel is 0 for nothing, 1 for the free quarter, 2 for the full
+	// part.
+	px := make([][]int, logoH)
+	rx, ry := float64(logoW)/2, float64(logoH)/2
+	for y := range px {
+		px[y] = make([]int, logoW)
+		for x := range px[y] {
+			dx, dy := float64(x)+0.5-rx, float64(y)+0.5-ry
+			switch {
+			case math.Hypot(dx/rx, dy/ry) > 1:
+			case dx >= 0 || dy >= 0:
+				px[y][x] = 2
+			default:
+				px[y][x] = 1
+			}
+		}
+	}
+	colors := []color.Color{nil, t.Rule, t.Mark}
+	lines := make([]string, logoH/2)
+	for row := range lines {
+		var b strings.Builder
+		for x := range logoW {
+			top, bottom := px[2*row][x], px[2*row+1][x]
+			s := lipgloss.NewStyle()
+			ch := " "
+			switch {
+			case top == 0 && bottom == 0:
+			case top == bottom:
+				ch, s = "█", s.Foreground(colors[top])
+			case bottom == 0:
+				ch, s = "▀", s.Foreground(colors[top])
+			case top == 0:
+				ch, s = "▄", s.Foreground(colors[bottom])
+			default:
+				// Two colors in one cell: the top as the letter, the bottom
+				// behind it.
+				ch, s = "▀", s.Foreground(colors[top]).Background(colors[bottom])
+			}
+			b.WriteString(s.Render(ch))
+		}
+		lines[row] = b.String()
+	}
+	return lines
+}
+
+// helpLines are the lines of the help screen: the logo and what duxt is, the
+// keys with the command that shows the same, then what the numbers are.
+func (m model) helpLines() []string {
+	t := m.th
+	head := lipgloss.NewStyle().Bold(true).Foreground(t.Muted)
+	logo := t.bigLogo()
+	beside := []string{"", "",
+		lipgloss.NewStyle().Bold(true).Foreground(t.Ink).Render("duxt") + "  " + Fg(t.Muted).Render(version.Short()),
+		Fg(t.Ink).Render(i18n.T("tui.about")), "", ""}
+	var lines []string
+	for i, l := range logo {
+		lines = append(lines, " "+l+"   "+beside[i])
+	}
+	lines = append(lines, "", " "+head.Render(i18n.T("tui.help.keys")))
+	keys := [][3]string{
+		{"↑↓ pgup pgdn", i18n.T("tui.help.select"), ""},
+		{"→ ⏎  ← ⌫", i18n.T("tui.help.open"), "duxt FOLDER"},
+		{"s", i18n.T("tui.help.sort"), ""},
+		{"n", i18n.T("tui.help.now"), "duxt now FOLDER"},
+		{"r", i18n.T("tui.help.again"), ""},
+		{"esc", i18n.T("tui.help.back"), ""},
+		{"q", i18n.T("tui.help.quit"), ""},
+	}
+	// The keys as caps, as in the key line, then what they do and the
+	// command that shows the same.
+	cap := lipgloss.NewStyle().Background(t.Key).Foreground(t.Ink).Bold(true).Padding(0, 1)
+	for _, k := range keys {
+		line := "   " + fit(cap.Render(k[0]), 16) + Fg(t.Ink).Render(k[1])
+		if k[2] != "" {
+			line = "   " + fit(cap.Render(k[0]), 16) + Fg(t.Ink).Render(fit(k[1], 44)) + Fg(t.Muted).Render(k[2])
+		}
+		lines = append(lines, line)
+	}
+	lines = append(lines, "", " "+head.Render(i18n.T("tui.help.numbers")))
+	words := [][2]string{
+		{i18n.T("col.disk"), i18n.T("tui.help.disk")},
+		{i18n.T("tui.col.new"), i18n.T("tui.help.new")},
+		{i18n.T("tui.written"), i18n.T("tui.help.written")},
+		{i18n.T("tui.freed"), i18n.T("tui.help.freed")},
+		{"≥", i18n.T("tui.help.least")},
+		{i18n.T("tui.help.full-word"), i18n.T("tui.help.full")},
+	}
+	for _, w := range words {
+		lines = append(lines, "   "+lipgloss.NewStyle().Bold(true).Foreground(t.Ink).Render(fit(w[0], 16))+Fg(t.Ink).Render(w[1]))
+	}
+	lines = append(lines, "", " "+Fg(t.Muted).Render(i18n.T("tui.help.same")))
+	return lines
+}
+
+// helpView shows the help, scrolled to helpOff when it does not fit.
+func (m model) helpView() string {
+	lines := m.helpLines()
+	h := m.bodyHeight()
+	status := ""
+	if len(lines) > h {
+		h--
+		off := min(m.helpOff, len(lines)-h)
+		lines = lines[off : off+h]
+		status = " " + Fg(m.th.Muted).Render(i18n.T("tui.help.lines", off+1, off+h, len(m.helpLines())))
+	}
+	return m.page(lines, status, m.keys())
+}
+
+// helpScroll moves the help by n lines, within it.
+func (m *model) helpScroll(n int) {
+	most := max(len(m.helpLines())-(m.bodyHeight()-1), 0)
+	m.helpOff = min(max(m.helpOff+n, 0), most)
+}
+
+// small is the line shown when the screen is too small for anything else,
+// cut to the width it has.
+func (m model) small() string {
+	return ansi.Truncate(" "+Fg(m.th.Muted).Render(i18n.T("tui.small")), m.width, "")
+}

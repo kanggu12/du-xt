@@ -1,0 +1,488 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/kanggu12/du-xt/internal/engine/scan"
+	"github.com/kanggu12/du-xt/internal/front/i18n"
+	"github.com/kanggu12/du-xt/internal/front/report"
+)
+
+// screens are the states of the screen, as the keys that reach them.
+var screens = map[string][]string{
+	"main":          nil,
+	"second row":    {"down"},
+	"last row":      {"end"},
+	"open":          {"right"},
+	"open deeper":   {"right", "right", "right"},
+	"back":          {"right", "left"},
+	"by new":        {"s"},
+	"by name":       {"s", "s"},
+	"now":           {"n"},
+	"now and looks": {"n", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait", "wait"},
+	"now and back":  {"n", "esc"},
+	"help":          {"?"},
+	"help scrolled": {"?", "pgdown", "down"},
+	"scan again":    {"r"},
+}
+
+// frameOf draws one frame of the demo.
+func frameOf(t *testing.T, w, h int, dark bool, keys []string) string {
+	t.Helper()
+	frame, err := Snapshot(NewDemo(), "/srv", w, h, dark, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return frame
+}
+
+// TestEveryScreenFits draws every screen at many sizes, in both languages and
+// both themes, and checks what each frame must be: exactly the screen's size,
+// the header on a whole rule, the rule's ┬ above the line between the panes,
+// and the name and the way out always there.
+func TestEveryScreenFits(t *testing.T) {
+	defer i18n.Set(i18n.English)
+	sizes := [][2]int{{40, 12}, {40, 14}, {52, 16}, {64, 16}, {80, 24}, {99, 24}, {100, 24}, {120, 32}, {160, 40}, {160, 14}}
+	for _, lang := range []i18n.Lang{i18n.English, i18n.Korean} {
+		i18n.Set(lang)
+		for name, keys := range screens {
+			for _, size := range sizes {
+				for _, dark := range []bool{true, false} {
+					w, h := size[0], size[1]
+					frame := frameOf(t, w, h, dark, keys)
+					where := func(format string, args ...any) {
+						t.Helper()
+						t.Errorf("%v %s %dx%d dark=%v: "+format, append([]any{lang, name, w, h, dark}, args...)...)
+					}
+					lines := strings.Split(frame, "\n")
+					if len(lines) != h {
+						where("%d lines", len(lines))
+						continue
+					}
+					for i, l := range lines {
+						if n := ansi.StringWidth(l); n != w {
+							where("line %d is %d wide: %q", i, n, ansi.Strip(l))
+						}
+					}
+					plain := make([]string, h)
+					for i, l := range lines {
+						plain[i] = ansi.Strip(l)
+					}
+					if !strings.Contains(plain[0], "◕ duxt") {
+						where("no name in the header: %q", plain[0])
+					}
+					rule := []rune(strings.TrimRight(plain[1], " "))
+					if len(rule) != w-1 || rule[0] != ' ' || strings.Trim(string(rule[1:]), "─┬") != "" {
+						where("the rule under the header is not whole: %q", plain[1])
+					}
+					// Every ┬ has the line between the panes under it, and that
+					// line a ┬ over it, in the same column of cells.
+					if over, under := cellsOf(plain[1], '┬'), cellsOf(plain[2], '│'); !slices.Equal(over, under) {
+						where("┬ at %v, │ at %v", over, under)
+					}
+					// The two sides of the header stand apart, more than the
+					// pieces of one side.
+					if g := headerSides.FindStringSubmatch(plain[0]); g != nil && len(g[1]) < headerGap {
+						where("%d cells between the sides of %q", len(g[1]), plain[0])
+					}
+					// Nothing touches the right edge: the header and its rule
+					// keep a cell there, and so does the body.
+					for i, l := range plain[:h-2] {
+						if !strings.HasSuffix(l, " ") {
+							where("line %d reaches the edge: %q", i, l)
+						}
+					}
+					if !strings.Contains(plain[h-1], "q") {
+						where("no way out on the key line: %q", plain[h-1])
+					}
+				}
+			}
+		}
+	}
+}
+
+// headerSides finds the cells before the first piece of the header's right
+// side, in either language.
+var headerSides = regexp.MustCompile(`\S( +)(\S+ free|\+\S+/s|full in |\S+ 남음|\+\S+/초|\S+ 뒤 가득)`)
+
+// cellsOf are the columns of cells where a letter is in a line.
+func cellsOf(line string, letter rune) []int {
+	var list []int
+	col := 0
+	for _, r := range line {
+		if r == letter {
+			list = append(list, col)
+		}
+		col += ansi.StringWidth(string(r))
+	}
+	return list
+}
+
+// TestASmallScreenSaysSo draws screens too small for anything else.
+func TestASmallScreenSaysSo(t *testing.T) {
+	for _, size := range [][2]int{{39, 30}, {120, 11}, {20, 5}, {1, 1}} {
+		frame := frameOf(t, size[0], size[1], true, nil)
+		lines := strings.Split(frame, "\n")
+		if len(lines) != size[1] {
+			t.Errorf("%v: %d lines", size, len(lines))
+		}
+		for _, l := range lines {
+			if ansi.StringWidth(l) != size[0] {
+				t.Errorf("%v: a line %d wide", size, ansi.StringWidth(l))
+			}
+		}
+		if size[0] >= 30 && !strings.Contains(ansi.Strip(lines[0]), "40×12") {
+			t.Errorf("%v: %q", size, ansi.Strip(lines[0]))
+		}
+	}
+}
+
+// sgr finds the color of each cell of a line.
+var sgr = regexp.MustCompile(`\x1b\[([0-9;:]*)m`)
+
+// colored is the color, as the escape sequence gives it, of each ■ of a line,
+// in order.
+func colored(line string) []string {
+	var cells []string
+	color := ""
+	for len(line) > 0 {
+		if loc := sgr.FindStringSubmatchIndex(line); loc != nil && loc[0] == 0 {
+			color = line[loc[2]:loc[3]]
+			line = line[loc[1]:]
+			continue
+		}
+		r := []rune(line)[0]
+		if r == '■' {
+			cells = append(cells, color)
+		}
+		line = line[len(string(r)):]
+	}
+	return cells
+}
+
+// filled counts the cells of a bar that are not its track.
+func filled(t *testing.T, th Theme, bar []string) int {
+	t.Helper()
+	track := colored(th.Bar(1, 1))[0]
+	n := 0
+	for _, c := range bar {
+		if c != track {
+			n++
+		}
+	}
+	return n
+}
+
+// TestTheBarsOfTheTableShareOneScale reads the bars of the table: each is its
+// folder's share of the open folder, on the same width.
+func TestTheBarsOfTheTableShareOneScale(t *testing.T) {
+	m := screen(t, 120, 40)
+	th := m.th
+	rows := m.rows()
+	whole := least(m.res.Tree.Sizes(m.dir()).Disk)
+	lines := m.leftPane(66, 36)
+	width := 0
+	for i, r := range rows {
+		bar := colored(lines[1+i])
+		if width == 0 {
+			width = len(bar)
+		}
+		if len(bar) != width || width == 0 {
+			t.Fatalf("row %d: a bar of %d cells, the first of %d", i, len(bar), width)
+		}
+		want := int(float64(least(r.sizes.Disk))/float64(whole)*float64(width) + 0.5)
+		if got := filled(t, th, bar); got != want {
+			t.Errorf("%s: %d cells, want %d of %d", r.name, got, want, width)
+		}
+	}
+}
+
+// TestTheGrowthIsAgainstTheSizeNow reads the bars of the details: every
+// period's against the folder's size now, so a longer period is never
+// shorter, and the title says what the scale is.
+func TestTheGrowthIsAgainstTheSizeNow(t *testing.T) {
+	m := screen(t, 120, 40)
+	r, _ := m.selected()
+	lines := m.details(50, 36)
+	now := least(r.sizes.Disk)
+	title := -1
+	for i, l := range lines {
+		if strings.Contains(ansi.Strip(l), "against its "+report.Size(r.sizes.Disk)+" now") {
+			title = i
+		}
+	}
+	if title < 0 {
+		t.Fatalf("no title with the scale in %q", strip(lines))
+	}
+	last := -1
+	for i := range periods {
+		bar := colored(lines[title+1+i])
+		g := least(r.grew[i].New) + least(r.grew[i].Written)
+		want := int(float64(min(g, now))/float64(now)*float64(len(bar)) + 0.5)
+		got := filled(t, m.th, bar)
+		if got != want || got < last {
+			t.Errorf("%v: %d cells, want %d, the period before %d", periods[i], got, want, last)
+		}
+		last = got
+	}
+}
+
+// strip takes the colors out of lines.
+func strip(lines []string) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = ansi.Strip(l)
+	}
+	return out
+}
+
+// screen is the demo's main screen, measured, as a model.
+func screen(t *testing.T, w, h int) model {
+	t.Helper()
+	m := newModel(context.Background(), NewDemo(), "/srv")
+	m.width, m.height = w, h
+	m = step(m, m.measure())
+	if m.res == nil {
+		t.Fatal("not measured")
+	}
+	return m
+}
+
+// press presses keys on a model.
+func press(t *testing.T, m model, keys ...string) (model, tea.Cmd) {
+	t.Helper()
+	var cmd tea.Cmd
+	for _, k := range keys {
+		msg, err := snapshotKey(k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var next tea.Model
+		next, cmd = m.Update(msg)
+		m = next.(model)
+	}
+	return m, cmd
+}
+
+// TestTheKeysMoveAboutTheFolders presses the keys of the main screen.
+func TestTheKeysMoveAboutTheFolders(t *testing.T) {
+	m := screen(t, 120, 32)
+	first := m.rows()[0].name
+	m, _ = press(t, m, "down")
+	if r, _ := m.selected(); r.name == first {
+		t.Error("down did not move")
+	}
+	m, _ = press(t, m, "up", "up")
+	if r, _ := m.selected(); r.name != first {
+		t.Errorf("up past the top: %q", r.name)
+	}
+	m, _ = press(t, m, "right")
+	if m.openPath() != "/srv/"+first || len(m.stack) != 2 {
+		t.Errorf("right opened %q", m.openPath())
+	}
+	m, _ = press(t, m, "left", "left")
+	if m.openPath() != "/srv" {
+		t.Errorf("left went to %q", m.openPath())
+	}
+	// The files directly in a folder open nothing.
+	m, _ = press(t, m, "end", "right")
+	if r, _ := m.selected(); !r.files && len(m.stack) != 2 {
+		t.Errorf("end then right: %q, %d deep", r.name, len(m.stack))
+	}
+	m, _ = press(t, m, "home")
+	for _, order := range []sortBy{byNew, byName} {
+		m.order = order
+		rows := m.rows()
+		for i := 1; i < len(rows); i++ {
+			a, b := rows[i-1], rows[i]
+			switch order {
+			case byNew:
+				if least(a.grew[day].New) < least(b.grew[day].New) {
+					t.Errorf("by new: %s before %s", a.name, b.name)
+				}
+			case byName:
+				if a.files || (a.name > b.name && !b.files) {
+					t.Errorf("by name: %q before %q", a.name, b.name)
+				}
+			}
+		}
+	}
+	// Measured again, the selection is back at the top of the top folder.
+	m.order = byDisk
+	m, _ = press(t, m, "down", "down", "right")
+	m, cmd := press(t, m, "r")
+	m = step(m, cmd)
+	if r, _ := m.selected(); len(m.stack) != 1 || r.name != first {
+		t.Errorf("after r: %d deep at %q", len(m.stack), r.name)
+	}
+	if _, cmd := press(t, m, "q"); cmd == nil {
+		t.Error("q did not quit")
+	} else if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Error("q did not quit")
+	}
+}
+
+// TestTheFilesOfAFolderAreARow checks the row of the files directly in the
+// open folder: what the folder has beyond its folders, which is its files and
+// the folder's own 4K, so that the rows add up to the folder.
+func TestTheFilesOfAFolderAreARow(t *testing.T) {
+	m := screen(t, 120, 32)
+	for _, r := range m.rows() {
+		if r.files {
+			if n, size := least(r.sizes.Inodes), least(r.sizes.Disk); n != 3 || size != 2*gb+4*kb {
+				t.Errorf("%d files of %d bytes, want 3 of %d", n, size, 2*gb+4*kb)
+			}
+			return
+		}
+	}
+	t.Error("no row of files")
+}
+
+// TestTheNarrowScreenSaysTheSentence checks that the details' sentence is
+// on the status line when the details do not fit.
+func TestTheNarrowScreenSaysTheSentence(t *testing.T) {
+	frame := ansi.Strip(frameOf(t, 80, 24, true, nil))
+	if !strings.Contains(frame, "of new files in the last day") {
+		t.Errorf("no sentence:\n%s", frame)
+	}
+}
+
+// TestTheHeaderKeepsWhatMattersMost narrows the header: how soon the disk is
+// full stays longest.
+func TestTheHeaderKeepsWhatMattersMost(t *testing.T) {
+	for w, want := range map[int][]string{
+		120: {"/srv", "18.0G free", "/s", "full in"},
+		70:  {"full in"},
+		52:  {"full in"},
+	} {
+		header := ansi.Strip(strings.Split(frameOf(t, w, 24, true, nil), "\n")[0])
+		for _, s := range want {
+			if !strings.Contains(header, s) {
+				t.Errorf("%d: %q has no %q", w, header, s)
+			}
+		}
+	}
+}
+
+// TestTheNowScreenListsEachLook takes looks and reads them back.
+func TestTheNowScreenListsEachLook(t *testing.T) {
+	frame := ansi.Strip(frameOf(t, 120, 40, true, []string{"n", "wait", "wait"}))
+	for _, s := range []string{"grew", "git-lfs", "Each look", "/s"} {
+		if !strings.Contains(frame, s) {
+			t.Errorf("no %q in\n%s", s, frame)
+		}
+	}
+	if n := strings.Count(frame, "15:02:"); n != 3 {
+		t.Errorf("%d looks, want 3:\n%s", n, frame)
+	}
+	back := ansi.Strip(frameOf(t, 120, 40, true, []string{"n", "wait", "esc"}))
+	if !strings.Contains(back, "backup/") || strings.Contains(back, "Each look") {
+		t.Errorf("esc did not go back:\n%s", back)
+	}
+}
+
+// TestHelpScrolls scrolls the help on a short screen, and stops at its ends.
+func TestHelpScrolls(t *testing.T) {
+	top := ansi.Strip(frameOf(t, 100, 14, true, []string{"?"}))
+	if !strings.Contains(top, "lines 1–") {
+		t.Fatalf("no place in the help:\n%s", top)
+	}
+	end := ansi.Strip(frameOf(t, 100, 14, true, []string{"?", "pgdown", "pgdown", "pgdown", "down"}))
+	if !strings.Contains(end, "duxt grew") {
+		t.Errorf("the end of the help is not shown:\n%s", end)
+	}
+	// At the end, one line up moves at once: the place stopped at the end.
+	far := []string{"?", "pgdown", "pgdown", "pgdown", "pgdown", "pgdown"}
+	if ansi.Strip(frameOf(t, 100, 14, true, append(far, "up"))) == ansi.Strip(frameOf(t, 100, 14, true, far)) {
+		t.Error("up at the end of the help did not move")
+	}
+	if back := ansi.Strip(frameOf(t, 100, 14, true, []string{"?", "pgdown", "pgup", "up"})); back != top {
+		t.Errorf("back up is not the top:\n%s", back)
+	}
+}
+
+// TestAWrongKeyIsSaid names a key the snapshot does not know.
+func TestAWrongKeyIsSaid(t *testing.T) {
+	if _, err := Snapshot(NewDemo(), "/srv", 80, 24, true, []string{"ctrl+nothing"}); err == nil {
+		t.Error("no error")
+	}
+}
+
+// failing is a backend whose scan fails.
+type failing struct{ *Demo }
+
+// Scan fails.
+func (failing) Scan(context.Context, string, scan.Options, *scan.Progress) (*scan.Result, error) {
+	return nil, errors.New("open /srv: permission denied")
+}
+
+// TestAFailedScanIsSaid shows the error of a scan.
+func TestAFailedScanIsSaid(t *testing.T) {
+	frame, err := Snapshot(failing{NewDemo()}, "/srv", 80, 24, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(ansi.Strip(frame), "permission denied") {
+		t.Errorf("the error is not shown:\n%s", ansi.Strip(frame))
+	}
+}
+
+// TestTheFirstFrameComesBeforeAnything draws the screen as a terminal first
+// shows it, before any message: no scan, no disk, no size.
+func TestTheFirstFrameComesBeforeAnything(t *testing.T) {
+	m := newModel(context.Background(), NewDemo(), "/srv")
+	if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, "Measuring /srv") {
+		t.Errorf("the first frame:\n%s", frame)
+	}
+	for _, mode := range []mode{modeMain, modeNow, modeHelp} {
+		m.mode = mode
+		_ = m.View()
+	}
+}
+
+// TestTheScanShowsItsProgress draws the screen while a scan runs.
+func TestTheScanShowsItsProgress(t *testing.T) {
+	m := newModel(context.Background(), NewDemo(), "/srv")
+	m.width, m.height = 100, 24
+	_ = m.measure()
+	m.progress.Inodes.Store(1234)
+	frame := ansi.Strip(m.View().Content)
+	if !strings.Contains(frame, "Measuring /srv") || !strings.Contains(frame, "1,234") {
+		t.Errorf("no progress:\n%s", frame)
+	}
+}
+
+// TestTheMachineIsMeasured opens the screen's model on a real folder.
+func TestTheMachineIsMeasured(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"big/inner", "small"} {
+		if err := os.MkdirAll(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "big/inner/f"), make([]byte, 256<<10), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	frame, err := Snapshot(Machine{}, dir, 120, 30, true, []string{"right"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := ansi.Strip(frame)
+	if !strings.Contains(plain, "inner/") || !strings.Contains(plain, filepath.Base(dir)+"/big") {
+		t.Errorf("the folder is not shown:\n%s", plain)
+	}
+	// It was made a moment ago, so it is new.
+	if !strings.Contains(plain, "+256K") && !strings.Contains(plain, "+260K") {
+		t.Errorf("what is new is not shown:\n%s", plain)
+	}
+}
