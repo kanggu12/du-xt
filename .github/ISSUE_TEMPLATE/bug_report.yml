@@ -1,0 +1,32 @@
+name: Bug report
+description: A size, a growth or a program that duxt got wrong, or something that does not work as the docs say.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command, what you expected, and what happened instead. For a wrong size, what `du -s` says for the same folder.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: What duxt wrote, on stdout and stderr. Replace a private path with any placeholder.
+      render: text
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`duxt doctor FOLDER`"
+      description: For the folder it went wrong in.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: duxt v0.1.0, Ubuntu 24.04, ext4 (findmnt -T FOLDER)
+    validations:
+      required: true
