@@ -70,6 +70,10 @@ func newDiff(s streams) *cobra.Command {
 					return usageError{err}
 				}
 			}
+			// A folder that is not there has no scan to offer either.
+			if _, err := os.Stat(paths[0]); err != nil {
+				return err
+			}
 			if name, passed, err = savedScan(top, at); err != nil {
 				return err
 			}

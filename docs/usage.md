@@ -25,27 +25,29 @@ another:
   <img alt="The duxt screen on a made-up server's /srv: the folders by size on the left with what each made in the last day, and on the right the selected folder, backup, with its space, its growth over time and the folders in it." src="assets/screen-light.png">
 </picture>
 
-On the left is the open folder, the largest first. NEW 1D is the space of the files made in the last day, and the bar
-is each entry's share of the open folder, with what is new in blue. Under the table are the folders that grew in the last
-day, each followed down to where nearly all of its growth is, as `duxt grew` shows them: the new files, and the older ones
-that were written to, which grew by their size at most (`≤`).
+On the left is the open folder, the largest first. NEW 1D is the space of the files made in the last day, and the bar is
+each entry's share of the open folder, with what is new in blue. Under the table are the folders that grew in the last
+day, each followed down to where nearly all of its growth is, as `duxt grew` shows them: the new files, and the older
+ones that were written to, which grew by their size at most (`≤`).
 
 On the right is the selected entry: a sentence on what it grew, its space, what it grew in the last hour, day, week,
-month and year with each bar against its size now, and the largest folders in it. On a screen narrower than 100 cells
-the right side is left out, and its sentence is on the status line.
+month and year with each bar against its size now, and the largest folders in it. The row of the files right in the open
+folder has its largest files there, by name. On a screen narrower than 100 cells the right side is left out: its
+sentence is on the status line, and the files are under the table.
 
 The header has the folder that is open, the free space of the filesystem, how fast it filled in the last ten seconds,
-and when it is full at that rate, if that is within two days. The folders are those of that filesystem too: the screen
-leaves out other filesystems mounted inside, as `du -x` does, so `duxt browse /` shows the root disk without `/proc` or
-a network share. `--cross-file-system` goes into them. On Btrfs every subvolume is a filesystem of its own here, as for
-`du -x`, so `/home` and snapshots are left out of `/`, while the free space is that of the whole disk.
+and when it is full, if that is within a day at the lower rate of the last ten seconds and the last minute. With no
+space free it says `full`. The folders are those of that filesystem too: the screen leaves out other filesystems mounted
+inside, as `du -x` does, so `duxt browse /` shows the root disk without `/proc` or a network share, and the status line
+says how many were left out. `--cross-file-system` goes into them. On Btrfs every subvolume is a filesystem of its own
+here, as for `du -x`, so `/home` and snapshots are left out of `/`, while the free space is that of the whole disk.
 
 | Key | What it does | The same as |
 |:---|:---|:---|
 | ↑ ↓, PgUp, PgDn, Home, End | select | |
 | → or Enter, ← or Backspace | open a folder, go back up | `duxt folder` |
 | s | sort by space, by what is new, or by name | |
-| n | what grows the disk now, with a new look every 3 seconds | `duxt now folder` |
+| n | what fills the disk now, with a new look every 3 seconds | `duxt now folder` |
 | r | measure again, and come back to the folder that is open | |
 | ? | the keys, and what the numbers are | |
 | Esc, while it measures | show what was measured so far; while it measures again, keep the scan before | `--time-limit` |
@@ -73,13 +75,15 @@ terminal, `duxt browse` ends with an error, and `duxt` writes lines as du does.
 | LENGTH | the length of its files; more than DISK for files with holes, and less for many small ones |
 | FREED | the space that removing it frees; shown when that is less than DISK for some entry |
 | ITEMS | the number of files and folders |
+| bar and % | its share of the folder, by DISK |
 
 `-x` leaves out other disks mounted inside, so `duxt -x /` shows the root disk alone.
 
-In a narrow terminal the names come first: the bar leaves, and then ITEMS, LENGTH and FREED. A path that is still too
-long loses its middle.
+In a narrow terminal the names come first: the bar leaves, and then ITEMS, LENGTH, FREED and the percentage. A path that
+is still too long loses its middle.
 
-The words follow the locale, in English or Korean. `DUXT_LANG=en` or `ko` sets them.
+The words follow the locale, in English or Korean. `DUXT_LANG=en` or `ko` sets them. The reasons that the system gives,
+such as `permission denied`, stay in English.
 
 ## As du
 
@@ -114,7 +118,8 @@ A folder with the name of a command is given as `./check`.
 
 ## What could not be read
 
-A size with `≥` in front is the least it can be: part of the folder could not be read, or the scan was stopped. Lines in
+A size with `≥` in front is the least it can be: part of the folder could not be read, or the scan was stopped. A file
+that says it takes more space than any disk has is left out, and the sizes above it have the mark as well. Lines in
 du's format have the bare number, as with du. In both cases the reasons are on stderr and the exit code is 1.
 
 `--errors` lists everything that could not be read. Without it, the first five are listed.
@@ -152,8 +157,8 @@ Deleted files that programs still hold open take 2.0G. It comes back when they c
 |:---|:---|
 | GREW | how much the file grew in the watch |
 | DISK | its space on disk at the end |
-| BY | the program that wrote it, and how many more did; a program that only reads it is not named |
-| NAME | the path the program sees |
+| BY | the program that wrote it, and how many more did; a program that only reads it is not named, and one that ended before it was looked up is `?` |
+| NAME | where the file is at the end |
 
 How it watches:
 
@@ -170,8 +175,9 @@ filesystem itself counts, as `df` does. What they do not explain was written by 
 looks, or freed by files deleted in the watch.
 
 A file deleted while a program holds it open takes space until the program closes it, and no folder shows it, so du
-cannot find it. A program in a container sees its own files, and its path is marked `(in a container)`. Containers
-that keep their changes on the disk, as Docker's overlay storage does, count as the disk.
+cannot find it. A program in a container, or a service with a `/tmp` of its own, sees its files at other paths. The
+table has the path here, or where there is none the path in the container, marked `(in a container)`. Containers that
+keep their changes on the disk, as Docker's overlay storage does, count as the disk.
 
 `--for` takes `30s`, `2m` and the like, at least a second. Ctrl-C ends the watch early and shows what was seen.
 
@@ -279,7 +285,7 @@ $ duxt by owner /srv
 
 A file with several names counts once, so the owners together have what the folder has. The names come from
 `/etc/passwd` and `/etc/group`, and then from `getent`, which knows the users of a directory such as LDAP. An owner
-without a name, as 1003 here, is shown by its number. The scan takes the same options as `duxt folder`.
+without a name, as 1003 here, is shown by its number. The scan takes the options of one, such as `-x` and `--exclude`.
 
 ## What duxt can see
 

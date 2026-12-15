@@ -75,7 +75,13 @@ func (m model) helpLines() []string {
 	logo := t.bigLogo()
 	beside := []string{"", "",
 		lipgloss.NewStyle().Bold(true).Foreground(t.Ink).Render("duxt") + "  " + Fg(t.Muted).Render(version.Short()),
-		Fg(t.Ink).Render(i18n.T("tui.about")), "", ""}
+		"", "", ""}
+	// Beside the logo, in as many lines as it takes.
+	for i, l := range strings.Split(ansi.Wordwrap(i18n.T("tui.about"), max(m.width-logoW-6, 20), ""), "\n") {
+		if 3+i < len(beside) {
+			beside[3+i] = Fg(t.Ink).Render(l)
+		}
+	}
 	var lines []string
 	for i, l := range logo {
 		lines = append(lines, " "+l+"   "+beside[i])
@@ -103,7 +109,8 @@ func (m model) helpLines() []string {
 	}
 	for _, k := range keys {
 		line := "   " + fit(cap.Render(fit(k[0], widest)), 16) + Fg(t.Ink).Render(k[1])
-		if k[2] != "" {
+		// The commands have a column of their own, where there is room for it.
+		if k[2] != "" && 3+16+44+ansi.StringWidth(k[2]) < m.width {
 			line = "   " + fit(cap.Render(fit(k[0], widest)), 16) + Fg(t.Ink).Render(fit(k[1], 44)) + Fg(t.Muted).Render(k[2])
 		}
 		lines = append(lines, line)

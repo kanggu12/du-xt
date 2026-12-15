@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kanggu12/du-xt/internal/core/units"
 	"github.com/kanggu12/du-xt/internal/core/visible"
@@ -78,15 +79,19 @@ func (m model) lookTable(rows int) []string {
 	}}.Add(m.watch)
 	var body []string
 	for i, l := range strings.Split(strings.TrimRight(b.String(), "\n"), "\n") {
-		// The sentences come without a color of their own.
-		if !strings.Contains(l, "\x1b[") {
-			style := Fg(t.Ink)
-			if i == 0 {
-				style = style.Bold(true)
-			}
-			l = style.Render(l)
+		// The sentences come without a color of their own, and go on in another line
+		// where they are too long.
+		if strings.Contains(l, "\x1b[") {
+			body = append(body, " "+l)
+			continue
 		}
-		body = append(body, " "+l)
+		style := Fg(t.Ink)
+		if i == 0 {
+			style = style.Bold(true)
+		}
+		for _, part := range strings.Split(ansi.Wordwrap(l, m.width-2, ""), "\n") {
+			body = append(body, " "+style.Render(part))
+		}
 	}
 	return body
 }

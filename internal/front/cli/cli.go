@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/charmbracelet/x/term"
@@ -102,11 +103,11 @@ func run(args []string, s streams) int {
 	// The second Ctrl-C ends the program at once.
 	context.AfterFunc(ctx, stop)
 
-	root := newRoot(s)
+	root := newRoot(s, args)
 	root.SetArgs(args)
 	root.SetOut(s.out)
 	root.SetErr(s.err)
-	err := root.ExecuteContext(ctx)
+	c, err := root.ExecuteContextC(ctx)
 	var code exitError
 	var wrong usageError
 	switch {
@@ -117,14 +118,14 @@ func run(args []string, s streams) int {
 	}
 	fmt.Fprintln(s.err, "duxt:", describe(err))
 	if errors.As(err, &wrong) {
-		fmt.Fprintln(s.err, i18n.T("usage.try"))
+		fmt.Fprintln(s.err, i18n.T("usage.try", c.CommandPath()))
 		return exitUsage
 	}
 	return exitIncomplete
 }
 
-// newRoot builds the command and everything under it.
-func newRoot(s streams) *cobra.Command {
+// newRoot builds the command and everything under it, for the words of a command line.
+func newRoot(s streams, args []string) *cobra.Command {
 	var o duOptions
 	root := &cobra.Command{
 		Use:     "duxt [folder ...]",
@@ -142,7 +143,7 @@ func newRoot(s streams) *cobra.Command {
 	o.flags(root)
 	root.SetVersionTemplate("duxt {{.Version}}\n")
 	// Only a wrong option reaches this: every other error comes from RunE.
-	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error { return usage(wrongOption(root, c, err)) })
+	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error { return usage(wrongOption(root, c, args, err)) })
 	// The completion command is left out until there is a release to install.
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.AddCommand(newBrowse(s), newNow(s), newGrew(s), newSave(s), newDiff(s), newBy(s), newCheck(s), newDoctor(s), newVersion())
@@ -150,7 +151,7 @@ func newRoot(s streams) *cobra.Command {
 	root.InitDefaultHelpCmd()
 	for _, c := range root.Commands() {
 		if c.Name() == "help" {
-			c.Short = i18n.T("help.help")
+			c.Short, c.Run, c.RunE = i18n.T("help.help"), nil, help
 		}
 		c.DisableFlagsInUseLine = true
 		c.InitDefaultHelpFlag()
@@ -161,6 +162,16 @@ func newRoot(s streams) *cobra.Command {
 	root.DisableFlagsInUseLine = true
 	root.SetUsageTemplate(usagePage())
 	return root
+}
+
+// help is `duxt help COMMAND`. cobra's own shows the main page for a command that is not
+// there.
+func help(c *cobra.Command, args []string) error {
+	about, rest, err := c.Root().Find(args)
+	if err != nil || len(rest) > 0 {
+		return usage(i18n.T("usage.no-command", visible.Text(strings.Join(args, " "))))
+	}
+	return about.Help()
 }
 
 // usagePage is cobra's page of usage with the words of the language in use.
@@ -182,8 +193,8 @@ func usagePage() string {
 `
 }
 
-// wrongOption says what is wrong with an option.
-func wrongOption(root, c *cobra.Command, err error) string {
+// wrongOption says what is wrong with an option on a command line.
+func wrongOption(root, c *cobra.Command, args []string, err error) string {
 	var none *pflag.NotExistError
 	var bare *pflag.ValueRequiredError
 	var bad *pflag.InvalidValueError
@@ -195,7 +206,8 @@ func wrongOption(root, c *cobra.Command, err error) string {
 			option, known = "-"+name, len(name) == 1 && root.Flags().ShorthandLookup(name) != nil
 		}
 		// duxt -s now: the word was taken for the command, and may be a folder.
-		if c != root && known {
+		word := slices.Index(args, c.Name())
+		if c != root && known && slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "-") }) < word {
 			return i18n.T("usage.no-option-of", c.Name(), option, c.Name(), c.Name())
 		}
 		return i18n.T("usage.no-option", option)
@@ -207,6 +219,9 @@ func wrongOption(root, c *cobra.Command, err error) string {
 		return i18n.T("usage.needs-value", option)
 	case errors.As(err, &bad):
 		f := bad.GetFlag()
+		if f.Value.Type() == "bool" {
+			return i18n.T("usage.bad-value", "--"+f.Name, errors.New(i18n.T("usage.no-value")))
+		}
 		option := "--" + f.Name
 		if f.Shorthand != "" {
 			option = "-" + f.Shorthand + ", " + option

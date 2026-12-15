@@ -27,7 +27,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screen-dark.png">
-  <img alt="The duxt screen on a made-up server's /srv. The header says 18.0G is free, the disk fills at 2.0M a second, and it is full in 2 hours. On the left, the folders by size with what each made in the last day: backup has 148G, 41.0G of it new. Under them, where the new files are: backup/daily/2026-12-14/db, git/lfs/incoming, tmp and www/uploads/2026-12. On the right, backup: its space, its growth over the last hour, day, week, month and year, each bar against its 148G now, and the four folders in it." src="docs/assets/screen-light.png">
+  <img alt="The duxt screen on a made-up server's /srv. The header says 18.0G is free, the disk fills at 2.0M a second, and it is full in 2 hours. On the left, the folders by size with what each made in the last day: backup has 148G, 41.0G of it new. Under them, what grew in the last day: backup/daily/2026-12-14/db, git/lfs/objects, tmp and www among others. On the right, backup: its space, its growth over the last hour, day, week, month and year, each bar against its 148G now, and the four folders in it." src="docs/assets/screen-light.png">
 </picture>
 
 When a disk fills up, the question is what is new. duxt shows the folders by size with what each made in the last day,
@@ -78,7 +78,7 @@ With Go, `go install github.com/kanggu12/du-xt/cmd/duxt@latest` builds it from s
   or moved.
 - **For scripts.** du's lines and common options, `--json`, `--csv` and `--prom`, and exit codes that tell "over the
   limit" from "could not measure".
-- **Light.** It changes nothing it measures, opens no connection of its own, and keeps one size for each folder.
+- **Light.** It changes nothing it measures and opens no connection of its own.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/now-dark.png">

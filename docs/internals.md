@@ -77,8 +77,8 @@ reader for each CPU, from 4 to 16, and `-j` sets the number; the first starts th
 them.
 
 A folder that goes on after the first buffer of names, about 1,000 of them, is a large one. Its reader shares the names
-of each further buffer out among as many helpers as there are readers without a folder, and passes the answers on in
-their order. With the helpers there are never more at work than `-j` allows.
+of each further buffer out among helpers, and passes the answers on in their order. A helper starts only while fewer
+than `-j` readers and helpers are at work.
 
 A folder that has folders in it stays open until each of them was opened from it, by name and without following a
 symbolic link. So a scan finds them when a folder above gets another name meanwhile, as an unpacking program or a log
@@ -86,7 +86,8 @@ rotation gives it, and nobody can lead it elsewhere by replacing a folder with a
 the folder whose name was listed, by device and inode number: two folders that change places would be one counted twice
 and one left out. Where another one has the name, or none, the folder is looked for by its inode number. The time for
 that is limited to a quarter of the scan's, as a large folder can be deleted while it is read. One that is not found in
-time may be anywhere, and the size is marked `≥`.
+time may be anywhere, and the size is marked `≥`. A folder that moves into one that was read before is missed, and looks
+as if it was deleted.
 
 That takes a file descriptor for each folder with others waiting in it. Up to 32 fit in the table that a program starts
 with. A scan that takes longer than 0.1 seconds and needs more makes room for 8,192, or a quarter of the limit for open

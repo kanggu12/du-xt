@@ -560,3 +560,46 @@ func TestFoldersAreReadSideBySide(t *testing.T) {
 		t.Error("not done")
 	}
 }
+
+// TestLargestNamesTheFilesOfOneFolder lists the largest files right in a folder, in order,
+// and none of those further down.
+func TestLargestNamesTheFilesOfOneFolder(t *testing.T) {
+	tr := fstree.New(t)
+	for i := range 2500 {
+		tr.File(fmt.Sprintf("a-name-that-is-not-too-short-%04d", i), int64(i%50)*4096)
+	}
+	tr.File("sub/larger", 900_000)
+	tr.File("biggest", 800_000)
+	tr.File("left out.tmp", 850_000)
+	tr.Settle()
+	got, err := Largest(t.Context(), tr.Path, 3, Options{Exclude: pattern.New([]string{"*.tmp"})})
+	if err != nil || len(got) != 3 {
+		t.Fatalf("%v, %v", got, err)
+	}
+	for i, want := range []string{"biggest", "a-name-that-is-not-too-short-0049", "a-name-that-is-not-too-short-0099"} {
+		if got[i].Name != want || got[i].Disk < 49*4096 || time.Since(got[i].Born) > time.Hour {
+			t.Errorf("%d: %+v, want %s", i, got[i], want)
+		}
+	}
+	if _, err := Largest(t.Context(), filepath.Join(tr.Path, "nothing"), 3, Options{}); !errors.Is(err, syscall.ENOENT) {
+		t.Errorf("a folder that is not there: %v", err)
+	}
+}
+
+// TestPlacesOfOtherFilesystemsAreCounted stays on the filesystem of /proc, in which others
+// are mounted on most machines, and on one with none.
+func TestPlacesOfOtherFilesystemsAreCounted(t *testing.T) {
+	tr := fstree.New(t)
+	tr.File("a/file", 1)
+	res, err := Run(t.Context(), tr.Path, Options{Options: files.Options{OneFilesystem: true}}, &Progress{})
+	if err != nil || len(res.Elsewhere) != 0 {
+		t.Errorf("%v, %v", res.Elsewhere, err)
+	}
+	if _, err := os.Stat("/dev/pts/ptmx"); err != nil {
+		t.Skip("nothing is mounted in /dev here")
+	}
+	res, err = Run(t.Context(), "/dev", Options{Options: files.Options{OneFilesystem: true}}, &Progress{})
+	if err != nil || res.Elsewhere[tree.Top] == 0 {
+		t.Errorf("/dev: %v, %v", res.Elsewhere, err)
+	}
+}

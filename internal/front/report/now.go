@@ -70,15 +70,19 @@ func (t NowTable) Add(r *now.Result) {
 		fmt.Fprintln(t.W, i18n.T("now.same", where, took))
 	}
 
-	// The deleted files that are still held have a third of the rows.
+	if r.After.Free <= 0 {
+		fmt.Fprintln(t.W, i18n.T("now.is-full"))
+	}
+	// The deleted files that are still held have the rows that the files leave, and a
+	// third of them at least.
+	rows := nowRows(r.Files)
 	held, files := len(r.Held), t.Rows
 	if t.Rows > 0 {
-		if most := max(t.Rows/3, 2); held > most+1 {
+		if most := max(t.Rows/3, t.Rows-len(rows), 2); held > most+1 {
 			held = most
 		}
 		files = max(t.Rows-held, 3)
 	}
-	rows := nowRows(r.Files)
 	if len(rows) > 0 {
 		shown := rows
 		if files > 0 && len(rows) > files+1 {
@@ -137,7 +141,8 @@ func (t NowTable) notes(r *now.Result, a ledger.Account) {
 	// There is nothing above to speak of.
 	case len(r.Files) == 0:
 		lines = append(lines, i18n.T("now.found-none", units.Show(a.Reported)))
-	case found >= a.Reported:
+	// Two numbers that read the same tell nobody that a block is missing.
+	case found >= a.Reported, units.Show(found) == units.Show(a.Reported):
 		lines = append(lines, i18n.T("now.found-all"))
 	case most >= a.Reported:
 		// The files that are a range can hold the rest.

@@ -14,6 +14,8 @@ import (
 type Backend interface {
 	// Scan measures a folder, as `duxt folder` and `duxt grew` do.
 	Scan(ctx context.Context, path string, o scan.Options, p *scan.Progress) (*scan.Result, error)
+	// Files are the n largest files right in a folder, as `duxt folder` lists them.
+	Files(ctx context.Context, path string, n int) ([]scan.LargestFile, error)
 	// Disk finds the filesystem a folder is on.
 	Disk(path string) (mounts.Disk, error)
 	// Usage is how full it is now.
@@ -47,6 +49,11 @@ func (m Machine) Scan(ctx context.Context, path string, o scan.Options, p *scan.
 		defer cancel()
 	}
 	return scan.Run(ctx, path, opts, p)
+}
+
+// Files lists the largest files right in a folder.
+func (m Machine) Files(ctx context.Context, path string, n int) ([]scan.LargestFile, error) {
+	return scan.Largest(ctx, path, n, m.Options)
 }
 
 // Disk finds the filesystem a folder is on.

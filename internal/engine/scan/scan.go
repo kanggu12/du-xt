@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"maps"
 	pathpkg "path"
 	"runtime"
 	"slices"
@@ -64,6 +65,9 @@ type Result struct {
 	// maxProblems of them. More counts the rest.
 	Problems []Problem
 	More     int
+	// Elsewhere is how many names in a folder are left out with OneFilesystem, as
+	// another filesystem is mounted there. Folders with none are not in it.
+	Elsewhere map[tree.ID]int
 	// Dropped is how many files Options.FilesMost left out.
 	Dropped int
 	// Left is how many known folders were not read because the scan was
@@ -76,7 +80,7 @@ type Problem struct {
 	// Path includes the path of the top.
 	Path string
 	// Names is how many names in the folder could not be measured. It is 0 when
-	// the folder itself could not be read.
+	// the folder itself could not be read, and for a file whose size cannot be.
 	Names int
 	Err   error
 }
@@ -205,6 +209,7 @@ func run(ctx context.Context, path string, src source, o Options, p *Progress) (
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	res.Problems, res.More, res.Met = slices.Clone(s.problems), s.more, slices.Clone(s.met)
+	res.Elsewhere = maps.Clone(s.elsewhere)
 	slices.SortFunc(res.Problems, func(a, b Problem) int {
 		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Names, b.Names))
 	})
@@ -258,9 +263,10 @@ type scan struct {
 	// start starts one more reader. The caller holds mu.
 	start func()
 
-	problems []Problem
-	more     int
-	met      []tree.File
+	problems  []Problem
+	more      int
+	met       []tree.File
+	elsewhere map[tree.ID]int
 }
 
 // shallowTo is the depth down to which folders are read level by level. The top is
@@ -407,6 +413,16 @@ func (s *scan) problem(p Problem) {
 	}
 }
 
+// mounted records that n names in a folder are on other filesystems.
+func (s *scan) mounted(id tree.ID, n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.elsewhere == nil {
+		s.elsewhere = map[tree.ID]int{}
+	}
+	s.elsewhere[id] = n
+}
+
 // meet records that another folder given is inside this one.
 func (s *scan) meet(f tree.File) {
 	s.mu.Lock()
@@ -518,6 +534,10 @@ func (w *worker) folder(j job, found []job) []job {
 			w.ends = append(w.ends, len(w.names))
 			w.files = append(w.files, e.File())
 		}
+		// The sizes lack it, and this says which it is.
+		if e.Disk < 0 {
+			w.problem(Problem{Path: Join(Join(w.path, path), string(e.Name)), Err: files.ErrImpossible})
+		}
 		if f := e.File(); w.o.Others != nil && w.o.Others[f] {
 			w.meet(f)
 		}
@@ -555,6 +575,9 @@ func (w *worker) folder(j job, found []job) []job {
 		return found
 	}
 	here.Keep(len(w.ends))
+	if n := here.Elsewhere(); n > 0 {
+		w.mounted(j.id, n)
+	}
 	w.progress.Inodes.Add(inodes)
 	w.progress.Disk.Add(disk)
 	w.progress.where.Store(&path)

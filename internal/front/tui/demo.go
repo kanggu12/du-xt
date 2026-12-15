@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -154,6 +155,23 @@ func (d *Demo) Disk(path string) (mounts.Disk, error) {
 // The demo's disk is /srv itself, so more of it is used than /srv holds: the filesystem
 // keeps some for itself.
 const demoUsed, demoFree = 304 * gb, 18 * gb
+
+// demoFiles are the largest files right in some folders of the demo, by path. They add up to
+// what the folder has.
+var demoFiles = map[string][]scan.LargestFile{
+	"/srv":          {{Name: "restore-test.img", Disk: 1600 * mb}, {Name: "packages.tar.zst", Disk: 420 * mb}, {Name: "README", Disk: 8 * kb}},
+	"/srv/www/logs": {{Name: "access.log", Disk: 2 * gb}, {Name: "access.log.2.gz", Disk: 410 * mb}, {Name: "error.log", Disk: 280 * mb}, {Name: "access.log.3.gz", Disk: 160 * mb}},
+	"/srv/tmp":      {{Name: "export-2026-12-15.csv", Disk: 512 * mb}, {Name: "core.18233", Disk: 88 * mb}},
+}
+
+// Files lists the files of the demo that have names.
+func (d *Demo) Files(_ context.Context, path string, n int) ([]scan.LargestFile, error) {
+	list := slices.Clone(demoFiles[path])
+	for i := range list {
+		list[i].Born = d.At.Add(-90 * 24 * time.Hour)
+	}
+	return list[:min(n, len(list))], nil
+}
 
 // Usage fills the demo's disk by 2 MB a second of its clock.
 func (d *Demo) Usage(mounts.Disk) (mounts.Usage, error) {

@@ -113,11 +113,12 @@ func layPainted(w io.Writer, width int, columns []column, lines []line, paint Pa
 		}
 		name, note := l.name, l.note
 		if n := room(); width > 0 && ansi.StringWidth(name+note) > n {
-			// The note is short, and says something of its own.
+			// The note is short, and says something of its own. It leaves where
+			// the name would have no room beside it.
 			if left := n - ansi.StringWidth(note); left >= 8 {
 				name = Middle(name, left)
 			} else {
-				name, note = Middle(name+note, n), ""
+				name, note = Middle(name, n), ""
 			}
 		}
 		fmt.Fprintln(w, strings.TrimRight(b.String()+paint.on(rest, name)+paint.on(Note, note), " "))

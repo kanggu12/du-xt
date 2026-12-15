@@ -41,6 +41,9 @@ func (*Folder) Keep(int) {}
 // Leave does nothing.
 func (*Folder) Leave() {}
 
+// Elsewhere is none.
+func (*Folder) Elsewhere() int { return 0 }
+
 // Close does nothing.
 func (*Reader) Close() {}
 

@@ -8,6 +8,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -72,6 +73,13 @@ type (
 		r     *now.Result
 		err   error
 		round int
+	}
+	// filesMsg is the largest files right in a folder of a scan.
+	filesMsg struct {
+		res  *scan.Result
+		dir  tree.ID
+		list []scan.LargestFile
+		err  error
 	}
 	// tickMsg moves the screen's clock.
 	tickMsg time.Time
@@ -258,8 +266,37 @@ func tick(moving bool) tea.Cmd {
 	return tea.Tick(d, func(t time.Time) tea.Msg { return tickMsg(t) })
 }
 
-// Update handles one message.
+// Update takes a message. After it the files of a row that was selected by it are asked for.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.update(msg)
+	m = next.(model)
+	return m, tea.Batch(cmd, m.askFiles())
+}
+
+// askFiles asks for the largest files right in the open folder, once, when their row is
+// selected.
+func (m model) askFiles() tea.Cmd {
+	if m.mode != modeMain || m.res == nil || m.cache == nil {
+		return nil
+	}
+	r, ok := m.selected()
+	if !ok || !r.files {
+		return nil
+	}
+	if _, asked := m.cache.files[r.id]; asked {
+		return nil
+	}
+	m.cache.files[r.id] = nil
+	b, ctx, res := m.b, m.ctx, m.res
+	path := scan.Join(m.res.Path, strings.Join(m.openNames(), "/"))
+	return func() tea.Msg {
+		list, err := b.Files(ctx, path, mostGrown)
+		return filesMsg{res, r.id, list, err}
+	}
+}
+
+// update is Update without the files.
+func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -295,8 +332,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.samples = append(m.samples, sample{msg.at, msg.u.Used, msg.u.Free})
-		// Ten seconds back are enough for a rate, and keep it current.
-		for len(m.samples) > 11 {
+		// The last ten seconds are the rate, and a minute says whether it lasts.
+		for len(m.samples) > 61 {
 			m.samples = m.samples[1:]
 		}
 	case watchedMsg:
@@ -312,6 +349,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// The command changes m, so it is made before m is returned.
 			cmd := m.look()
 			return m, cmd
+		}
+	case filesMsg:
+		if msg.res == m.res {
+			m.cache.files[msg.dir] = &msg
 		}
 	case tickMsg:
 		m.ticks++
@@ -557,6 +598,9 @@ type rowCache struct {
 	// grown are the folders that grew in each, and inside the largest ones.
 	grown  map[tree.ID][]grownRow
 	inside map[tree.ID][]tree.ID
+	// files are the largest files right in a folder, which the scan only adds up.
+	// They are asked for when their row is selected, and nil until they are there.
+	files map[tree.ID]*filesMsg
 }
 
 // rowsKey is one folder in one order.
@@ -580,7 +624,7 @@ func (m model) rowsOf(dir tree.ID) []row {
 	}
 	// Another scan has other folders under the same IDs.
 	if c.res != m.res {
-		*c = rowCache{m.res, map[rowsKey][]row{}, map[tree.ID][]grownRow{}, map[tree.ID][]tree.ID{}}
+		*c = rowCache{m.res, map[rowsKey][]row{}, map[tree.ID][]grownRow{}, map[tree.ID][]tree.ID{}, map[tree.ID]*filesMsg{}}
 	}
 	k := rowsKey{dir, m.order}
 	if r, ok := c.rows[k]; ok {
@@ -653,13 +697,20 @@ func (m model) selected() (row, bool) {
 	return rows[min(m.sel[m.dir()], len(rows)-1)], true
 }
 
-// rate is how fast the disk filled in the last seconds, in bytes a second,
-// and whether that is known.
-func (m model) rate() (float64, bool) {
+// rate is how fast the disk filled in the last ten seconds, in bytes a second, and
+// whether that is known.
+func (m model) rate() (float64, bool) { return m.rateOver(10 * time.Second) }
+
+// rateOver is how fast it filled in a time up to now, or since the screen was opened.
+func (m model) rateOver(back time.Duration) (float64, bool) {
 	if len(m.samples) < 3 {
 		return 0, false
 	}
-	a, b := m.samples[0], m.samples[len(m.samples)-1]
+	b := m.samples[len(m.samples)-1]
+	a := b
+	for i := len(m.samples) - 1; i >= 0 && b.at.Sub(a.at) < back; i-- {
+		a = m.samples[i]
+	}
 	secs := b.at.Sub(a.at).Seconds()
 	if secs < 2 {
 		return 0, false

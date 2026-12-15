@@ -59,7 +59,11 @@ func (t DiffTable) Add(c *Compared) {
 		fmt.Fprintln(t.W, i18n.T("diff.between", at.Format("2006-01-02 15:04"), c.After.At.Local().Format("2006-01-02 15:04")))
 	}
 	if len(c.Changes) == 0 {
-		fmt.Fprintln(t.W, i18n.T("diff.nothing", visible.Text(c.Path)))
+		if DiffComplete(c) {
+			fmt.Fprintln(t.W, i18n.T("diff.nothing", visible.Text(c.Path)))
+		} else {
+			fmt.Fprintln(t.W, i18n.T("diff.nothing-read", visible.Text(c.Path)))
+		}
 		t.notes(c)
 		return
 	}
@@ -109,6 +113,8 @@ func (t DiffTable) notes(c *Compared) {
 		fmt.Fprintln(t.W, i18n.T("diff.options", options(c.Before.Options), options(c.After.Options)))
 	}
 	switch {
+	// There is no number that a mark could be on.
+	case len(c.Changes) == 0:
 	// Only the later scan missed a part: every mark in the table is ≥.
 	case c.Before.Complete && !c.After.Complete:
 		fmt.Fprintln(t.W, i18n.T("table.at-least"))

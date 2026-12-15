@@ -190,10 +190,21 @@ func TestNowTableSaysWhatItLeavesOut(t *testing.T) {
 	}
 	var b strings.Builder
 	NowTable{W: &b, Width: 100, Rows: 9}.Add(r)
-	// Three of the rows are for the held files, the largest first.
-	if out := b.String(); strings.Count(out, "/data/held/") != 3 || !strings.Contains(out, "take 78.0M") || !strings.HasSuffix(out, "\n... and 9 more, 45.0M\n") {
+	// The files that grew have five rows, and the held ones the other four, the
+	// largest first.
+	if out := b.String(); strings.Count(out, "/data/held/") != 4 || !strings.Contains(out, "take 78.0M") || !strings.HasSuffix(out, "\n... and 8 more, 36.0M\n") {
 		t.Errorf("%s", out)
 	}
+	// What is missing is too little to show in the numbers.
+	r.After.Used = r.Before.Used + 10<<20 + 8192
+	if out := table(r, 100); !strings.Contains(out, "The files above explain all of it.") {
+		t.Errorf("%s", out)
+	}
+	r.After = mounts.Usage{Used: r.Before.Used}
+	if out := table(r, 100); !strings.Contains(out, "did not grow in 2 seconds.\nIt is full: no space is free.\n") {
+		t.Errorf("%s", out)
+	}
+	r = watched()
 	r.Files, r.Held = nil, nil
 	if out := table(r, 100); !strings.Contains(out, "No file that was seen explains the 10.0M it grew.") || strings.Contains(out, "above") {
 		t.Errorf("%s", out)

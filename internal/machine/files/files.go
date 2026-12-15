@@ -37,6 +37,9 @@ type Place struct {
 // now.
 var ErrMoved = errors.New("moved or deleted during the scan, or a folder above it was")
 
+// ErrImpossible is for a file that is said to take more space than any disk has.
+var ErrImpossible = errors.New("says it takes more space than any disk has")
+
 // ErrStopped is for a folder that was not read to its end because of Top.Stop.
 var ErrStopped = errors.New("stopped")
 

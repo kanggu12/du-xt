@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -147,8 +148,7 @@ func TestTheTimeUntilFullIsSoon(t *testing.T) {
 		ok   bool
 	}{
 		{100 << 20, 1 << 20, 100 * time.Second, true},
-		{2 * 86400 << 20, 1 << 20, 48 * time.Hour, true},
-		{3 * 86400 << 20, 1 << 20, 0, false},
+		{86400<<20 + 1<<30, 1 << 20, 0, false},
 		{200 << 30, 409.6, 0, false},
 		{10 << 40, 800, 0, false},
 		{1 << 62, 1, 0, false},
@@ -882,5 +882,110 @@ func TestAPathIsCutOnlyForAFullDisk(t *testing.T) {
 	m.width = 120
 	if header := ansi.Strip(m.header()); !strings.Contains(header, "+1.0M/s") || strings.Contains(header, "full in") {
 		t.Errorf("%q", header)
+	}
+}
+
+// TestTheFilesOfARowAreNamed selects the row of the files right in a folder: the largest
+// are listed beside the table, and under it on a narrow screen. A folder whose files cannot
+// be listed says why.
+func TestTheFilesOfARowAreNamed(t *testing.T) {
+	for _, w := range []int{60, 120} {
+		frame := ansi.Strip(frameOf(t, w, 40, true, []string{"end", "up", "up"}))
+		for _, want := range []string{"Largest files", "1.6G", "restore-test.img", "packages.tar.zst", "README"} {
+			if !strings.Contains(frame, want) {
+				t.Errorf("%d wide, no %q in\n%s", w, want, frame)
+			}
+		}
+	}
+	m := screen(t, 120, 40)
+	m, cmd := press(t, m, "end", "up", "up")
+	if r := mustSelect(t, m); !r.files {
+		t.Fatalf("%q is selected", r.name)
+	}
+	if cmd == nil {
+		t.Fatal("the files are not asked for")
+	}
+	// Asked for once, whatever comes meanwhile.
+	if again := m.askFiles(); again != nil {
+		t.Error("asked for again")
+	}
+	m, _ = update(m, filesMsg{res: m.res, dir: tree.Top, err: &fs.PathError{Op: "open", Path: "/srv", Err: errors.New("permission denied")}})
+	if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, "Could not be read: permission denied.") {
+		t.Errorf("%s", frame)
+	}
+	// Those of another scan are left.
+	before := m.cache.files[tree.Top]
+	m, _ = update(m, filesMsg{res: &scan.Result{}, dir: tree.Top})
+	if m.cache.files[tree.Top] != before {
+		t.Error("the files of an older scan are taken")
+	}
+}
+
+// update hands a message to the model.
+func update(m model, msg tea.Msg) (model, tea.Cmd) {
+	next, cmd := m.Update(msg)
+	return next.(model), cmd
+}
+
+// TestAFullDiskIsTheLoudestState draws the header with no space free, and with a program
+// that writes for a few seconds only.
+func TestAFullDiskIsTheLoudestState(t *testing.T) {
+	m := screen(t, 120, 24)
+	m.samples = nil
+	for i := range 12 {
+		m.samples = append(m.samples, sample{time.Unix(int64(i), 0), int64(i) << 20, max(5-int64(i), 0) << 20})
+	}
+	if header := ansi.Strip(m.header()); !strings.HasSuffix(strings.TrimSpace(header), "0 free  ·  full") {
+		t.Errorf("%q", header)
+	}
+	// 100 MB a second for ten seconds, after fifty quiet ones: full in a day at the
+	// rate of the minute, with 1.5 TB free.
+	m.samples = nil
+	for i := range 61 {
+		m.samples = append(m.samples, sample{time.Unix(int64(i), 0), max(int64(i)-50, 0) * 100 << 20, 1500 << 30})
+	}
+	if header := ansi.Strip(m.header()); !strings.Contains(header, "+100M/s") || strings.Contains(header, "full in 4 hours") {
+		t.Errorf("a burst: %q", header)
+	}
+	m.samples = m.samples[50:]
+	if header := ansi.Strip(m.header()); !strings.Contains(header, "full in 4 hours") {
+		t.Errorf("all that is known: %q", header)
+	}
+}
+
+// TestTheSentencesOfTheNowScreenAreWhole reads them at narrow widths in both languages: they
+// go on in the next line.
+func TestTheSentencesOfTheNowScreenAreWhole(t *testing.T) {
+	defer i18n.Set(i18n.English)
+	for _, lang := range []i18n.Lang{i18n.English, i18n.Korean} {
+		i18n.Set(lang)
+		for _, w := range []int{40, 60, 80, 100} {
+			frame := ansi.Strip(frameOf(t, w, 40, true, []string{"n"}))
+			text := strings.Join(strings.Fields(frame), " ")
+			for _, want := range []string{i18n.T("now.held", "900M"), i18n.T("now.found-all")} {
+				if !strings.Contains(text, want) {
+					t.Errorf("%s, %d wide, no %q in\n%s", lang, w, want, frame)
+				}
+			}
+		}
+	}
+}
+
+// TestOtherFilesystemsAreSaid opens a folder in which only other disks are mounted, and one
+// that has folders of its own as well.
+func TestOtherFilesystemsAreSaid(t *testing.T) {
+	tr := tree.New(tree.Entry{Name: []byte("/data"), Folder: true}, tree.Options{Since: moments(time.Now()), Files: true})
+	c := tr.Contents()
+	tr.Fill(tree.Top, &c)
+	tr.Finish(ledger.Interrupted)
+	m := screenOf(t, fixed{NewDemo(), &scan.Result{Path: "/data", Tree: tr, Elsewhere: map[tree.ID]int{tree.Top: 2}}}, 80, 24)
+	frame := ansi.Strip(m.View().Content)
+	for _, want := range []string{"2 other filesystems are mounted in it.", "2 other filesystems left out"} {
+		if !strings.Contains(frame, want) {
+			t.Errorf("no %q in\n%s", want, frame)
+		}
+	}
+	if strings.Contains(frame, "No folders") || strings.Contains(frame, "open") {
+		t.Errorf("%s", frame)
 	}
 }

@@ -184,9 +184,9 @@ func (m model) header() string {
 // leastPlace is the room that a cut path has at least beside the right side.
 const leastPlace = 18
 
-// soon is how near the end of the space has to be for the header to say when. Ten
-// seconds of writing say nothing about a week.
-const soon = 48 * time.Hour
+// soon is how near the end of the space has to be for the header to say when. A minute of
+// writing says nothing about a week.
+const soon = 24 * time.Hour
 
 // status is the right side of the header, the least needed piece first. urgent is set
 // when the last one says how soon the disk is full.
@@ -197,6 +197,11 @@ func (m model) status() (right []string, urgent bool) {
 	}
 	free := m.samples[len(m.samples)-1].free
 	right = []string{Fg(t.Muted).Render(i18n.T("tui.free", units.Show(free)))}
+	bad := lipgloss.NewStyle().Bold(true).Foreground(t.Bad)
+	if free <= 0 {
+		// What duxt is opened for. No rate and no time say more.
+		return append(right, bad.Render(i18n.T("tui.full"))), true
+	}
 	r, ok := m.rate()
 	// The now screen says both of its look, which is another time than the last
 	// ten seconds: two answers to one question help nobody.
@@ -204,9 +209,13 @@ func (m model) status() (right []string, urgent bool) {
 		return right, false
 	}
 	right = append(right, Fg(t.Mark).Render(i18n.T("tui.filling", units.Show(int64(r)))))
+	// At the lower of the two rates: a program that writes for a moment does not fill
+	// the disk, and would make the loudest word of the screen come and go.
+	if longer, ok := m.rateOver(time.Minute); ok {
+		r = min(r, longer)
+	}
 	if left, ok := fullIn(free, r); ok {
-		right = append(right, lipgloss.NewStyle().Bold(true).Foreground(t.Bad).Render(i18n.T("tui.full-in", report.Ago(left))))
-		return right, true
+		return append(right, bad.Render(i18n.T("tui.full-in", report.Ago(max(left, time.Second))))), true
 	}
 	return right, false
 }
@@ -217,11 +226,15 @@ func (m model) openPath() string {
 	if m.res == nil || m.mode == modeScan {
 		return m.shown
 	}
-	var names []string
+	return scan.Join(m.shown, strings.Join(m.openNames(), "/"))
+}
+
+// openNames are the names of the folders open, from the top.
+func (m model) openNames() (names []string) {
 	for _, id := range m.stack[1:] {
 		names = append(names, string(m.res.Tree.Name(id)))
 	}
-	return scan.Join(m.shown, strings.Join(names, "/"))
+	return names
 }
 
 // spinner are the frames of the spinner.
@@ -313,9 +326,16 @@ func (m model) leftPane(w, h int) []string {
 	t := m.th
 	c := tableColumns(w)
 	head := lipgloss.NewStyle().Foreground(t.Muted).Bold(true)
+	rows := m.rows()
+	dir := m.dir()
+	whole := least(m.res.Tree.Sizes(dir).Disk)
+	// The bars are shares of the open folder, which their head says where it fits.
 	bar := ""
 	if c.bar > 0 {
 		bar = strings.Repeat(" ", c.bar+1)
+		if of := i18n.T("tui.of", units.Show(whole)); len(rows) > 0 && ansi.StringWidth(of) <= c.bar {
+			bar = Fg(t.Muted).Render(fit(of, c.bar+1))
+		}
 	}
 	// The column that the rows are sorted by has a mark in the gap behind it.
 	title := func(text string, order sortBy) string {
@@ -325,9 +345,6 @@ func (m model) leftPane(w, h int) []string {
 		return lipgloss.NewStyle().Foreground(t.Ink).Bold(true).Render(text) + Fg(t.Ink).Render("↓")
 	}
 	lines := []string{"  " + title(fitRight(i18n.T("col.disk"), c.size), byDisk) + " " + title(fitRight(i18n.T("tui.col.new"), c.size), byNew) + " " + bar + title(i18n.T("col.name"), byName)}
-	rows := m.rows()
-	dir := m.dir()
-	whole := least(m.res.Tree.Sizes(dir).Disk)
 	if len(rows) == 0 {
 		return append(lines, m.nothing(dir, w)...)
 	}
@@ -350,6 +367,13 @@ func (m model) leftPane(w, h int) []string {
 	// Under the table, where it grew, to the depth one folder holds it, with the
 	// new files in the column of the new ones.
 	if room := h - len(lines) - 2; room >= 2 {
+		// On a narrow screen the files of their row have this place, as there are no
+		// details beside the table.
+		if r, ok := m.selected(); ok && r.files && m.width < wide {
+			if list := m.largestFiles(r.id, w, room+1); len(list) > 0 {
+				return append(append(lines, ""), list...)
+			}
+		}
 		if grown := m.grown(dir, room); len(grown) > 0 {
 			lines = append(lines, "", "  "+Fg(t.Muted).Render(fitRight(i18n.T("tui.written"), c.size))+"  "+Fg(t.Muted).Render(fitRight(i18n.T("tui.new"), c.size))+"  "+head.Render(i18n.T("tui.new-day")))
 			for _, g := range grown {
@@ -384,6 +408,9 @@ func (m model) nothing(dir tree.ID, w int) []string {
 	if m.res.Tree.Missing(dir)&ledger.Interrupted != 0 {
 		return []string{"", "  " + Fg(t.Warn).Render(fit(i18n.T("tui.not-reached"), w-2))}
 	}
+	if n := m.res.Elsewhere[dir]; n > 0 {
+		return []string{"", "  " + Fg(t.Ink).Render(fit(i18n.TN("tui.mounted", n, report.Count(int64(n))), w-2))}
+	}
 	return []string{"", "  " + Fg(t.Muted).Render(fit(i18n.T("tui.empty"), w-2))}
 }
 
@@ -410,14 +437,9 @@ func (m model) refused(dir tree.ID) (why string, ok bool) {
 // what is the matter with it.
 func (m model) failed(path string, err error) []string {
 	t := m.th
-	why := err.Error()
-	// Without the path and the name of the system call that Go puts before it.
-	if e := (*fs.PathError)(nil); errors.As(err, &e) {
-		why = e.Err.Error()
-	}
 	return []string{"",
 		" " + lipgloss.NewStyle().Bold(true).Foreground(t.Ink).Render(report.Middle(visible.Text(path), m.width-3)),
-		" " + Fg(t.Bad).Render(i18n.T("tui.refused", visible.Text(why))),
+		" " + Fg(t.Bad).Render(i18n.T("tui.refused", visible.Text(reason(err)))),
 	}
 }
 
@@ -593,7 +615,9 @@ func (m model) details(w, h int) []string {
 	lines = append(lines, "")
 	// What is in it, the largest first, as far as the pane goes: what
 	// opening it would show.
-	if !r.files {
+	if r.files {
+		lines = append(lines, m.largestFiles(r.id, w, h-1-len(lines)-1)...)
+	} else {
 		lines = append(lines, m.inside(r.id, w, h-1-len(lines)-1)...)
 	}
 	// Where it is, at the bottom of the pane.
@@ -634,6 +658,41 @@ func (m model) inside(id tree.ID, w, n int) []string {
 			Fg(m.th.Ink).Render(report.Middle(visible.Text(string(t.Name(k)))+"/", w-20)))
 	}
 	return lines
+}
+
+// largestFiles lists the largest files right in a folder, in n lines with its title. It is
+// empty until they were read.
+func (m model) largestFiles(id tree.ID, w, n int) []string {
+	t := m.th
+	got := m.cache.files[id]
+	if n < 2 || got == nil || got.err == nil && len(got.list) == 0 {
+		return nil
+	}
+	lines := []string{lipgloss.NewStyle().Bold(true).Foreground(t.Muted).Render(i18n.T("tui.largest"))}
+	if got.err != nil {
+		return append(lines, "  "+Fg(t.Warn).Render(fit(i18n.T("tui.refused", visible.Text(reason(got.err))), w-2)))
+	}
+	since := m.started.Add(-periods[day])
+	for i, f := range got.list {
+		if i == n-1 {
+			break
+		}
+		made := int64(0)
+		if f.Born.After(since) {
+			made = f.Disk
+		}
+		lines = append(lines, "  "+Fg(t.Ink).Render(fitRight(units.Show(f.Disk), 7))+"  "+m.made(made, 7)+"  "+Fg(t.Ink).Render(report.Middle(visible.Text(f.Name), w-20)))
+	}
+	return lines
+}
+
+// reason is an error without the path and the name of the system call that Go puts before
+// it.
+func reason(err error) string {
+	if e := (*fs.PathError)(nil); errors.As(err, &e) {
+		return e.Err.Error()
+	}
+	return err.Error()
 }
 
 // largestIn are the n largest folders in one.
@@ -736,6 +795,14 @@ func (m model) statusLine() string {
 	}
 	tr := m.res.Tree
 	s := i18n.TN("tui.folders", tr.Len(), report.Count(int64(tr.Len()))) + "  ·  " + report.Size(tr.Sizes(tree.Top).Disk)
+	elsewhere := 0
+	for _, n := range m.res.Elsewhere {
+		elsewhere += n
+	}
+	if elsewhere > 0 {
+		s += "  ·  " + i18n.TN("tui.elsewhere", elsewhere, report.Count(int64(elsewhere)))
+	}
+	s += "  ·  " + i18n.T("tui.at", m.started.Format("15:04:05"))
 	line := " " + Fg(t.Muted).Render(s)
 	if note := m.unwhole(); note != "" {
 		line += Fg(t.Muted).Render("  ·  ") + Fg(t.Warn).Render(note)
@@ -767,6 +834,13 @@ func (m model) keys() string {
 			keys = [][2]string{{"r", i18n.T("tui.key.again")}, {"?", i18n.T("tui.key.help")}, {"q", i18n.T("tui.key.quit")}}
 			break
 		}
+		if m.res != nil && len(m.rows()) == 0 {
+			keys = [][2]string{{"n", i18n.T("tui.key.now")}, {"r", i18n.T("tui.key.again")}, {"?", i18n.T("tui.key.help")}, {"q", i18n.T("tui.key.quit")}}
+			if len(m.stack) > 1 {
+				keys = slices.Insert(keys, 0, [2]string{"←", i18n.T("tui.key.back")})
+			}
+			break
+		}
 		keys = [][2]string{{"↑↓", i18n.T("tui.key.select")}, {"→", i18n.T("tui.key.open")}, {"←", i18n.T("tui.key.back")},
 			{"s", i18n.T("tui.key.sort")}, {"n", i18n.T("tui.key.now")}, {"r", i18n.T("tui.key.again")},
 			{"?", i18n.T("tui.key.help")}, {"q", i18n.T("tui.key.quit")}}
@@ -776,7 +850,7 @@ func (m model) keys() string {
 
 // dropOrder is which keys leave the key line first when it does not fit. The
 // help screen lists them all.
-var dropOrder = []string{"↑↓", "r", "s", "←", "?", "→"}
+var dropOrder = []string{"↑↓", "r", "s", "←", "→", "n"}
 
 // keyBar joins keycaps to fit the width, dropping the least needed first.
 func (m model) keyBar(keys [][2]string) string {

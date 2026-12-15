@@ -161,6 +161,15 @@ func TestCommandLines(t *testing.T) {
 		{"-d", exitUsage, "", "-d needs a value"},
 		// The word after the options was taken for the command.
 		{"-sh now", exitUsage, "", "a folder named now is ./now"},
+		{"-j x a", exitUsage, "", "-j is a number of jobs above 0"},
+		{"-j 0 a", exitUsage, "", "above 0"},
+		{"--json=yes a", exitUsage, "", "--json: takes no value"},
+		{"help nonsense", exitUsage, "", "there is no command nonsense"},
+		{"help grew", exitDone, "what grew in the last day", ""},
+		{"grew --since soon a", exitUsage, "", "Try 'duxt grew --help'."},
+		// Here the option stands behind the command.
+		{"now -s a", exitUsage, "", "there is no option -s\nTry"},
+		{"diff gone", exitIncomplete, "", "cannot read gone: no such file"},
 		{"by owner --json gone", exitIncomplete, `"error":"no such file or directory","by":"owner","owners":[]}`, "gone: no such file"},
 		{"check --max=102400 a", exitOver, "a: 104K, over the limit of 102400", ""},
 		{"diff --from gone a", exitIncomplete, "", "gone"},
@@ -587,8 +596,8 @@ func TestTheCommandLineSpeaksKorean(t *testing.T) {
 		{"help doctor", "옵션:"},
 		{"--nothing", "--nothing 옵션은 없습니다"},
 		{"check a", "--max=크기"},
-		{"check --max=lots a", "크기가 아닙니다"},
-		{"diff --since soon a", "때가 아닙니다"},
+		{"check --max=lots a", "크기로 읽을 수 없습니다"},
+		{"diff --since soon a", "언제인지 읽을 수 없습니다"},
 		{"-sh now", "now 명령에는 -s 옵션이 없습니다"},
 		{"browse a", "화면은 터미널에서만 열립니다"},
 	} {

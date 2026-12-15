@@ -22,6 +22,7 @@ import (
 	"github.com/kanggu12/du-xt/internal/engine/scan"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/front/report"
+	"github.com/kanggu12/du-xt/internal/machine/files"
 )
 
 // scanOptions are the options of every command that measures folders.
@@ -54,16 +55,13 @@ func (o *scanOptions) flags(f *pflag.FlagSet) {
 	f.StringArrayVar(&o.exclude, "exclude", nil, i18n.T("help.exclude"))
 	f.StringArrayVarP(&o.excludeFrom, "exclude-from", "X", nil, i18n.T("help.exclude-x"))
 	f.BoolVarP(&o.Follow, "dereference-args", "D", false, i18n.T("help.dereference"))
-	f.IntVarP(&o.Readers, "jobs", "j", 0, i18n.T("help.jobs", scan.DefaultReaders()))
+	f.VarP((*jobsValue)(&o.Readers), "jobs", "j", i18n.T("help.jobs", scan.DefaultReaders()))
 	f.Var((*lengthValue)(&o.limit), "time-limit", i18n.T("help.time-limit"))
 	f.BoolVar(&o.allErrors, "errors", false, i18n.T("help.errors"))
 }
 
 // prepare checks the options and reads the patterns.
 func (o *scanOptions) prepare() error {
-	if o.Readers < 0 {
-		return usage(i18n.T("usage.jobs"))
-	}
 	patterns := o.exclude
 	for _, name := range o.excludeFrom {
 		var b []byte
@@ -172,7 +170,9 @@ func (o *scanOptions) tell(r *scan.Result, s streams, limit bool) {
 		list = list[:few]
 	}
 	for _, p := range list {
-		if p.Names > 0 {
+		if errors.Is(p.Err, files.ErrImpossible) {
+			say(i18n.T("problem.impossible", visible.Text(p.Path)))
+		} else if p.Names > 0 {
 			say(i18n.TN("problem.names", p.Names, report.Count(int64(p.Names)), visible.Text(p.Path), p.Err))
 		} else {
 			say(i18n.T("problem.folder", visible.Text(p.Path), p.Err))
@@ -198,9 +198,6 @@ func (o *scanOptions) tell(r *scan.Result, s streams, limit bool) {
 	why := top.Disk.Why() | top.Apparent.Why()
 	if why&ledger.TooLarge != 0 {
 		say(i18n.T("too-large", path))
-	}
-	if why&ledger.Impossible != 0 {
-		say(i18n.T("impossible", path))
 	}
 }
 

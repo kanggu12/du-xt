@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +27,21 @@ func (v *lengthValue) Set(s string) error {
 // String is empty: the help texts say what the default is.
 func (v *lengthValue) String() string { return "" }
 func (v *lengthValue) Type() string   { return "time" }
+
+// jobsValue is the value of -j.
+type jobsValue int
+
+func (v *jobsValue) Set(s string) error {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 {
+		return errors.New(i18n.T("usage.jobs"))
+	}
+	*v = jobsValue(n)
+	return nil
+}
+
+func (v *jobsValue) String() string { return "" }
+func (v *jobsValue) Type() string   { return "n" }
 
 // sizeValue is an option that takes a size. text is how it was written.
 type sizeValue struct {

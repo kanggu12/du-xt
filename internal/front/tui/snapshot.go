@@ -53,6 +53,11 @@ func Snapshot(b Backend, top string, w, h int, dark bool, keys []string) (string
 			m = step(m, cmd)
 		}
 	}
+	// The files of a row come a moment after it is selected, and a frame waits for them.
+	if r, ok := m.selected(); ok && r.files && m.mode == modeMain {
+		delete(m.cache.files, r.id)
+		m = step(m, m.askFiles())
+	}
 	return m.View().Content, nil
 }
 

@@ -59,6 +59,17 @@ type Folder struct {
 	fd int
 	// left is how many of the folders in it are still to be opened.
 	left atomic.Int32
+	// elsewhere is how many names in it were left out with Options.OneFilesystem.
+	elsewhere int
+}
+
+// Elsewhere is how many names in the folder are places where another filesystem is mounted,
+// and were left out for that.
+func (f *Folder) Elsewhere() int {
+	if f == nil {
+		return 0
+	}
+	return f.elsewhere
 }
 
 // maxKept is the most folders that are kept open, however many files a program may
@@ -684,6 +695,7 @@ func (r *Reader) pass(here *Folder, d []byte, e tree.Entry, err error, each Each
 	}
 	e.Name = name
 	if r.top.opts.OneFilesystem && e.Dev != r.top.Entry.Dev {
+		here.elsewhere++
 		return true
 	}
 	if e.Folder && here.holds(e.File()) {

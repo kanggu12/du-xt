@@ -12,6 +12,7 @@ import (
 	"github.com/kanggu12/du-xt/internal/engine/now"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/front/report"
+	"github.com/kanggu12/du-xt/internal/machine/mounts"
 )
 
 // newNow is `duxt now`.
@@ -41,7 +42,12 @@ func newNow(s streams) *cobra.Command {
 			return usage(i18n.T("usage.for"))
 		}
 		var p now.Progress
-		hide := showWatch(s, &p, paths[0], watch)
+		// The disk is watched, and not the folder alone.
+		disk := paths[0]
+		if d, err := mounts.Find(disk); err == nil && d.Mount != "" {
+			disk = d.Mount
+		}
+		hide := showWatch(s, &p, disk, watch)
 		r, err := now.Run(c.Context(), paths[0], now.Options{For: watch}, &p)
 		hide()
 		if err != nil {
