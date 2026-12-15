@@ -370,3 +370,13 @@ func number(n uint64) int64 {
 	}
 	return int64(n)
 }
+
+// Dated tells whether the filesystem of a folder records when its files were
+// made: statx gives the time only where it does.
+func Dated(path string) (bool, error) {
+	var st unix.Statx_t
+	if err := unix.Statx(unix.AT_FDCWD, path, unix.AT_SYMLINK_NOFOLLOW|unix.AT_NO_AUTOMOUNT, unix.STATX_BTIME, &st); err != nil {
+		return false, err
+	}
+	return st.Mask&unix.STATX_BTIME != 0, nil
+}

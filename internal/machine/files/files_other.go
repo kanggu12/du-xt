@@ -31,3 +31,6 @@ func (*Reader) Read(string, Skip, Each) error { return errors.ErrUnsupported }
 
 // Close does nothing.
 func (*Reader) Close() {}
+
+// Dated fails as Open does.
+func Dated(string) (bool, error) { return false, errors.ErrUnsupported }

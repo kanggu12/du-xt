@@ -1,0 +1,46 @@
+package files
+
+import (
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// Probe is how fast a filesystem answered: the time to list a folder, and the
+// time of each question about one of its names.
+type Probe struct {
+	// List is the time to open the folder and read its names.
+	List time.Duration
+	// Asks are the times of the questions about each name, in the order of
+	// the folder.
+	Asks []time.Duration
+}
+
+// Ask lists a folder and asks about up to most of its names, one at a time, as
+// a scan with one reader would. A network filesystem answers each over the
+// network, so the times are what a scan of it waits for.
+func Ask(path string, most int) (Probe, error) {
+	var p Probe
+	start := time.Now()
+	f, err := os.Open(path)
+	if err != nil {
+		return p, err
+	}
+	defer f.Close()
+	// ReadDir reads the names without asking about each.
+	names, err := f.ReadDir(most)
+	p.List = time.Since(start)
+	// An empty folder ends at once, with nothing more to time.
+	if err != nil && !errors.Is(err, io.EOF) {
+		return p, err
+	}
+	for _, n := range names {
+		t := time.Now()
+		// A name deleted in between is still an answer, and is timed too.
+		_, _ = os.Lstat(filepath.Join(path, n.Name()))
+		p.Asks = append(p.Asks, time.Since(t))
+	}
+	return p, nil
+}
