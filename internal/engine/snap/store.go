@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -84,8 +85,9 @@ type Draft struct {
 	// path is the name it gets, and temp whether it has another until then.
 	path string
 	temp bool
-	// stored is set in the store, where the folder it is in is duxt's own.
-	stored bool
+	// stored is set in the store, where the folder it is in is duxt's own, and over
+	// when there is a file that it is to be copied into.
+	stored, over bool
 }
 
 // drafting starts the name of a draft in the store, and stale is the age at which one
@@ -117,44 +119,105 @@ func (s Store) Create(top string, at time.Time) (*Draft, error) {
 	return &Draft{File: f, path: filepath.Join(dir, at.UTC().Format(stamp)+ext), temp: true, stored: true}, nil
 }
 
-// CreateAt starts the file for a scan under a name of the caller's.
+// CreateAt starts the file for a scan under a name of the caller's. A file that is there
+// keeps its owner, its rights and its other names: what was written is copied into it once
+// it is whole.
 func CreateAt(name string) (*Draft, error) {
 	i, err := os.Stat(name)
 	switch {
 	case err == nil && !i.Mode().IsRegular():
-		// A pipe or a device is written to. It cannot be replaced.
+		// A pipe or a device is written to as it is.
 		f, err := os.OpenFile(name, os.O_WRONLY, 0)
 		return &Draft{File: f, path: name}, err
 	case err == nil:
-		// The file behind a link is replaced, and the link stays.
-		if name, err = filepath.EvalSymlinks(name); err != nil {
-			return nil, err
+		// One that may not be written to stays as it is.
+		old, err := os.OpenFile(name, os.O_WRONLY, 0)
+		if err != nil {
+			return nil, &fs.PathError{Op: "create", Path: name, Err: reason(err)}
 		}
+		old.Close()
+		f, err := beside(name)
+		if errors.Is(err, fs.ErrPermission) {
+			// A file can be writable in a folder that is not.
+			f, err = os.CreateTemp("", drafting+"*")
+		}
+		if err != nil {
+			return nil, &fs.PathError{Op: "create", Path: name, Err: reason(err)}
+		}
+		return &Draft{File: f, path: name, temp: true, over: true}, nil
 	case !errors.Is(err, fs.ErrNotExist):
 		return nil, err
 	}
-	// The program and the time make a name of its own. os.CreateTemp would let
-	// only the owner read it, and this is to be a file as any other.
-	draft := filepath.Join(filepath.Dir(name), fmt.Sprintf("%s%d-%d", drafting, os.Getpid(), time.Now().UnixNano()))
-	f, err := os.OpenFile(draft, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
-	if err != nil && i != nil {
-		// A file can be writable in a folder that is not. Nothing can stand
-		// beside it there, so it is written over.
-		f, err := os.Create(name)
-		return &Draft{File: f, path: name}, err
-	}
-	if e := (*fs.PathError)(nil); errors.As(err, &e) {
-		return nil, &fs.PathError{Op: "create", Path: name, Err: e.Err}
-	}
-	d := &Draft{File: f, path: name, temp: true}
-	if i != nil {
-		// It has the rights of the one it replaces.
-		if err := f.Chmod(i.Mode().Perm()); err != nil {
-			d.Drop()
-			return nil, err
+	// A link that leads to nothing yet gets its file where it points.
+	for range 40 {
+		to, err := os.Readlink(name)
+		if err != nil {
+			break
 		}
+		if !filepath.IsAbs(to) {
+			to = filepath.Join(filepath.Dir(name), to)
+		}
+		name = to
 	}
-	return d, nil
+	f, err := beside(name)
+	if err != nil {
+		return nil, &fs.PathError{Op: "create", Path: name, Err: reason(err)}
+	}
+	return &Draft{File: f, path: name, temp: true}, nil
+}
+
+// beside makes a draft in the folder of a file. The program and the time make a name of its
+// own. os.CreateTemp would let only the owner read it, and this is to be a file as any
+// other.
+func beside(name string) (*os.File, error) {
+	draft := filepath.Join(filepath.Dir(name), fmt.Sprintf("%s%d-%d", drafting, os.Getpid(), time.Now().UnixNano()))
+	return os.OpenFile(draft, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
+}
+
+// reason is the system's own word in an error about a file.
+func reason(err error) error {
+	if e := (*fs.PathError)(nil); errors.As(err, &e) {
+		return e.Err
+	}
+	return err
+}
+
+// copyOver writes a whole draft into the file that is there. What goes past the end of the
+// old scan is written first: a disk that is full says so then, with the old scan as it was,
+// as a reader stops at its end. The rest goes where the file has its space already.
+func (d *Draft) copyOver() error {
+	size, err := d.Seek(0, io.SeekEnd)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(d.path, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	i, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	old := min(i.Size(), size)
+	part := func(from, to int64) error {
+		_, err := io.Copy(io.NewOffsetWriter(f, from), io.NewSectionReader(d.File, from, to-from))
+		return err
+	}
+	if err = part(old, size); err == nil {
+		err = f.Sync()
+	}
+	if err != nil {
+		f.Truncate(i.Size())
+		return err
+	}
+	if err := part(0, old); err != nil {
+		return err
+	}
+	if err := f.Truncate(size); err != nil {
+		return err
+	}
+	return f.Sync()
 }
 
 // named is an error of the draft with the name that the file was to get. Its own is
@@ -179,6 +242,14 @@ func (d *Draft) Write(b []byte) (int, error) {
 func (d *Draft) Keep() (string, error) {
 	if !d.temp {
 		return d.path, d.Close()
+	}
+	if d.over {
+		err := d.copyOver()
+		d.Drop()
+		if err != nil {
+			return "", &fs.PathError{Op: "write", Path: d.path, Err: reason(err)}
+		}
+		return d.path, nil
 	}
 	// What was written is on the disk before it has its name, so a crash leaves
 	// a whole file or a draft. A full disk can say so only here.

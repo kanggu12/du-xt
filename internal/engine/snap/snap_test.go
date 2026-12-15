@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -596,6 +597,49 @@ func TestAFailedSaveHarmsNothing(t *testing.T) {
 	i, err := os.Lstat(name)
 	if b, _ := os.ReadFile(link); err != nil || string(b) != "the newer scan" || i.Mode() != 0o640 || !slices.Equal(left(dir), []string{"link.duxt", "root.duxt"}) {
 		t.Errorf("kept: %q, %v, %v, %q", b, i.Mode(), err, left(dir))
+	}
+	// It is the same file as before, also for the other names it has, when the
+	// new scan is shorter and when it is longer.
+	other := filepath.Join(dir, "other.duxt")
+	if err := os.Link(name, other); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"short", strings.Repeat("a longer one than that ", 5000)} {
+		f, err := CreateAt(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Write([]byte(text))
+		if _, err := f.Keep(); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(other); string(b) != text {
+			t.Errorf("%d bytes under the other name, want %d", len(b), len(text))
+		}
+	}
+	os.Remove(other)
+	// A link that leads to nothing yet gets its file.
+	if err := os.Symlink("later.duxt", filepath.Join(dir, "next.duxt")); err != nil {
+		t.Fatal(err)
+	}
+	if f, err = CreateAt(filepath.Join(dir, "next.duxt")); err != nil {
+		t.Fatal(err)
+	}
+	f.Write([]byte("later"))
+	if _, err := f.Keep(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "later.duxt")); string(b) != "later" {
+		t.Errorf("behind the link: %q", b)
+	}
+	// One that may not be written to stays. Root may write to every file.
+	if os.Geteuid() != 0 {
+		if err := os.Chmod(name, 0o400); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := CreateAt(name); !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("a file that may not be written to: %v", err)
+		}
 	}
 	// In the store, a first scan that fails leaves not even its folder, and a
 	// draft of a killed program goes after a day.
