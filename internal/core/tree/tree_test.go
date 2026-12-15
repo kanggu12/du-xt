@@ -388,3 +388,54 @@ func TestIdentityIsKeptWhenAsked(t *testing.T) {
 		}
 	}
 }
+
+func TestOwnersHaveWhatTheTreeHas(t *testing.T) {
+	// One file has a name in the top and one in a, and counts once.
+	linked := Entry{Name: []byte("l"), Ino: 9, Links: 2, Disk: 4096, Length: 10, UID: 2, GID: 20}
+	build := func(o Owners, unread bool) *Tree {
+		tr := New(Entry{Name: []byte("top"), Folder: true, Ino: 1, Disk: 4096, UID: 1, GID: 10}, Options{Owners: o})
+		c := tr.Contents()
+		c.Add(Entry{Name: []byte("a"), Folder: true, Ino: 2, Disk: 4096, UID: 1, GID: 30}, false)
+		c.Add(Entry{Name: []byte("x"), Ino: 3, Links: 1, Disk: 8192, Length: 8000, UID: 2, GID: 20}, false)
+		c.Add(linked, false)
+		a, _ := tr.Fill(Top, &c)
+		if !unread {
+			c.Reset()
+			c.Add(Entry{Name: []byte("y"), Ino: 4, Links: 1, Disk: 4096, Length: 100, UID: 3, GID: 20}, false)
+			c.Add(linked, false)
+			tr.Fill(a, &c)
+		}
+		tr.Finish(ledger.Unreadable)
+		return tr
+	}
+	exactly := func(id uint32, disk, apparent, inodes int64) Owned {
+		return Owned{id, ledger.Exactly(disk), ledger.Exactly(apparent), ledger.Exactly(inodes)}
+	}
+	for _, c := range []struct {
+		by   Owners
+		want []Owned
+	}{
+		{NoOwners, []Owned{}},
+		{ByUser, []Owned{exactly(2, 12288, 8010, 2), exactly(1, 8192, 0, 2), exactly(3, 4096, 100, 1)}},
+		{ByGroup, []Owned{exactly(20, 16384, 8110, 3), exactly(10, 4096, 0, 1), exactly(30, 4096, 0, 1)}},
+	} {
+		tr := build(c.by, false)
+		got := tr.Owners()
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%d: %+v, want %+v", c.by, got, c.want)
+		}
+		// Together they have all of it.
+		var sum ledger.Bytes
+		for _, o := range got {
+			sum = sum.Plus(o.Disk)
+		}
+		if top := tr.Sizes(Top).Disk; c.by != NoOwners && sum != top {
+			t.Errorf("%d: %v together, the tree %v", c.by, sum, top)
+		}
+	}
+	// With a folder not read, each has at least what was found.
+	got := build(ByUser, true).Owners()
+	if len(got) != 2 || got[0].Disk != ledger.AtLeast(12288, ledger.Unreadable) || got[1].Inodes != ledger.AtLeast(2, ledger.Unreadable) {
+		t.Errorf("%+v", got)
+	}
+}

@@ -8,6 +8,7 @@
 package tree
 
 import (
+	"cmp"
 	"slices"
 	"sync"
 
@@ -40,6 +41,9 @@ type Entry struct {
 	// last change of the file's information as well, which is when a file
 	// unpacked with an old time of writing was made.
 	Born, Written int64
+	// UID and GID are the file's owner and group. Only a tree with
+	// Options.Owners looks at them.
+	UID, GID uint32
 }
 
 // amount is the sizes of one folder as plain numbers.
@@ -137,7 +141,32 @@ type Tree struct {
 	// are.
 	identity bool
 	ids      [][]Identity
+	// owners are the sums of what each owner or group has in the whole tree,
+	// when Options.Owners asks for them.
+	owners Owners
+	owned  map[uint32]owned
 }
+
+// Owners says whether a tree adds up what each owner has, or each group.
+type Owners uint8
+
+const (
+	// NoOwners adds up nothing by owner.
+	NoOwners Owners = iota
+	// ByUser adds up what each user owns.
+	ByUser
+	// ByGroup adds up what each group owns.
+	ByGroup
+)
+
+// owned is what one owner has: amount without freed, which does not apply.
+type owned struct {
+	sum  amount
+	over uint8
+}
+
+// add adds one owner's part of a folder.
+func (o *owned) add(sum amount, over uint8) { o.over |= over | o.sum.add(sum) }
 
 // Identity says which folder a node is, across scans: the folder keeps it when it
 // is renamed or moved. Born is 0 where the filesystem does not record it.
@@ -158,6 +187,10 @@ type Options struct {
 	// Identity keeps the Identity of each folder, for comparing scans. Born is
 	// only known when the entries have it.
 	Identity bool
+	// Owners adds up what each owner or group has in the whole tree, for
+	// Tree.Owners. Not for each folder: that would take memory for every
+	// folder and owner.
+	Owners Owners
 }
 
 // File says which file a name belongs to.
@@ -174,12 +207,16 @@ func New(top Entry, o Options) *Tree {
 	if len(o.Since) > MaxSince || !slices.IsSorted(o.Since) {
 		panic("tree: Since is too long or out of order")
 	}
-	t := &Tree{keepLinked: o.KeepLinked, since: slices.Clone(o.Since), identity: o.Identity}
+	t := &Tree{keepLinked: o.KeepLinked, since: slices.Clone(o.Since), identity: o.Identity, owners: o.Owners}
+	if t.owners != NoOwners {
+		t.owned = map[uint32]owned{}
+	}
 	t.ages.width = 2 * len(t.since)
 	c := t.Contents()
 	c.Add(top, true)
 	t.grow(c.children[0], c.names)
 	t.age(Top, c.children[0].ages)
+	t.addOwned(&c)
 	// A file given in place of a folder can have other links as well.
 	for _, l := range c.links {
 		l.node = Top
@@ -247,6 +284,7 @@ func (t *Tree) Fill(id ID, c *Contents) (first ID, ok bool) {
 	n.why |= c.why
 	n.over |= c.over | n.sum.add(c.sum)
 	t.addAges(id, &c.ages)
+	t.addOwned(c)
 	for i, child := range c.children {
 		child.parent = id
 		t.grow(child, c.names)
@@ -278,10 +316,51 @@ type Contents struct {
 	// add to sum.
 	since []int64
 	ages  counts
+	// owners is the tree's Options.Owners, and owned what each owner has here,
+	// files with several names left out. A folder has few owners, so a list is
+	// quicker than a map.
+	owners Owners
+	owned  []ownedBy
+}
+
+// ownedBy is what one owner has in a folder.
+type ownedBy struct {
+	id uint32
+	owned
 }
 
 // Contents makes the Contents for this tree. Contents with no tree count no ages.
-func (t *Tree) Contents() Contents { return Contents{since: t.since} }
+func (t *Tree) Contents() Contents { return Contents{since: t.since, owners: t.owners} }
+
+// addOwned adds what each owner has in a folder to the tree's sums. The caller
+// holds mu or is New.
+func (t *Tree) addOwned(c *Contents) {
+	for _, o := range c.owned {
+		sum := t.owned[o.id]
+		sum.add(o.sum, o.over)
+		t.owned[o.id] = sum
+	}
+}
+
+// owner is the user or group of an entry that a tree adds up.
+func (c *Contents) owner(e Entry) uint32 {
+	if c.owners == ByGroup {
+		return e.GID
+	}
+	return e.UID
+}
+
+// own adds a name to what its owner has in the folder.
+func (c *Contents) own(id uint32, size amount, over uint8) {
+	size.freed = 0
+	for i := range c.owned {
+		if c.owned[i].id == id {
+			c.owned[i].add(size, over)
+			return
+		}
+	}
+	c.owned = append(c.owned, ownedBy{id, owned{size, over}})
+}
 
 // child is a node that is not in the tree yet. Its name is in Contents.names.
 type child struct {
@@ -294,7 +373,7 @@ type child struct {
 // Reset empties c for the next folder and keeps its memory.
 func (c *Contents) Reset() {
 	c.ages.reset()
-	*c = Contents{children: c.children[:0], names: c.names[:0], links: c.links[:0], since: c.since, ages: c.ages}
+	*c = Contents{children: c.children[:0], names: c.names[:0], links: c.links[:0], since: c.since, ages: c.ages, owners: c.owners, owned: c.owned[:0]}
 }
 
 // Len is the number of children so far.
@@ -326,6 +405,8 @@ func (c *Contents) Add(e Entry, keep bool) {
 	if linked {
 		// Counted by share, once all of its names are known.
 		size = amount{}
+	} else if c.owners != NoOwners {
+		c.own(c.owner(e), size, over)
 	}
 	where := ID(0)
 	switch {
@@ -347,7 +428,7 @@ func (c *Contents) Add(e Entry, keep bool) {
 		}
 	}
 	if linked {
-		c.links = append(c.links, link{File{e.Dev, e.Ino}, max(e.Disk, 0), max(e.Length, 0), e.Links, where, a})
+		c.links = append(c.links, link{File{e.Dev, e.Ino}, max(e.Disk, 0), max(e.Length, 0), e.Links, where, a, c.owner(e)})
 	}
 }
 
@@ -446,3 +527,35 @@ func (t *Tree) Identity(id ID) Identity {
 
 // IsFile reports whether id is a file.
 func (t *Tree) IsFile(id ID) bool { return t.at(id).file }
+
+// Owned is what one owner or group has in a tree.
+type Owned struct {
+	ID                     uint32
+	Disk, Apparent, Inodes ledger.Bytes
+}
+
+// Owners returns what each owner or group has, the most space on disk first. Call
+// it after Finish. Where part of the tree was not read, each has at least what
+// was found.
+func (t *Tree) Owners() []Owned {
+	why := t.at(Top).why
+	size := func(v int64, over, bit uint8) ledger.Bytes {
+		switch {
+		case over&bit != 0:
+			return ledger.AtLeast(0, why|ledger.TooLarge)
+		case why != 0:
+			return ledger.AtLeast(v, why)
+		}
+		return ledger.Exactly(v)
+	}
+	list := make([]Owned, 0, len(t.owned))
+	for id, o := range t.owned {
+		list = append(list, Owned{id, size(o.sum.disk, o.over, overDisk), size(o.sum.apparent, o.over, overApparent), size(o.sum.inodes, o.over, overInodes)})
+	}
+	slices.SortFunc(list, func(a, b Owned) int {
+		da, _ := a.Disk.Min()
+		db, _ := b.Disk.Min()
+		return cmp.Or(cmp.Compare(db, da), cmp.Compare(a.ID, b.ID))
+	})
+	return list
+}

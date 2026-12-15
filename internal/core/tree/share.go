@@ -13,6 +13,8 @@ type link struct {
 	links uint64
 	node  ID
 	ages  age
+	// owner is the file's user or group, when the tree adds them up.
+	owner uint32
 }
 
 // shared collects the files with several names. A backup can hold each file under
@@ -31,6 +33,7 @@ type sharedFile struct {
 	links        uint64
 	last         uint32
 	ages         age
+	owner        uint32
 }
 
 // sharedName is a folder that holds a name of a file. before is the place of the
@@ -49,7 +52,7 @@ func (s *shared) add(l link) {
 		}
 		i = uint32(len(s.files))
 		s.at[l.File] = i
-		s.files = append(s.files, sharedFile{File: l.File})
+		s.files = append(s.files, sharedFile{File: l.File, owner: l.owner})
 	}
 	f := &s.files[i]
 	// The names are measured at different moments, and the file can have changed
@@ -79,6 +82,12 @@ func (t *Tree) share() {
 		// The deepest place first, as climber needs them.
 		slices.SortFunc(names, func(a, b ID) int { return cmp.Compare(b, a) })
 		t.place(c.spots(t, names), f)
+		// The file is one, whatever the number of its names.
+		if t.owners != NoOwners {
+			sum := t.owned[f.owner]
+			sum.add(amount{disk: f.disk, apparent: f.length, inodes: 1}, 0)
+			t.owned[f.owner] = sum
+		}
 		if t.keepLinked {
 			t.linked = append(t.linked, Linked{f.File, f.disk, f.length})
 		}
