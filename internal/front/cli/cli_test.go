@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -94,6 +95,11 @@ func TestCommandLines(t *testing.T) {
 		{"now --for soon a", exitUsage, "", "--for"},
 		{"now a b.txt", exitUsage, "", "one folder"},
 		{"now gone", exitIncomplete, "", "gone: no such file"},
+		{"by --help", exitDone, "owner|group", ""},
+		{"by a", exitUsage, "", "owner or group"},
+		{"by owner --json --csv a", exitUsage, "", "--csv"},
+		{"by group --csv a", exitDone, "path,path_base64,id,name,disk", ""},
+		{"by owner gone", exitIncomplete, "", "gone: no such file"},
 		{"save --help", exitDone, "--output", ""},
 		{"save a b.txt", exitUsage, "", "one folder"},
 		{"diff --help", exitDone, "--since", ""},
@@ -384,6 +390,22 @@ func TestDiffComparesWithTheSavedScan(t *testing.T) {
 	}
 	_, out, _ = call(t, tr.Path, 0, "diff", "--from", "texts.duxt", "--to", "texts.duxt")
 	if !strings.Contains(out, "Nothing in "+filepath.Join(tr.Path, "a")+" changed.") {
+		t.Errorf("%s", out)
+	}
+}
+
+func TestByNamesTheOwners(t *testing.T) {
+	me, err := user.Current()
+	if err != nil {
+		t.Skip(err)
+	}
+	dir := folder(t)
+	code, out, _ := call(t, dir, 80, "by", "owner", "a")
+	if code != exitDone || !strings.Contains(out, "OWNER") || !strings.HasSuffix(out, "100%  "+me.Username+"\n") {
+		t.Errorf("exit %d: %s", code, out)
+	}
+	_, out, _ = call(t, dir, 0, "by", "owner", "--json", "a")
+	if !strings.Contains(out, `"id":`+me.Uid+`,"name":"`+me.Username+`"`) {
 		t.Errorf("%s", out)
 	}
 }

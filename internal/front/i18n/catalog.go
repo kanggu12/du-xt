@@ -16,6 +16,8 @@ var en = map[string]string{
 	"col.before":   "BEFORE",
 	"col.change":   "CHANGE",
 	"col.after":    "AFTER",
+	"col.owner":    "OWNER",
+	"col.group":    "GROUP",
 
 	// duxt grew.
 	"grew.since":   "Since %s (%s ago):",
@@ -114,6 +116,8 @@ var ko = map[string]string{
 	"col.before":   "전",
 	"col.change":   "변화",
 	"col.after":    "후",
+	"col.owner":    "소유자",
+	"col.group":    "그룹",
 
 	"grew.since":   "%s 이후(%s 전부터):",
 	"grew.nothing": "%s에는 %s 이후(%s 전부터) 새로 생기거나 고친 것이 없습니다.",

@@ -101,6 +101,8 @@ type entry struct {
 	// born and written are when it was made, or 0 where that is not recorded,
 	// and when its data last changed. Only Grew asks for them.
 	born, written int64
+	// uid and gid are its owner and group.
+	uid, gid uint32
 }
 
 // Measure lists the folder and works out every size.
@@ -249,6 +251,8 @@ func (l *lister) add(p string, fi os.FileInfo) {
 		disk:     st.Blocks * 512,
 		length:   length(fi),
 		topChild: first,
+		uid:      st.Uid,
+		gid:      st.Gid,
 	}
 	if l.times {
 		e.born, e.written = times(filepath.Join(l.top, p))
@@ -313,6 +317,33 @@ func Grew(top string, o Options, since time.Time) (folders map[string]Growth, co
 		folders[f.path] = g
 	}
 	return folders, !l.refused, nil
+}
+
+// Owners lists the folder and adds up what each owner has, or each group: every
+// file once, however many names it has.
+func Owners(top string, o Options, group bool) (owners map[uint32]Sizes, complete bool, err error) {
+	l := lister{o: o, top: top}
+	if err := l.list(top); err != nil {
+		return nil, false, err
+	}
+	owners = map[uint32]Sizes{}
+	seen := map[[2]uint64]bool{}
+	for _, e := range l.found {
+		if seen[e.id] {
+			continue
+		}
+		seen[e.id] = true
+		id := e.uid
+		if group {
+			id = e.gid
+		}
+		s := owners[id]
+		s.Disk += e.disk
+		s.Apparent += e.length
+		s.Inodes++
+		owners[id] = s
+	}
+	return owners, !l.refused, nil
 }
 
 // length is the size of a file's data or of a symbolic link's target. Devices

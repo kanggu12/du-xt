@@ -144,7 +144,7 @@ du's output options, or into a file or a program, it writes lines as du does.`,
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageError{err} })
 	// The completion command is left out until there is a release to install.
 	root.CompletionOptions.DisableDefaultCmd = true
-	root.AddCommand(newNow(s), newGrew(s), newSave(s), newDiff(s), newCheck(s), newVersion())
+	root.AddCommand(newNow(s), newGrew(s), newSave(s), newDiff(s), newBy(s), newCheck(s), newVersion())
 	return root
 }
 
