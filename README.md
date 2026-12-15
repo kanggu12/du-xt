@@ -116,8 +116,6 @@ Other tools find what is large, and some delete it from their screens. duxt dele
 | Space that deleting gives back | yes, for hard links | | yes, for hard links | yes, for reflinks | | |
 | du's options and lines | yes | yes | | | | |
 | A screen to go through the folders | yes | | yes | yes | yes | |
-| Deletes from its screen | | | yes | yes | yes | |
-| Runs on macOS / Windows too | | macOS | macOS | both | both | both |
 
 GNU du 9.7, ncdu 2.9.1, gdu 6.0.0, dua 3.2.0 and dust 1.2.8, in December 2026.
 
@@ -137,7 +135,7 @@ The first scan of a disk, with nothing of it in the cache:
 Linux on x64 or arm64. `duxt grew` tells new files from older ones where the filesystem records when each file was made,
 as ext4, XFS, Btrfs and tmpfs do; elsewhere it says so and counts them as written to. `duxt now` sees each file written
 and closed when it runs as root on Linux 5.9 or newer, and otherwise the files programs hold open. `duxt doctor` says
-which of these work on a folder. macOS and Windows are planned.
+which of these work on a folder.
 
 ## Documentation
 

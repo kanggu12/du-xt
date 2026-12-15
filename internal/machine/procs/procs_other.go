@@ -14,7 +14,7 @@ type Scanner struct{}
 // NewScanner makes a Scanner.
 func NewScanner(func(mounts.Mount) bool) *Scanner { return &Scanner{} }
 
-// Scan fails: open files are looked up on Linux only so far.
+// Scan fails: open files are looked up on Linux only.
 func (*Scanner) Scan() ([]Open, int, error) { return nil, 0, errors.ErrUnsupported }
 
 // Name is empty.

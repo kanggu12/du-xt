@@ -4,7 +4,7 @@ package mounts
 
 import "errors"
 
-// Find fails: filesystems are looked up on Linux only so far.
+// Find fails: filesystems are looked up on Linux only.
 func Find(string) (Disk, error) { return Disk{}, errors.ErrUnsupported }
 
 // Usage fails as Find does.

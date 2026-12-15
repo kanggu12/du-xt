@@ -15,7 +15,7 @@ type Top struct {
 	Refused error
 }
 
-// Open fails: folders are read on Linux only so far.
+// Open fails: folders are read on Linux only.
 func Open(string, Options) (*Top, error) { return nil, errors.ErrUnsupported }
 
 // Close does nothing.

@@ -23,7 +23,7 @@ builds:
     binary: duxt
     env:
       - CGO_ENABLED=0
-    # macOS and Windows build, but duxt is tested on Linux only so far.
+    # duxt runs on Linux: it reads what the Linux kernel tells.
     goos: [linux]
     goarch: [amd64, arm64]
     flags: [-trimpath]
