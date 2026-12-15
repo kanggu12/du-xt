@@ -29,8 +29,9 @@ mkdir -p "$out"
 # The line the script reads its release from, empty in the repository, where
 # the script installs the latest release; and the usage line at the top, vX.Y.Z
 # in the address and X.Y.Z in the file's name, so a copy shows the command that
-# fetches it. A checkout with CRLF line ends matches too.
-sed -e "s/^release=\"\"\r\{0,1\}\$/release=\"$version\"/" -e "s/vX\.Y\.Z/$version/g" -e "s/X\.Y\.Z/$plain/g" \
+# fetches it. A checkout with CRLF line ends loses them on every line: sh
+# reads a carriage return as part of a word.
+sed -e 's/\r$//' -e "s/^release=\"\"\$/release=\"$version\"/" -e "s/vX\.Y\.Z/$version/g" -e "s/X\.Y\.Z/$plain/g" \
   "$root/scripts/install.sh" >"$out/linux-installer.sh"
 
 # Each line must have been there to be written: a script that still installs
@@ -40,4 +41,5 @@ grep -qx "release=\"$version\"" "$out/linux-installer.sh" || { echo "installers:
 grep -qF "releases/download/$version/du-xt-$plain-linux-installer.sh | sh" "$out/linux-installer.sh" ||
   { echo "installers: install.sh has no usage line" >&2; exit 1; }
 ! grep -q 'X\.Y\.Z' "$out/linux-installer.sh" || { echo "installers: X.Y.Z left in the script" >&2; exit 1; }
+! grep -q "$(printf '\r')" "$out/linux-installer.sh" || { echo "installers: a carriage return left in the script" >&2; exit 1; }
 echo "wrote $out/linux-installer.sh for $version"
