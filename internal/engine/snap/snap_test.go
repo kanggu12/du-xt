@@ -343,3 +343,76 @@ func TestAFolderIsOneNameInTheStore(t *testing.T) {
 		f.Close()
 	}
 }
+
+// TestAFolderNotReadSaysNothingOfWhatIsInIt compares scans in which one or the
+// other could not read a folder. What is in that folder is neither new nor gone,
+// and the folders beside it still are.
+func TestAFolderNotReadSaysNothingOfWhatIsInIt(t *testing.T) {
+	id := func(n int64) tree.Identity { return tree.Identity{Ino: uint64(n), Born: n} }
+	read := build(t,
+		folder{"app", 10, id(2), 0},
+		folder{"app/private", 10, id(3), 0},
+		folder{"app/private/one", 50, id(4), 0},
+		folder{"app/private/one/deep", 50, id(5), 0},
+		folder{"app/private/two", 70, id(6), 0},
+		folder{"app/tmp", 20, id(7), 0},
+		folder{"cache", 30, id(8), 0},
+		folder{"private", 5, id(9), 0},
+	)
+	// private is refused here. The folders above it are open as well, but were
+	// read: what they lack is gone, and what they have more is new.
+	refused := build(t,
+		folder{"app", 10, id(2), 0},
+		folder{"app/private", -1, id(3), 0},
+		folder{"app/zlib", 40, id(10), 0},
+		folder{"fresh", 60, id(11), 0},
+		// Moved out of the folder that could not be read: its identity tells.
+		folder{"moved", 70, id(6), 0},
+		folder{"private", 5, id(9), 0},
+	)
+	for _, c := range []struct {
+		name          string
+		before, after *tree.Tree
+		want          []string
+	}{
+		{"the later scan was refused", read, refused, []string{
+			"app/tmp true>false 20>0",
+			"app/zlib false>true 0>40",
+			"cache true>false 30>0",
+			"fresh false>true 0>60",
+			"moved true>true 70>70 from app/private/two",
+		}},
+		{"the earlier scan was refused", refused, read, []string{
+			"app/private/two true>true 70>70 from moved",
+			"app/tmp false>true 0>20",
+			"app/zlib true>false 40>0",
+			"cache false>true 0>30",
+			"fresh true>false 60>0",
+		}},
+	} {
+		got, err := Diff(Walk(c.before), Walk(c.after))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The folders above the one not read changed too, with an open end.
+		var rest []Change
+		for _, g := range got {
+			if g.Before.Disk.Why()|g.After.Disk.Why() == 0 {
+				rest = append(rest, g)
+			}
+		}
+		if g := changes(rest); !slices.Equal(g, c.want) {
+			t.Errorf("%s: got\n%q\nwant\n%q", c.name, g, c.want)
+		}
+	}
+}
+
+// TestTheChangeMeasuredIsANumberWithAnyPartUnread takes the change of a folder
+// whose earlier size is open: its range has no lowest value.
+func TestTheChangeMeasuredIsANumberWithAnyPartUnread(t *testing.T) {
+	c := Change{Was: true, Is: true}
+	c.Before.Disk, c.After.Disk = ledger.AtLeast(100, ledger.Interrupted), ledger.Exactly(130)
+	if _, ok := c.Grew().Min(); ok || c.Measured() != 30 {
+		t.Errorf("%v, measured %d", c.Grew(), c.Measured())
+	}
+}

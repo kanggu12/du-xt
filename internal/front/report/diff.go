@@ -68,7 +68,7 @@ func (t DiffTable) Add(c *Compared) {
 	}
 	cells := [][]string{{i18n.T("col.before"), later, i18n.T("col.change"), i18n.T("col.name")}}
 	if top, ok := k.at(""); ok {
-		cells = append(cells, []string{sizeIf(top.Before.Disk, top.Was), sizeIf(top.After.Disk, top.Is), signed(top.Grew()), visible.Text(c.Path)})
+		cells = append(cells, []string{sizeIf(top.Before.Disk, top.Was), sizeIf(top.After.Disk, top.Is), changed(top), visible.Text(c.Path)})
 	}
 	rows := k.kids[""]
 	shown := rows
@@ -78,15 +78,17 @@ func (t DiffTable) Add(c *Compared) {
 	for _, i := range shown {
 		end, name := k.deepest(i)
 		ch := c.Changes[end]
-		cells = append(cells, []string{sizeIf(ch.Before.Disk, ch.Was), sizeIf(ch.After.Disk, ch.Is), signed(ch.Grew()), name + state(ch)})
+		cells = append(cells, []string{sizeIf(ch.Before.Disk, ch.Was), sizeIf(ch.After.Disk, ch.Is), changed(ch), name + state(ch)})
 	}
 	columns(t.W, t.Width, cells, func(i int) bool { return i < 3 })
 	if rest := rows[len(shown):]; len(rest) > 0 {
-		var sum ledger.Bytes
+		// The two sizes of all of them, as one folder.
+		var sum snap.Change
 		for _, i := range rest {
-			sum = sum.Plus(c.Changes[i].Grew())
+			sum.Before.Disk = sum.Before.Disk.Plus(c.Changes[i].Before.Disk)
+			sum.After.Disk = sum.After.Disk.Plus(c.Changes[i].After.Disk)
 		}
-		fmt.Fprintln(t.W, i18n.T("table.more", Count(int64(len(rest))), signed(sum)))
+		fmt.Fprintln(t.W, i18n.T("table.more", Count(int64(len(rest))), changed(sum)))
 	}
 	t.notes(c)
 }
@@ -96,8 +98,12 @@ func (t DiffTable) notes(c *Compared) {
 	if !c.Before.Options.Equal(c.After.Options) {
 		fmt.Fprintln(t.W, i18n.T("diff.options", options(c.Before.Options), options(c.After.Options)))
 	}
-	if !DiffComplete(c) {
+	switch {
+	// Only the later scan missed a part: every mark in the table is ≥.
+	case c.Before.Complete && !c.After.Complete:
 		fmt.Fprintln(t.W, i18n.T("table.at-least"))
+	case !DiffComplete(c):
+		fmt.Fprintln(t.W, i18n.T("diff.open"))
 	}
 }
 
@@ -128,9 +134,12 @@ func sizeIf(b ledger.Bytes, there bool) string {
 	return Size(b)
 }
 
-// signed writes a change of size with its sign, and ≥ when it can be more.
-func signed(b ledger.Bytes) string {
-	n := least(b)
+// changed writes the change of a folder between what the two scans measured, with
+// its sign. A mark says which way the true change can be off: a part that the
+// later scan missed can only add to it (≥), one that the earlier scan missed only
+// take from it (≤), and with both it can be either (~).
+func changed(c snap.Change) string {
+	n := c.Measured()
 	s := units.Show(max(n, -n))
 	switch {
 	case n > 0:
@@ -138,10 +147,15 @@ func signed(b ledger.Bytes) string {
 	case n < 0:
 		s = "-" + s
 	}
-	if !isExact(b) {
+	switch before, after := isExact(c.Before.Disk), isExact(c.After.Disk); {
+	case before && after:
+		return s
+	case before:
 		return "≥" + s
+	case after:
+		return "≤" + s
 	}
-	return s
+	return "~" + s
 }
 
 // state says what happened to a folder besides its size.
@@ -182,7 +196,7 @@ func index(changes []snap.Change) changeIndex {
 	}
 	for _, list := range k.kids {
 		slices.SortFunc(list, func(a, b int) int {
-			ga, gb := least(changes[a].Grew()), least(changes[b].Grew())
+			ga, gb := changes[a].Measured(), changes[b].Measured()
 			return cmp.Or(cmp.Compare(max(gb, -gb), max(ga, -ga)), bytes.Compare(changes[a].Path, changes[b].Path))
 		})
 	}
@@ -209,17 +223,17 @@ func (k changeIndex) deepest(i int) (end int, name string) {
 		if !c.Was || !c.Is || c.From != nil {
 			return i, name
 		}
-		all := least(c.Grew())
+		all := c.Measured()
 		kids := k.kids[string(c.Path)]
 		if len(kids) == 0 || all == 0 {
 			return i, name
 		}
-		most := least(k.changes[kids[0]].Grew())
+		most := k.changes[kids[0]].Measured()
 		// What the other folders in it changed, up or down. Space freed in one
 		// and taken in another can add up to little, and the row would hide both.
 		var others int64
 		for _, j := range kids[1:] {
-			g := least(k.changes[j].Grew())
+			g := k.changes[j].Measured()
 			others += max(g, -g)
 		}
 		// The one folder has to change it to within a tenth, and the rest
@@ -268,7 +282,8 @@ func appendSizes(to []byte, s tree.Sizes) []byte {
 	return append(to, '}')
 }
 
-// DiffCSV writes the folders that changed as rows, with the space on disk.
+// DiffCSV writes the folders that changed as rows, with the space on disk. The
+// change is the one between the two sizes in the row.
 func DiffCSV(w io.Writer, c *Compared) {
 	out := csv.NewWriter(w)
 	out.Write([]string{"path", "path_base64", "before", "after", "change", "state", "from", "at_least_because"})
@@ -297,7 +312,7 @@ func DiffCSV(w io.Writer, c *Compared) {
 			from = text(scan.Join(c.Path, string(ch.From)))
 		}
 		why := ch.Before.Disk.Why() | ch.After.Disk.Why()
-		out.Write([]string{text(path), raw, num(ch.Before.Disk, ch.Was), num(ch.After.Disk, ch.Is), strconv.FormatInt(least(ch.Grew()), 10), what, from, strings.Join(why.Names(), " ")})
+		out.Write([]string{text(path), raw, num(ch.Before.Disk, ch.Was), num(ch.After.Disk, ch.Is), strconv.FormatInt(ch.Measured(), 10), what, from, strings.Join(why.Names(), " ")})
 	}
 	out.Flush()
 }

@@ -97,6 +97,44 @@ func TestDiffTableSaysWhatIsLeftOut(t *testing.T) {
 	}
 }
 
+// TestDiffMarksWhichWayAChangeCanBeOff compares sizes of which one, the other or
+// both miss a part. A saved scan of an ordinary user often does: one folder of
+// another user is enough.
+func TestDiffMarksWhichWayAChangeCanBeOff(t *testing.T) {
+	exact := func(k int64) ledger.Bytes { return ledger.Exactly(k << 10) }
+	open := func(k int64) ledger.Bytes { return ledger.AtLeast(k<<10, ledger.Unreadable) }
+	for _, c := range []struct {
+		before, after ledger.Bytes
+		want          string
+	}{
+		{exact(10), exact(40), "+30.0K"},
+		{exact(10), open(40), "≥+30.0K"},
+		{open(10), exact(40), "≤+30.0K"},
+		{open(40), open(10), "~-30.0K"},
+	} {
+		ch := snap.Change{Was: true, Is: true}
+		ch.Before.Disk, ch.After.Disk = c.before, c.after
+		if got := changed(ch); got != c.want {
+			t.Errorf("%v to %v: %q, want %q", c.before, c.after, got, c.want)
+		}
+	}
+	c := compared()
+	c.Before.Complete, c.After.Complete = false, false
+	for _, i := range []int{0, 2, 3, 4} {
+		c.Changes[i].Before.Disk = ledger.AtLeast(least(c.Changes[i].Before.Disk), ledger.Unreadable)
+	}
+	got := diffTable(c, 2)
+	// The folder that grew the most is still the first row.
+	if lines := strings.Split(got, "\n"); !strings.Contains(lines[3], "≤+1.1M  logs/app/2026/") || !strings.Contains(got, "or either (~)") {
+		t.Errorf("%s", got)
+	}
+	var b strings.Builder
+	DiffCSV(&b, c)
+	if !strings.Contains(b.String(), "/data,,1024000,1945600,921600,changed,,unreadable") {
+		t.Errorf("%s", b.String())
+	}
+}
+
 func TestDiffTableOfTwoSavedScans(t *testing.T) {
 	c := compared()
 	c.AfterNow = false

@@ -242,6 +242,11 @@ A folder that was moved or renamed is shown where it is now, with where it was. 
 the time it was made, so it finds moves only on filesystems that record that time, as ext4, XFS, Btrfs and tmpfs do. On
 others a moved folder is gone from one place and new in the other.
 
+When a scan could not read a part, or was stopped, the sizes are what it measured, and CHANGE is the change between the
+two. `≥+900K` means the folder grew by at least that: the later scan missed a part. `≤+900K` is at most that, when the
+earlier one did, and `~+900K` can be off either way. A folder that one of the scans did not reach is not listed, as
+nothing is known of it: the folder above it has the mark.
+
 A saved scan that was damaged or cut short is refused before anything is shown.
 
 ## Owners
@@ -371,18 +376,19 @@ space first, each with `id`, `name` (`null` without one), and `disk`, `apparent`
 
 `duxt diff --json` writes one object for the comparison, with `before` and `after`, each with its `at` and `complete`,
 and the folders that changed. Each has `path`, `was` and `is` for whether it was there in each scan, `before` and
-`after` with the four sizes as ranges, and `grew`, the change of the space on disk. A moved folder has `from`, its path
-before.
+`after` with the four sizes as ranges, and `grew`, the range that the change of the space on disk is in, with `null` for
+an end that is not known. A moved folder has `from`, its path before, and `from_base64` when that is not UTF-8.
 
 `schema` goes up when a field is removed or changes its meaning. New fields can be added at any time.
 
 ## CSV and Prometheus
 
-`--csv` writes the columns `path`, `path_base64`, `disk`, `apparent`, `freed`, `inodes` and `at_least_because`. The sizes
-are the least they can be when the last column names a reason. With `duxt grew` the columns are `path`, `path_base64`,
-`new`, `written`, `disk` and `at_least_because`, and with `duxt diff` they are `path`, `path_base64`, `before`, `after`,
-`change`, `state` (`changed`, `new`, `gone` or `moved`), `from` and `at_least_because`. With `duxt by` they are `path`,
-`path_base64`, `id`, `name`, `disk`, `apparent`, `inodes` and `at_least_because`.
+`--csv` writes the columns `path`, `path_base64`, `disk`, `apparent`, `freed`, `inodes` and `at_least_because`. The
+sizes are the least they can be when the last column names a reason. With `duxt grew` the columns are `path`,
+`path_base64`, `new`, `written`, `disk` and `at_least_because`, and with `duxt diff` they are `path`, `path_base64`,
+`before`, `after`, `change`, `state` (`changed`, `new`, `gone` or `moved`), `from` and `at_least_because`; `change` is
+`after` less `before`. With `duxt by` they are `path`, `path_base64`, `id`, `name`, `disk`, `apparent`, `inodes` and
+`at_least_because`.
 
 `--prom` writes metrics for node_exporter's textfile collector, for the folders given and with `-d` for those below:
 
