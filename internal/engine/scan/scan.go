@@ -135,6 +135,7 @@ func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, err
 		top:     top.Entry,
 		refused: top.Refused,
 		reader:  func() reader { return top.Reader() },
+		stop:    top.Stop,
 		close:   top.Close,
 	}, o, p)
 	return res, nil
@@ -156,6 +157,8 @@ type source struct {
 	refused error
 	// reader makes a reader. Each goroutine has its own.
 	reader func() reader
+	// stop makes the readers come back soon.
+	stop func()
 	// close ends the source. It is called once, when the last reader is done,
 	// which can be after the result is out.
 	close func()
@@ -291,7 +294,7 @@ func (s *scan) read(ctx context.Context, src source) (done bool) {
 		src.close()
 		return true
 	}
-	defer context.AfterFunc(ctx, s.stop)()
+	defer context.AfterFunc(ctx, func() { s.stop(); src.stop() })()
 	s.shallow = []job{{id: tree.Top}}
 	n := s.o.Readers
 	if n <= 0 {
@@ -525,7 +528,10 @@ func (w *worker) folder(j job, found []job) []job {
 		}
 		return true
 	})
-	if err != nil {
+	switch {
+	case err == files.ErrStopped:
+		w.contents.Miss(ledger.Interrupted)
+	case err != nil:
 		w.contents.Miss(ledger.Unreadable)
 		w.problem(Problem{Path: Join(w.path, path), Err: err})
 	}

@@ -37,6 +37,9 @@ type Place struct {
 // now.
 var ErrMoved = errors.New("moved or deleted during the scan, or a folder above it was")
 
+// ErrStopped is for a folder that was not read to its end because of Top.Stop.
+var ErrStopped = errors.New("stopped")
+
 // Skip is asked about every name before it is measured, and leaves it out when it
 // returns true.
 type Skip func(name []byte) bool

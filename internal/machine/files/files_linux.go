@@ -29,6 +29,10 @@ type Top struct {
 	// readers can find out about openat2 at the same time.
 	noStatx   bool
 	noOpenat2 atomic.Bool
+	// searched is the time spent on looking for folders that had another name.
+	searched atomic.Int64
+	// stopped is set when the scan has to end.
+	stopped atomic.Bool
 	// busy is how many readers and helpers are at work. Helpers only come while
 	// there are fewer than Options.Readers.
 	busy atomic.Int32
@@ -53,9 +57,8 @@ type Folder struct {
 	// fd is the open folder. It is -1 when there was no room to keep it, and for
 	// the top, which is open for the whole scan as it is.
 	fd int
-	// left is how many of the folders in it are still to be opened, and searches
-	// how often it was looked through for one that had another name.
-	left, searches atomic.Int32
+	// left is how many of the folders in it are still to be opened.
+	left atomic.Int32
 }
 
 // maxKept is the most folders that are kept open, however many files a program may
@@ -67,13 +70,13 @@ const (
 	fewKept = 32
 )
 
+// reservedFiles is what else a program has open: its input and output, what the Go runtime
+// needs, and the files of whoever runs the scan.
+const reservedFiles = 16
+
 // shortScan is how long a scan has run before it makes room for more. A program waits
 // at its end for the kernel to be done, so a short scan would take twice as long.
 const shortScan = 100 * time.Millisecond
-
-// maxSearches limits how often one folder is looked through again. Every folder of a
-// large one can be deleted while it is read, and each would be a search.
-const maxSearches = 8
 
 // Keep says that n of the folders in it are still to be read. Each of them has to be
 // read, or given to Leave. It is called once, after Read.
@@ -142,13 +145,15 @@ func (f *Folder) holds(file tree.File) bool {
 // nothing to measure.
 func Open(path string, o Options) (*Top, error) {
 	t := &Top{opts: o, fd: -1, opened: time.Now()}
-	// A quarter of what the program may have open: the readers need some, and
-	// so does whoever runs several scans.
+	timers()
+	// A quarter of what the program may have open, when the readers have enough
+	// besides: each has a folder open, and looks for another one in it.
 	var limit unix.Rlimit
 	if unix.Getrlimit(unix.RLIMIT_NOFILE, &limit) == nil {
-		all := int64(min(limit.Cur/4, maxKept))
+		free := int64(min(limit.Cur, 1<<30)) - 2*int64(o.Readers) - reservedFiles
+		all := max(min(free, int64(min(limit.Cur/4, maxKept))), 0)
 		t.room.Store(min(all, fewKept))
-		t.later = max(all-fewKept, 0)
+		t.later = all - min(all, fewKept)
 	}
 	flags := unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC
 	nofollow := unix.AT_SYMLINK_NOFOLLOW
@@ -179,6 +184,9 @@ func Open(path string, o Options) (*Top, error) {
 	return t, nil
 }
 
+// Stop makes the readers come back soon, with ErrStopped from a large folder.
+func (t *Top) Stop() { t.stopped.Store(true) }
+
 // Close releases the folder.
 func (t *Top) Close() {
 	if t.fd >= 0 {
@@ -201,12 +209,27 @@ func retry(call func() (int, error)) (n int, err error) {
 	}
 }
 
+// timers makes the Go runtime open what it needs for timers, which it does at the first
+// one. With no number left for that the program would end there.
+var timers = sync.OnceFunc(func() { time.Sleep(time.Nanosecond) })
+
+// opening repeats a call that opens a folder, also while the program has as many files open
+// as it may: each reader closes its folder soon.
+func opening(call func() (int, error)) (fd int, err error) {
+	for wait := time.Millisecond; ; wait *= 2 {
+		if fd, err = retry(call); err != unix.EMFILE && err != unix.ENFILE || wait > time.Second {
+			return fd, err
+		}
+		time.Sleep(wait)
+	}
+}
+
 // step opens path from an open folder without following any symbolic link. Links
 // are refused in every part of the path, so nobody can lead a running scan out
 // of the folder by replacing a part with a link.
 func (t *Top) step(at int, path string, flags int) (int, error) {
 	flags |= unix.O_DIRECTORY | unix.O_CLOEXEC
-	return retry(func() (int, error) {
+	return opening(func() (int, error) {
 		if t.noOpenat2.Load() {
 			return unix.Openat(at, path, flags|unix.O_NOFOLLOW, 0)
 		}
@@ -231,15 +254,15 @@ func (t *Top) cut(path string) (piece, rest string) {
 	return path[:at], path[at+1:]
 }
 
-// enter opens a folder. fd is -1 without an error for one that was deleted, or
-// replaced by something else, after its name was read.
+// enter opens a folder. fd is -1 without an error for one that was deleted after its name
+// was read, or replaced by something else.
 func (r *Reader) enter(at Place) (fd int, err error) {
 	t := r.top
 	if at.Path == "" {
 		return t.open("")
 	}
 	if at.In == nil {
-		return t.byPath(at)
+		return r.byPath(at)
 	}
 	// The folder it is in can be closed once this one is open.
 	defer at.In.Leave()
@@ -248,56 +271,167 @@ func (r *Reader) enter(at Place) (fd int, err error) {
 		in = t.fd
 	}
 	if in < 0 {
-		return t.byPath(at)
+		return r.byPath(at)
 	}
 	// One name from an open folder. O_NOFOLLOW is enough for one part.
-	const flags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
-	fd, err = retry(func() (int, error) { return unix.Openat(in, at.Name, flags, 0) })
-	if !gone(err) {
+	fd, err = opening(func() (int, error) { return unix.Openat(in, at.Name, enterFlags, 0) })
+	if ok, err := r.right(at, &fd, err); ok || err != nil {
 		return fd, err
 	}
-	// It can have another name in the same folder.
-	if at.In.searches.Add(1) > maxSearches {
-		return -1, nil
+	return r.search(in, at)
+}
+
+// enterFlags open a folder by its name in an open one.
+const enterFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
+
+// right reports whether what was opened under a name is the folder whose name was read. By
+// now another one can have the name: two that change places would be one counted twice and
+// one left out. fd is closed and -1 when it is not the one. err is how the opening went,
+// and comes back when it says something else than that the folder is not there.
+func (r *Reader) right(at Place, fd *int, err error) (bool, error) {
+	// ELOOP is a part of the path that is a link now.
+	if gone(err) || err == unix.ELOOP {
+		*fd = -1
+		return false, nil
 	}
-	name := r.find(in, at.File.Ino)
-	if name == "" {
-		return -1, nil
+	if err != nil {
+		return false, err
 	}
-	fd, err = retry(func() (int, error) { return unix.Openat(in, name, flags, 0) })
-	if gone(err) {
-		return -1, nil
+	// Some tests know only the path.
+	if at.File == (tree.File{}) {
+		return true, nil
 	}
-	return fd, err
+	if err = r.stat(*fd, "", unix.AT_EMPTY_PATH); err == nil {
+		// On another device it is a filesystem that was mounted there, as opening
+		// the folder can do.
+		if f := r.entry().File(); f == at.File || f.Dev != at.File.Dev {
+			return true, nil
+		}
+	}
+	unix.Close(*fd)
+	*fd = -1
+	return false, err
+}
+
+// steady are the types of filesystems on which a folder keeps its inode number while it
+// is there. Others can make numbers up, as FUSE does, and give a folder another one once
+// the kernel has forgotten it.
+var steady = map[int64]bool{
+	unix.EXT4_SUPER_MAGIC: true, unix.XFS_SUPER_MAGIC: true, unix.BTRFS_SUPER_MAGIC: true, unix.TMPFS_MAGIC: true,
+	unix.F2FS_SUPER_MAGIC: true, unix.NFS_SUPER_MAGIC: true, zfsMagic: true,
+}
+
+// zfsMagic is the type of ZFS, which is not part of the kernel.
+const zfsMagic = 0x2fc12fc1
+
+// keepsNumbers reports whether the filesystem of an open folder is a steady one.
+func keepsNumbers(fd int) bool {
+	var st unix.Statfs_t
+	return unix.Fstatfs(fd, &st) == nil && steady[int64(st.Type)]
 }
 
 // byPath opens a folder by its path from the top, for when there was no room to keep
 // open the one it is in.
-func (t *Top) byPath(at Place) (int, error) {
-	fd, err := t.open(at.Path)
-	// ELOOP is a part of the path that is a link now.
-	if !gone(err) && err != unix.ELOOP {
+func (r *Reader) byPath(at Place) (int, error) {
+	fd, err := r.top.open(at.Path)
+	if ok, err := r.right(at, &fd, err); ok || err != nil {
 		return fd, err
 	}
-	// When the folder it is in is still where it was, then this one is gone.
-	// Otherwise it may be anywhere, and so may be what is in it.
-	in, err := t.open(strings.TrimSuffix(strings.TrimSuffix(at.Path, at.Name), "/"))
-	if err != nil {
+	if at.In == nil {
 		return -1, ErrMoved
+	}
+	// When the folder it is in is still where it was, then this one has another name
+	// in it or is gone.
+	in, err := r.top.open(strings.TrimSuffix(strings.TrimSuffix(at.Path, at.Name), "/"))
+	if ok, err := r.right(Place{File: at.In.file}, &in, err); err != nil {
+		return -1, err
+	} else if !ok {
+		if in, err = r.reach(at.In); err != nil {
+			return -1, err
+		}
 	}
 	defer unix.Close(in)
-	r := Reader{top: t}
-	if err := r.stat(in, "", unix.AT_EMPTY_PATH); err != nil || at.In == nil || at.In.file != r.entry().File() {
-		return -1, ErrMoved
+	return r.search(in, at)
+}
+
+// reach opens a folder that its path does not lead to any more, from the top down: each
+// folder on the way is looked for in the one above by its inode number. One that is not
+// there may be anywhere, and so may be what is in it.
+func (r *Reader) reach(f *Folder) (int, error) {
+	if f.first {
+		return r.top.open("")
 	}
-	return -1, nil
+	above, err := r.reach(f.in)
+	if err != nil {
+		return -1, err
+	}
+	defer unix.Close(above)
+	fd, err := r.search(above, Place{File: f.file})
+	if err == nil && fd < 0 {
+		err = ErrMoved
+	}
+	return fd, err
+}
+
+// Limits of the time spent on looking for folders by their inode numbers. Every folder of a
+// large one can be deleted while it is read, and looking through what is left for each of
+// them would take longer than the scan.
+const (
+	searchFirst = 200 * time.Millisecond
+	searchPart  = 4
+)
+
+// search opens a folder by its inode number in the folder that it was in.
+func (r *Reader) search(in int, at Place) (int, error) {
+	t := r.top
+	// More than one try: names can change places again and again.
+	for range 4 {
+		if time.Duration(t.searched.Load()) > searchFirst+time.Since(t.opened)/searchPart {
+			return -1, ErrMoved
+		}
+		start := time.Now()
+		// A name that is given while the others are listed can be missed, and the
+		// folder has another time of change then.
+		before := r.changed(in)
+		name := r.find(in, at.File.Ino)
+		t.searched.Add(int64(time.Since(start)))
+		if name == "" {
+			if r.changed(in) != before {
+				continue
+			}
+			if keepsNumbers(in) {
+				return -1, nil
+			}
+			// It can be the same folder with another number: what has its name
+			// is read.
+			if at.Name == "" {
+				return -1, ErrMoved
+			}
+			at.File = tree.File{}
+			name = at.Name
+		}
+		fd, err := opening(func() (int, error) { return unix.Openat(in, name, enterFlags, 0) })
+		if ok, err := r.right(at, &fd, err); ok || err != nil {
+			return fd, err
+		}
+	}
+	return -1, ErrMoved
+}
+
+// changed is when the names in an open folder last changed.
+func (r *Reader) changed(fd int) unix.Timespec {
+	var st unix.Stat_t
+	if unix.Fstat(fd, &st) != nil {
+		return unix.Timespec{}
+	}
+	return st.Ctim
 }
 
 // find looks through an open folder for a folder by its inode number, and returns its
 // name, or "".
 func (r *Reader) find(in int, ino uint64) string {
 	// Not in itself: an open folder remembers how far it was read.
-	fd, err := retry(func() (int, error) { return unix.Openat(in, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0) })
+	fd, err := opening(func() (int, error) { return unix.Openat(in, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0) })
 	if err != nil {
 		return ""
 	}
@@ -321,7 +455,7 @@ func (r *Reader) find(in int, ino uint64) string {
 func (t *Top) open(path string) (int, error) {
 	if path == "" {
 		// Not t.fd itself: an open folder remembers how far it was read.
-		return retry(func() (int, error) { return unix.Openat(t.fd, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0) })
+		return opening(func() (int, error) { return unix.Openat(t.fd, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0) })
 	}
 	at := t.fd
 	for {
@@ -363,10 +497,11 @@ type Reader struct {
 	helpers []Reader
 }
 
-// answer is what a question about one name gave.
+// answer is what a question about one name gave. asked is set once it is there.
 type answer struct {
-	e   tree.Entry
-	err error
+	e     tree.Entry
+	err   error
+	asked bool
 }
 
 // share is how many names each helper takes at least: for fewer, starting it costs more
@@ -434,6 +569,9 @@ func (r *Reader) Read(at Place, skip Skip, each Each) (here *Folder, err error) 
 		// readers may have nothing else to do.
 		if !first && r.top.opts.Readers > 1 {
 			if !r.shared(here, r.buf[:n], skip, each) {
+				if r.top.stopped.Load() {
+					return here, ErrStopped
+				}
 				return here, nil
 			}
 			continue
@@ -453,7 +591,9 @@ func (r *Reader) Read(at Place, skip Skip, each Each) (here *Folder, err error) 
 func gone(err error) bool { return err == unix.ENOENT || err == unix.ENOTDIR }
 
 // shared measures the names of one buffer with the help of as many as have nothing to do,
-// and passes them on in their order. It returns false when each does.
+// and passes them on in their order. It returns false when each does, and when the scan was
+// stopped: what was measured until then is passed on all the same. A server that is slow to
+// answer would otherwise take everything in the folder with it.
 func (r *Reader) shared(here *Folder, b []byte, skip Skip, each Each) bool {
 	// Where the names are. The patterns are asked here: they are not made for
 	// several at a time.
@@ -468,8 +608,9 @@ func (r *Reader) shared(here *Folder, b []byte, skip Skip, each Each) bool {
 	r.answers = append(r.answers[:0], make([]answer, len(r.places))...)
 	// part asks about some of the names.
 	part := func(by *Reader, from, to int) {
-		for i := from; i < to; i++ {
+		for i := from; i < to && !r.top.stopped.Load(); i++ {
 			a := &r.answers[i]
+			a.asked = true
 			if a.err = by.measure(here.fd, nameOf(b[r.places[i]:])); a.err == nil {
 				a.e = by.entry()
 			}
@@ -500,11 +641,12 @@ func (r *Reader) shared(here *Folder, b []byte, skip Skip, each Each) bool {
 	part(r, 0, min(size, len(r.places)))
 	all.Wait()
 	for i, at := range r.places {
-		if !r.pass(here, b[at:], r.answers[i].e, r.answers[i].err, each) {
+		a := &r.answers[i]
+		if a.asked && !r.pass(here, b[at:], a.e, a.err, each) && !r.top.stopped.Load() {
 			return false
 		}
 	}
-	return true
+	return !r.top.stopped.Load()
 }
 
 // nameOf is the name in a folder's entry. A zero byte is behind it.

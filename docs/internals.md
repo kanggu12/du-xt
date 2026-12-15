@@ -82,16 +82,19 @@ their order. With the helpers there are never more at work than `-j` allows.
 
 A folder that has folders in it stays open until each of them was opened from it, by name and without following a
 symbolic link. So a scan finds them when a folder above gets another name meanwhile, as an unpacking program or a log
-rotation gives it, and nobody can lead it elsewhere by replacing a folder with a link. A folder whose own name is gone
-is looked for by its inode number in the folder it is in.
+rotation gives it, and nobody can lead it elsewhere by replacing a folder with a link. What was opened is compared with
+the folder whose name was listed, by device and inode number: two folders that change places would be one counted twice
+and one left out. Where another one has the name, or none, the folder is looked for by its inode number. The time for
+that is limited to a quarter of the scan's, as a large folder can be deleted while it is read. One that is not found in
+time may be anywhere, and the size is marked `≥`.
 
 That takes a file descriptor for each folder with others waiting in it. Up to 32 fit in the table that a program starts
 with. A scan that takes longer than 0.1 seconds and needs more makes room for 8,192, or a quarter of the limit for open
 files. It does so once and beside the readers, as the kernel waits for every processor when the table of a program with
 threads grows. Where there is no room, a folder is opened by its path from the top with `openat2`, which refuses links
-in every part of it. If that path leads nowhere and the folder above is not there either, what was in it may be
-anywhere, and the size is marked `≥`. Without `statx` and `openat2` (Linux before 4.11 and 5.6, and some containers)
-duxt uses `fstatat`, and opens each part of the path on its own.
+in every part of it, and where that path leads nowhere, the folders on the way are looked for from the top down by their
+inode numbers. Without `statx` and `openat2` (Linux before 4.11 and 5.6, and some containers) duxt uses `fstatat`, and
+opens each part of the path on its own.
 
 A mount can show a folder once more below itself, as `mount --bind / /mnt/root` does. Each folder is compared with those
 it is in, and left out when it is one of them, as in GNU du.

@@ -20,6 +20,9 @@ func Open(string, Options) (*Top, error) { return nil, errors.ErrUnsupported }
 // Close does nothing.
 func (*Top) Close() {}
 
+// Stop does nothing.
+func (*Top) Stop() {}
+
 // Reader reads folders below a top.
 type Reader struct{}
 

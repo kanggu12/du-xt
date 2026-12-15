@@ -193,7 +193,7 @@ type made struct {
 }
 
 func (m made) source() source {
-	return source{top: tree.Entry{Name: []byte("top"), Folder: true, Disk: 1}, reader: func() reader { return m }, close: func() {}}
+	return source{top: tree.Entry{Name: []byte("top"), Folder: true, Disk: 1}, reader: func() reader { return m }, stop: func() {}, close: func() {}}
 }
 
 func (m made) Close() {}
@@ -387,7 +387,7 @@ func hooked(t *testing.T, path string, before func(path string)) source {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return source{top: top.Entry, reader: func() reader { return hook{top.Reader(), before} }, close: top.Close}
+	return source{top: top.Entry, reader: func() reader { return hook{top.Reader(), before} }, stop: top.Stop, close: top.Close}
 }
 
 // TestAFolderRenamedDuringTheScanIsMeasured renames a folder high up between the

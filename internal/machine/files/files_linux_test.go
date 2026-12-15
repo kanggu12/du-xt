@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -195,9 +196,9 @@ func names(t *testing.T, r *Reader, at Place) (list []string, in []Place, err er
 }
 
 // TestAFolderIsFoundWhereItWasMoved renames folders between the reading of one and of
-// those in it. With room to keep them open, each is found by the folder it is in.
-// Without, a path that leads nowhere is an error, and only a folder that was deleted
-// from where it was is none.
+// those in it. With room to keep them open, each is found by the folder it is in, also when
+// that left the top. Without, each is found while it is below the top, and is an error
+// when it is not. A folder that was deleted is none.
 func TestAFolderIsFoundWhereItWasMoved(t *testing.T) {
 	tr := fstree.New(t)
 	tr.File("top/a/b/c/file", 1)
@@ -259,14 +260,19 @@ func TestAFolderIsFoundWhereItWasMoved(t *testing.T) {
 			}
 		}
 	}
+	// Where the path leads nowhere, or to a link, the way is looked for from the top.
 	do(os.Rename(at("top/a"), at("top/a2")))
-	if list, _, err := names(t, r, b); err != ErrMoved {
+	if list, _, err := names(t, r, b); err != nil || len(list) != 1 {
 		t.Errorf("a path that leads nowhere: %q, %v", list, err)
 	}
-	// A link in its place is not followed, and is no folder.
 	do(os.Symlink("a2", at("top/a")))
-	if list, _, err := names(t, r, b); err != ErrMoved {
+	if list, _, err := names(t, r, b); err != nil || len(list) != 1 {
 		t.Errorf("a link in the path: %q, %v", list, err)
+	}
+	// Out of the top altogether, it may be anywhere.
+	do(os.Rename(at("top/a2"), at("elsewhere")))
+	if list, _, err := names(t, r, b); err != ErrMoved {
+		t.Errorf("a folder that left: %q, %v", list, err)
 	}
 }
 
@@ -512,5 +518,97 @@ func TestALargeFolderIsSharedOut(t *testing.T) {
 				t.Errorf("stopped after %d names, want 5000", len(got))
 			}
 		})
+	}
+}
+
+// TestFoldersThatChangePlacesAreNotMixedUp gives folders the names of others between the
+// reading of the folder they are in and their own: two change places, one takes the place
+// of one that is deleted, and more than a few get new names. With room to keep the folder
+// open and without, each is read once, as the one whose name was listed.
+func TestFoldersThatChangePlacesAreNotMixedUp(t *testing.T) {
+	for _, room := range []int64{fewKept, 0} {
+		tr := fstree.New(t)
+		for _, d := range []string{"a", "b", "new", "old"} {
+			tr.File("top/in/"+d+"/of-"+d, 1)
+		}
+		for i := range 30 {
+			tr.File(fmt.Sprintf("top/in/many%02d/of-many%02d", i, i), 1)
+		}
+		at := func(p string) string { return filepath.Join(tr.Path, "top/in", p) }
+		do := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		top := on(t, filepath.Join(tr.Path, "top"), Options{}, false, false)
+		top.room.Store(room)
+		top.later = 0
+		r := top.Reader()
+		_, in, err := names(t, r, Place{})
+		do(err)
+		_, in, err = names(t, r, in[0])
+		do(err)
+		do(os.Rename(at("a"), at("x")))
+		do(os.Rename(at("b"), at("a")))
+		do(os.Rename(at("x"), at("b")))
+		do(os.RemoveAll(at("old")))
+		do(os.Rename(at("new"), at("old")))
+		for i := range 30 {
+			do(os.Rename(at(fmt.Sprintf("many%02d", i)), at(fmt.Sprintf("moved%02d", i))))
+		}
+		for _, p := range in {
+			list, _, err := names(t, r, p)
+			want := []string{"of-" + p.Name}
+			if p.Name == "old" {
+				want = nil
+			}
+			if err != nil || !slices.Equal(list, want) {
+				t.Errorf("room %d, %s: %q, %v", room, p.Name, list, err)
+			}
+		}
+	}
+}
+
+// TestLookingForFoldersHasAnEnd spends the time there is for it: what is not found then may
+// be anywhere, and is no longer taken for deleted.
+func TestLookingForFoldersHasAnEnd(t *testing.T) {
+	tr := fstree.New(t)
+	tr.Dir("a")
+	top := on(t, tr.Path, Options{}, false, false)
+	r := top.Reader()
+	_, in, err := names(t, r, Place{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(tr.Path, "a"), filepath.Join(tr.Path, "b")); err != nil {
+		t.Fatal(err)
+	}
+	top.searched.Store(int64(time.Hour))
+	if list, _, err := names(t, r, in[0]); err != ErrMoved {
+		t.Errorf("%q, %v", list, err)
+	}
+}
+
+// TestAStoppedReaderGivesWhatItHas stops a reader in the middle of a large folder whose
+// names are shared out.
+func TestAStoppedReaderGivesWhatItHas(t *testing.T) {
+	tr := fstree.New(t)
+	for i := range 6000 {
+		tr.File(fmt.Sprintf("a-name-that-is-not-too-short-%05d", i), 0)
+	}
+	top := on(t, tr.Path, Options{Readers: 4}, false, false)
+	n := 0
+	here, err := top.Reader().Read(Place{}, nil, func(tree.Entry, error) bool {
+		if n++; n == 3000 {
+			top.Stop()
+		}
+		return !top.stopped.Load()
+	})
+	here.Keep(0)
+	// The answers that were there are passed on after the stop, and no more are
+	// asked for.
+	if err != ErrStopped || n <= 3000 || n >= 6000 {
+		t.Errorf("%d names, %v", n, err)
 	}
 }
