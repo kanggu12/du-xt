@@ -102,3 +102,19 @@ func TestAFileOfAnotherProgramIsFoundHere(t *testing.T) {
 		}
 	}
 }
+
+// TestAFilesystemMountedTwiceIsRepeated looks for folders that can be found twice: below the
+// folder asked about, and with the filesystem that holds it.
+func TestAFilesystemMountedTwiceIsRepeated(t *testing.T) {
+	table := []Mount{
+		{FS: 8, Point: "/"}, {FS: 20, Point: "/proc"}, {FS: 9, Point: "/data"}, {FS: 9, Point: "/srv/in"},
+		{FS: 8, Point: "/home/me/bind"}, {FS: 7, Point: "/opt/a"}, {FS: 7, Point: "/opt/b"},
+	}
+	for path, want := range map[string]bool{
+		"/": true, "/home": true, "/home/me/bind": false, "/opt": true, "/opt/a": false, "/data": false, "/srv": false, "/proc": false, "/homes": false,
+	} {
+		if got := repeated(table, path); got != want {
+			t.Errorf("%s: %v, want %v", path, got, want)
+		}
+	}
+}

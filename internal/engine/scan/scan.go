@@ -18,6 +18,7 @@ import (
 	"github.com/kanggu12/du-xt/internal/core/pattern"
 	"github.com/kanggu12/du-xt/internal/core/tree"
 	"github.com/kanggu12/du-xt/internal/machine/files"
+	"github.com/kanggu12/du-xt/internal/machine/mounts"
 )
 
 // Options say what to measure and how.
@@ -138,6 +139,7 @@ func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, err
 	res, _ := run(ctx, path, source{
 		top:     top.Entry,
 		refused: top.Refused,
+		twice:   top.Entry.Folder && mounts.Repeated(path),
 		reader:  func() reader { return top.Reader() },
 		stop:    top.Stop,
 		close:   top.Close,
@@ -159,6 +161,8 @@ func Identify(path string, o Options) (f tree.File, ok bool) {
 type source struct {
 	top     tree.Entry
 	refused error
+	// twice is set when a folder can be found in it more than once.
+	twice bool
 	// reader makes a reader. Each goroutine has its own.
 	reader func() reader
 	// stop makes the readers come back soon.
@@ -187,7 +191,7 @@ func Join(top, path string) string {
 
 // run measures what a source has. done is false when a reader did not come back.
 func run(ctx context.Context, path string, src source, o Options, p *Progress) (res *Result, done bool) {
-	s := &scan{path: path, top: tree.File{Dev: src.top.Dev, Ino: src.top.Ino}, o: o, progress: p, tree: tree.New(src.top, tree.Options{KeepLinked: o.Others != nil, Since: o.Since, Identity: o.Identity, Owners: o.Owners, Files: o.Files})}
+	s := &scan{path: path, top: tree.File{Dev: src.top.Dev, Ino: src.top.Ino}, o: o, progress: p, tree: tree.New(src.top, tree.Options{KeepLinked: o.Others != nil, Since: o.Since, Identity: o.Identity, Owners: o.Owners, Files: o.Files, Twice: src.twice})}
 	s.ready.L = &s.mu
 	res = &Result{Path: path, Tree: s.tree, File: s.top}
 	p.count(src.top)
@@ -301,7 +305,7 @@ func (s *scan) read(ctx context.Context, src source) (done bool) {
 		return true
 	}
 	defer context.AfterFunc(ctx, func() { s.stop(); src.stop() })()
-	s.shallow = []job{{id: tree.Top}}
+	s.shallow = []job{{id: tree.Top, file: s.top}}
 	n := s.o.Readers
 	if n <= 0 {
 		n = DefaultReaders()
@@ -512,6 +516,7 @@ func (w *worker) run() {
 func (w *worker) folder(j job, found []job) []job {
 	path := j.path()
 	w.contents.Reset()
+	w.contents.In(j.file)
 	w.names, w.ends, w.places, w.files, w.missed = w.names[:0], w.ends[:0], w.places[:0], w.files[:0], Problem{}
 	keep := j.depth < w.o.FilesTo
 	var inodes, disk int64

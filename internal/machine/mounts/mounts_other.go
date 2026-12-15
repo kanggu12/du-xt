@@ -9,3 +9,6 @@ func Find(string) (Disk, error) { return Disk{}, errors.ErrUnsupported }
 
 // Usage fails as Find does.
 func (Disk) Usage() (Usage, error) { return Usage{}, errors.ErrUnsupported }
+
+// Repeated is false.
+func Repeated(string) bool { return false }

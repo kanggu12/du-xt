@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -172,4 +174,57 @@ func unescape(s string) string {
 		b.WriteByte(s[i])
 	}
 	return b.String()
+}
+
+// repeats are the tables that Repeated read lately: a command can be given thousands of
+// folders.
+var repeats struct {
+	sync.Mutex
+	table []Mount
+	at    time.Time
+}
+
+// Repeated reports whether a filesystem is mounted at more than one place in a folder, with
+// the one that holds the folder: the same files can be found there twice.
+func Repeated(path string) bool {
+	repeats.Lock()
+	defer repeats.Unlock()
+	if time.Since(repeats.at) > time.Second {
+		table, err := Table("self")
+		if err != nil {
+			return false
+		}
+		repeats.table, repeats.at = table, time.Now()
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	if real, err = filepath.Abs(real); err != nil {
+		return false
+	}
+	return repeated(repeats.table, real)
+}
+
+// repeated is Repeated for a table.
+func repeated(table []Mount, path string) bool {
+	in := map[uint64]int{}
+	var holds Mount
+	for _, m := range table {
+		switch {
+		case m.Point != path && within(m.Point, path):
+			in[m.FS]++
+		case within(path, m.Point) && len(m.Point) >= len(holds.Point):
+			holds = m
+		}
+	}
+	if holds.Point != "" {
+		in[holds.FS]++
+	}
+	for _, n := range in {
+		if n > 1 {
+			return true
+		}
+	}
+	return false
 }

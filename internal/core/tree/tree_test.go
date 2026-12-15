@@ -664,3 +664,39 @@ func TestTheNamesRightInAFolderAreLookedAtApart(t *testing.T) {
 		t.Errorf("a list that was cut short: %v", got)
 	}
 }
+
+// TestNamesThatAreShownTwiceCountOnce has a folder at two places, as a bind mount shows it,
+// with a file that has another name outside of the tree, and one whose names are all in it.
+func TestNamesThatAreShownTwiceCountOnce(t *testing.T) {
+	real := File{1, 50}
+	for _, twice := range []bool{true, false} {
+		tr := New(Entry{Name: []byte("top"), Folder: true, Dev: 1, Ino: 1}, Options{Twice: twice})
+		c := tr.Contents()
+		c.In(File{1, 1})
+		for _, name := range []string{"v1", "v2"} {
+			c.Add(Entry{Name: []byte(name), Folder: true, Dev: 1, Ino: 50}, false)
+		}
+		first, _ := tr.Fill(Top, &c)
+		for i := range ID(2) {
+			c.Reset()
+			c.In(real)
+			// f has a name outside, and both names of g are here.
+			c.Add(Entry{Name: []byte("f"), Dev: 1, Ino: 9, Links: 2, Disk: 1000}, false)
+			c.Add(Entry{Name: []byte("g"), Dev: 1, Ino: 10, Links: 2, Disk: 30}, false)
+			c.Add(Entry{Name: []byte("g2"), Dev: 1, Ino: 10, Links: 2, Disk: 30}, false)
+			tr.Fill(first+i, &c)
+		}
+		tr.Finish(ledger.Interrupted)
+		want := int64(30)
+		if !twice {
+			// Not told, the two places of f look like its two names.
+			want = 1030
+		}
+		if got := tr.Sizes(Top); got.Freed != ledger.Exactly(want) || got.Disk != ledger.Exactly(1030) {
+			t.Errorf("twice %v: freed %v of %v", twice, got.Freed, got.Disk)
+		}
+		if got := tr.Sizes(first).Freed; got != ledger.Exactly(30) {
+			t.Errorf("twice %v: one of the places frees %v", twice, got)
+		}
+	}
+}

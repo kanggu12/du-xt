@@ -185,6 +185,7 @@ type Tree struct {
 	// ways up from the names of a file with several links meet. Few folders
 	// are such a place, so a map takes less than a number for each folder.
 	files bool
+	twice bool
 	meets map[ID]*meet
 	// lists is the space of each folder itself, its list of names, in blocks of
 	// 512 bytes.
@@ -243,6 +244,10 @@ type Options struct {
 	// folder apart from its subfolders, where files with several links are in
 	// more than one of them.
 	Files bool
+	// Twice says that a folder can be in the tree more than once, as a filesystem
+	// is mounted at several places in it. A file's names are told apart then, by
+	// their folder and what they are, to know whether the tree has all of them.
+	Twice bool
 }
 
 // File says which file a name belongs to.
@@ -259,7 +264,7 @@ func New(top Entry, o Options) *Tree {
 	if len(o.Since) > MaxSince || !slices.IsSorted(o.Since) {
 		panic("tree: Since is too long or out of order")
 	}
-	t := &Tree{keepLinked: o.KeepLinked, since: slices.Clone(o.Since), identity: o.Identity, owners: o.Owners, files: o.Files}
+	t := &Tree{keepLinked: o.KeepLinked, since: slices.Clone(o.Since), identity: o.Identity, owners: o.Owners, files: o.Files, twice: o.Twice}
 	if t.owners != NoOwners {
 		t.owned = map[uint32]owned{}
 	}
@@ -401,6 +406,9 @@ type Contents struct {
 	owned  []ownedBy
 	// spare are pages ready for the tree.
 	spare spare
+	// twice is the tree's Options.Twice, and dir the folder whose contents these are.
+	twice bool
+	dir   File
 }
 
 // ownedBy is what one owner has in a folder.
@@ -410,7 +418,12 @@ type ownedBy struct {
 }
 
 // Contents makes the Contents for this tree. Contents with no tree count no ages.
-func (t *Tree) Contents() Contents { return Contents{since: t.since, owners: t.owners} }
+func (t *Tree) Contents() Contents {
+	return Contents{since: t.since, owners: t.owners, twice: t.twice}
+}
+
+// In says which folder the contents are of. Only a tree with Options.Twice asks.
+func (c *Contents) In(dir File) { c.dir = dir }
 
 // addOwned adds what each owner has in a folder to the tree's sums. The caller
 // holds mu or is New.
@@ -453,7 +466,7 @@ type child struct {
 // Reset empties c for the next folder and keeps its memory.
 func (c *Contents) Reset() {
 	c.ages.reset()
-	*c = Contents{children: c.children[:0], names: c.names[:0], links: c.links[:0], since: c.since, ages: c.ages, owners: c.owners, owned: c.owned[:0], spare: c.spare}
+	*c = Contents{children: c.children[:0], names: c.names[:0], links: c.links[:0], since: c.since, ages: c.ages, owners: c.owners, owned: c.owned[:0], spare: c.spare, twice: c.twice}
 }
 
 // Len is the number of children so far.
@@ -508,7 +521,11 @@ func (c *Contents) Add(e Entry, keep bool) {
 		}
 	}
 	if linked {
-		c.links = append(c.links, link{File{e.Dev, e.Ino}, max(e.Disk, 0), max(e.Length, 0), e.Links, where, a, c.owner(e)})
+		key := uint64(0)
+		if c.twice {
+			key = nameKey(c.dir, e.Name)
+		}
+		c.links = append(c.links, link{File{e.Dev, e.Ino}, max(e.Disk, 0), max(e.Length, 0), e.Links, where, a, c.owner(e), key})
 	}
 }
 

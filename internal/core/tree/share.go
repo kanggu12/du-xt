@@ -2,6 +2,8 @@ package tree
 
 import (
 	"cmp"
+	"encoding/binary"
+	"hash/fnv"
 	"slices"
 )
 
@@ -15,6 +17,8 @@ type link struct {
 	ages  age
 	// owner is the file's user or group, when the tree adds them up.
 	owner uint32
+	// name tells the names apart with Options.Twice, and is 0 without.
+	name uint64
 }
 
 // shared collects the files with several names. A backup can hold each file under
@@ -23,6 +27,10 @@ type shared struct {
 	at    map[File]uint32
 	files []sharedFile
 	names []sharedName
+	// keys and known are only there with Options.Twice: what tells each of names
+	// from the others, and those that were added.
+	keys  []uint64
+	known map[uint64]bool
 }
 
 // sharedFile is one file. Its names are a list through shared.names, from last
@@ -34,6 +42,8 @@ type sharedFile struct {
 	last         uint32
 	ages         age
 	owner        uint32
+	// again is set when one of its names was found twice.
+	again bool
 }
 
 // sharedName is a folder that holds a name of a file. before is the place of the
@@ -59,6 +69,14 @@ func (s *shared) add(l link) {
 	// in between.
 	f.disk, f.length, f.links = max(f.disk, l.disk), max(f.length, l.length), max(f.links, l.links)
 	f.ages = f.ages.newer(l.ages)
+	if l.name != 0 {
+		if s.known == nil {
+			s.known = map[uint64]bool{}
+		}
+		f.again = f.again || s.known[l.name]
+		s.known[l.name] = true
+		s.keys = append(s.keys, l.name)
+	}
 	s.names = append(s.names, sharedName{l.node, f.last})
 	f.last = uint32(len(s.names))
 }
@@ -100,7 +118,11 @@ func (t *Tree) share() {
 func (t *Tree) place(spots []spot, f sharedFile) {
 	for i, s := range spots {
 		add := amount{disk: f.disk, apparent: f.length, inodes: 1}
-		if uint64(s.names) >= f.links {
+		names := s.names
+		if f.again {
+			names = t.namesIn(s.node, f)
+		}
+		if uint64(names) >= f.links {
 			add.freed = f.disk
 		}
 		n := t.at(s.node)
@@ -117,6 +139,35 @@ func (t *Tree) place(spots []spot, f sharedFile) {
 			t.meetAt(spots, i, f, add.freed)
 		}
 	}
+}
+
+// namesIn counts the names of a file in a folder and below, each once however many places
+// show it.
+func (t *Tree) namesIn(id ID, f sharedFile) int {
+	in := map[uint64]bool{}
+	for at := f.last; at > 0; at = t.shared.names[at-1].before {
+		// A folder has a higher ID than the one it is in.
+		node := t.shared.names[at-1].node
+		for node > id {
+			node = t.at(node).parent
+		}
+		if node == id {
+			in[t.shared.keys[at-1]] = true
+		}
+	}
+	return len(in)
+}
+
+// nameKey tells a name from all others: the folder that it is in, and the name.
+func nameKey(dir File, name []byte) uint64 {
+	h := fnv.New64a()
+	var b [16]byte
+	binary.LittleEndian.PutUint64(b[:], dir.Dev)
+	binary.LittleEndian.PutUint64(b[8:], dir.Ino)
+	h.Write(b[:])
+	h.Write(name)
+	// 0 is for no key.
+	return max(h.Sum64(), 1)
 }
 
 // meet is what Files adds back at one folder, beyond what its sum less its
