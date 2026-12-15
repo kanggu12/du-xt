@@ -22,6 +22,7 @@ The packages are in layers, and a package imports from its own layer and the one
 | engine | `scan` | reading a folder with everything below it, and the total of several |
 | | `now` | watching a disk: the files that grew, set against what the filesystem counts |
 | | `snap` | saved scans: the file, where they are kept, and the comparison of two |
+| | `doctor` | what duxt can see of a folder, and how fast its filesystem answers |
 | machine | `files` | the names in a folder and their sizes |
 | | `procs` | the files that programs hold open |
 | | `fanwatch` | the files made, written, moved and deleted on a filesystem, with fanotify |

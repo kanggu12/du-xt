@@ -22,5 +22,7 @@ that only fixes raises the patch number. Each release's section here is its rele
 - `--time-limit` and Ctrl-C end a scan with what was measured until then. Sizes that are not exact are marked.
 - `duxt` alone in a terminal, or `duxt browse folder`, opens a screen: the folders by size with what each made in the
   last day, how fast the disk fills, and what grows it now.
+- `duxt doctor` says what duxt can see of a folder: whether the filesystem records when files are made, whether
+  fanotify can watch it, the programs whose files cannot be read, the saved scans, and how fast it answers.
 
 [Unreleased]: https://github.com/kanggu12/du-xt/commits/main

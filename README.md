@@ -44,6 +44,7 @@ dist/duxt grew --since 7d /srv        # what was made or written in the last 7 d
 dist/duxt save /srv                   # keep the size of every folder
 dist/duxt diff --since 7d /srv        # what changed since the scan saved a week ago
 dist/duxt by owner /home              # what each user has
+dist/duxt doctor /srv                 # what duxt can see there, and how fast the filesystem answers
 dist/duxt check --max=500G /srv       # exit code 3 when it is over the limit
 dist/duxt --json /srv                 # every folder, for a program; also --csv and --prom
 ```
@@ -55,7 +56,7 @@ measured wrong. [Where it differs](docs/usage.md#where-it-differs-from-du) is on
 
 | Guide | What it covers |
 |:---|:---|
-| [Usage](docs/usage.md) | the screen, the table, what grows now and what grew, saved scans, owners, du's options, exit codes, JSON, CSV and Prometheus |
+| [Usage](docs/usage.md) | the screen, the table, what grows now and what grew, saved scans, owners, what duxt can see, du's options, exit codes, JSON, CSV and Prometheus |
 | [Internals](docs/internals.md) | the layers, what each size means, how a scan works, the screen, the tests |
 
 ## Contributing

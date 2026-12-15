@@ -9,6 +9,7 @@
 - [What grew](#what-grew)
 - [Saved scans](#saved-scans)
 - [Owners](#owners)
+- [What duxt can see](#what-duxt-can-see)
 - [A limit for scripts](#a-limit-for-scripts)
 - [Exit codes](#exit-codes)
 - [JSON](#json)
@@ -257,6 +258,32 @@ $ duxt by owner /srv
 A file with several names counts once, so the owners together have what the folder has. The names come from
 `/etc/passwd` and `/etc/group`, and then from `getent`, which knows the users of a directory such as LDAP. An owner
 without a name, as 1003 here, is shown by its number. The scan takes the same options as `duxt folder`.
+
+## What duxt can see
+
+`duxt doctor folder` says what duxt can see of a folder, and how fast its filesystem answers:
+
+```
+$ duxt doctor /srv/data
+/srv/data is on nas:/export, nfs4, mounted at /srv.
+
+  space      1.0T, 100G of it free
+  duxt grew  The filesystem does not record when files are made, so new files count as written to.
+  duxt now   fanotify cannot watch (operation not permitted): a file written and closed between two looks is missed.
+             The open files of 3 programs of other users cannot be read.
+  saved      2 scans of this folder, the latest 2 days ago, in /home/someone/.local/state/duxt/saved.
+  answers    150 names asked one at a time: half answered within 760µs, 99 in 100 within 1.5ms, the slowest in 1.5ms.
+             Listing the folder took 2.5ms.
+```
+
+The answers are the times of up to 200 names of the folder, asked one after another as a scan with one reader asks
+them. A network filesystem answers each over the network, so they are what a scan of it waits for. The code is 1 when
+the folder cannot be read, and 0 otherwise, whatever the filesystem can or cannot do.
+
+`--json` writes the same as one object: `filesystem` with `mount`, `type` and `source`, `space` with `used` and `free`,
+`dated`, `events`, `refused`, `saved` with `dir` and the times in `at`, and `answers` with `names`, `list_ns`,
+`middle_ns`, `p99_ns` and `slowest_ns`. A part that could not be found out is `null`, with its error beside it, as
+`answers_error`.
 
 ## A limit for scripts
 
