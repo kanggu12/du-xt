@@ -19,9 +19,10 @@ func stat(path string) (found, bool) {
 	if st.Mode&unix.S_IFMT != unix.S_IFREG {
 		return found{}, false
 	}
-	f := found{key: key{unix.Mkdev(st.Dev_major, st.Dev_minor), st.Ino}, disk: int64(st.Blocks) * 512, links: uint64(st.Nlink)}
+	f := found{key: key{dev: unix.Mkdev(st.Dev_major, st.Dev_minor), ino: st.Ino}, disk: int64(st.Blocks) * 512, links: uint64(st.Nlink)}
 	if st.Mask&unix.STATX_BTIME != 0 {
 		f.born = st.Btime.Sec*1e9 + int64(st.Btime.Nsec)
+		f.key.born = f.born
 	}
 	return f, true
 }

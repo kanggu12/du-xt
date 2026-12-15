@@ -212,10 +212,10 @@ func TestWhatTheLooksKnowIsKept(t *testing.T) {
 	rotated, _ := stat(at("app.log.1"))
 	writer, reader := []Proc{{PID: 1, Name: "app"}}, []Proc{{PID: 2, Name: "true"}}
 	files := map[key]*seen{
-		{1, 10}:     {path: at("private"), atStart: true, first: 100, last: 900, links: 1, present: true, placed: true, writers: writer},
+		{1, 10, 0}:  {path: at("private"), atStart: true, first: 100, last: 900, links: 1, present: true, placed: true, writers: writer},
 		rotated.key: {path: at("app.log"), atStart: true, first: 4096, last: 50_000, links: 1, placed: true, writers: writer},
-		{1, 11}:     {path: at("gone"), atStart: true, first: 100, last: 900, links: 1, placed: true, writers: writer},
-		{1, 12}:     {path: at("libc.so.6"), first: 2_000_000, last: 2_000_000, born: 5, links: 1, present: true, placed: true, readers: reader},
+		{1, 11, 0}:  {path: at("gone"), atStart: true, first: 100, last: 900, links: 1, placed: true, writers: writer},
+		{1, 12, 0}:  {path: at("libc.so.6"), first: 2_000_000, last: 2_000_000, born: 5, links: 1, present: true, placed: true, readers: reader},
 	}
 	var r Result
 	r.add(files, map[string]*fanwatch.Change{at("app.log.1"): {Moved: true, PID: 3, Name: "mv"}}, time.Now().Add(time.Hour).UnixNano())
@@ -260,5 +260,28 @@ func TestGrowthWithoutABirthSaysSo(t *testing.T) {
 	s.born = 50
 	if got, want := s.grew(100), ledger.Between(20, 30, ledger.Rewritten); got != want {
 		t.Errorf("born before the watch: %v, want %v", got, want)
+	}
+}
+
+// TestAnInodeNumberGivenAgainIsAnotherFile puts a file that was made during the watch at the
+// path of one that was deleted, with its inode number, as ext4 does at once. On a filesystem
+// that records births they differ there, and elsewhere the event says that it was made.
+func TestAnInodeNumberGivenAgainIsAnotherFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "app.log")
+	if err := os.WriteFile(path, make([]byte, 80_000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := stat(path)
+	for _, born := range []int64{st.key.born, st.key.born - 1} {
+		// What the looks saw of the older file: another size, and not open now.
+		k := st.key
+		k.born = born
+		files := map[key]*seen{k: {path: filepath.Join(dir, "elsewhere"), atStart: true, first: 170 << 20, last: 170 << 20, born: 5, links: 1, writers: []Proc{{PID: 1, Name: "app"}}}}
+		var r Result
+		r.add(files, map[string]*fanwatch.Change{path: {Made: true, Written: true, PID: 2, Name: "app"}}, 1)
+		if len(r.Files) != 1 || !r.Files[0].New || r.Files[0].Grew != ledger.Exactly(st.disk) {
+			t.Errorf("%+v", r.Files)
+		}
 	}
 }

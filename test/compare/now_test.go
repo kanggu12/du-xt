@@ -279,3 +279,29 @@ func TestDuxtNowCountsTheProgramsOfOthers(t *testing.T) {
 		t.Error("no program was refused")
 	}
 }
+
+// TestDuxtNowFollowsAnOpenFileThatIsRenamed renames a file that a program has open and the
+// folder above it, without the events that would tell of it: the file is named where it is.
+func TestDuxtNowFollowsAnOpenFileThatIsRenamed(t *testing.T) {
+	dir, ok := onOwnDisk(t)
+	if !ok {
+		return
+	}
+	if err := os.Mkdir(filepath.Join(dir, "in"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	log := openToWrite(t, filepath.Join(dir, "in/app.log"))
+	log.add(t, 10_000)
+	r := watchWhile(t, dir, now.Options{OpenOnly: true}, func() {
+		log.add(t, 100_000)
+		for _, p := range [][2]string{{"in/app.log", "in/app.log.1"}, {"in", "done"}} {
+			if err := os.Rename(filepath.Join(dir, p[0]), filepath.Join(dir, p[1])); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	explained(t, r, true)
+	if len(r.Files) != 1 || r.Files[0].Path != filepath.Join(dir, "done/app.log.1") {
+		t.Errorf("%+v", r.Files)
+	}
+}

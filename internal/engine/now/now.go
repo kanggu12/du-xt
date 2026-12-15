@@ -103,13 +103,19 @@ func (r *Result) Account() ledger.Account {
 	}
 }
 
-// key says which file it is.
-type key struct{ dev, ino uint64 }
+// key says which file it is. A filesystem gives the inode number of a deleted file to the
+// next one that is made, often at once, so when it was made is a part of it. That is 0
+// where it is not recorded.
+type key struct {
+	dev, ino uint64
+	born     int64
+}
 
 // seen is what is known of one file.
 type seen struct {
-	path      string
-	contained bool
+	// path is where it is, and opened what the program that has it open calls it.
+	path, opened string
+	contained    bool
 	// first is its space when it was first seen, and last when it was last.
 	first, last int64
 	// atStart is set when the first time was the start of the watch, and made
@@ -224,7 +230,7 @@ func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, err
 			s.present = false
 		}
 		for _, op := range opens {
-			k := key{op.Dev, op.Ino}
+			k := key{op.Dev, op.Ino, op.Born}
 			// The events name a file written through an overlay by its
 			// place on the disk, so it is counted as that file.
 			up, ok := uppers[k]
@@ -310,9 +316,11 @@ func watchFor(ctx context.Context, o Options, look func() error) error {
 // file at a path that is another file here, or none, so the path here is looked for, and
 // taken once it leads to the same file.
 func (s *seen) place(disk mounts.Disk, k key, op procs.Open) {
-	if s.unnamed = op.Unnamed; s.placed && !op.Unnamed {
+	// It has another path once it, or a folder above it, was renamed.
+	if s.unnamed = op.Unnamed; s.placed && !op.Unnamed && s.opened == op.Path {
 		return
 	}
+	s.opened = op.Path
 	s.path, s.contained, s.placed = op.Path, op.Contained, !op.Apart
 	if !op.Apart || op.Unnamed {
 		return
@@ -331,7 +339,12 @@ func (r *Result) add(files map[key]*seen, changes map[string]*fanwatch.Change, s
 	path := map[key]string{}
 	for p := range changes {
 		if st, ok := stat(p); ok {
-			at[p], path[st.key] = st, p
+			at[p] = st
+			// A file that was made there is a new one, also when nothing but the
+			// inode number says which it is.
+			if !changes[p].Made {
+				path[st.key] = p
+			}
 		}
 	}
 	// Every file is looked at by its path once more. One that was closed in

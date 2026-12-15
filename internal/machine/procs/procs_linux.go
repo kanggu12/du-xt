@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -18,14 +19,25 @@ type Scanner struct {
 	// keep says which mounts have files of interest.
 	keep func(mounts.Mount) bool
 	// tables are the mounts of the programs by their mount namespace: a
-	// container's are its own, and most programs share one table.
-	tables map[string]map[int]mounts.Mount
+	// container's are its own, and most programs share one table. The number of a
+	// mount that went is given to another one, so a table is read again after a while.
+	tables map[string]table
 	// self is the root and the mount namespace of this program.
 	self view
 	// buf receives names, links and the texts of /proc. A server can have tens of
 	// thousands of files open, and each is looked at every second.
 	buf []byte
 }
+
+// table is the mounts of a mount namespace by their numbers, and when they were read.
+type table struct {
+	mounts map[int]mounts.Mount
+	at     time.Time
+}
+
+// tableFor is how long a table is taken for true. There can be hundreds of containers, and
+// a look at all open files every second.
+const tableFor = 5 * time.Second
 
 // view is what makes the paths of two programs mean the same file.
 type view struct {
@@ -35,7 +47,7 @@ type view struct {
 
 // NewScanner makes a Scanner for the files on the mounts that keep accepts.
 func NewScanner(keep func(mounts.Mount) bool) *Scanner {
-	return &Scanner{keep: keep, tables: map[string]map[int]mounts.Mount{}, self: viewOf("/proc/self"), buf: make([]byte, 32<<10)}
+	return &Scanner{keep: keep, tables: map[string]table{}, self: viewOf("/proc/self"), buf: make([]byte, 32<<10)}
 }
 
 // viewOf looks up the root and the mounts of a program. What cannot be seen stays empty.
@@ -58,7 +70,7 @@ func (s *Scanner) Scan() (opens []Open, refused int, err error) {
 	}
 	// A table is read once more when it lacks a mount, and once at most in one
 	// look, so that new mounts are seen.
-	read := map[string]bool{}
+	start, read := time.Now(), map[string]bool{}
 	for _, name := range pids {
 		pid, err := strconv.Atoi(name)
 		if err != nil {
@@ -101,11 +113,12 @@ func (s *Scanner) Scan() (opens []Open, refused int, err error) {
 				seen := viewOf(proc)
 				v = &seen
 			}
-			m, known := s.tables[v.space][id]
-			if !known && !read[v.space] {
+			seen := s.tables[v.space]
+			m, known := seen.mounts[id]
+			if (!known || start.Sub(seen.at) > tableFor) && !read[v.space] {
 				read[v.space] = true
-				s.tables[v.space] = tableOf(name)
-				m, known = s.tables[v.space][id]
+				s.tables[v.space] = table{tableOf(name), start}
+				m, known = s.tables[v.space].mounts[id]
 			}
 			if !known || !s.keep(m) {
 				continue
