@@ -312,8 +312,11 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 	case modeScan:
 		switch k {
 		case "esc":
-			// What was measured so far is shown.
-			m.stop()
+			// What was measured so far is shown. A key typed ahead can come
+			// before the scan has started, with nothing to stop yet.
+			if m.stop != nil {
+				m.stop()
+			}
 		case "q":
 			m.end()
 			return m, tea.Quit

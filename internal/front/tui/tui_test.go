@@ -636,3 +636,12 @@ func TestOneReadOfTheDiskAtATime(t *testing.T) {
 		t.Errorf("after a failed read: %d samples", len(m.samples))
 	}
 }
+
+// TestEscBeforeTheScanStarts presses Esc before the first scan has begun,
+// as a key typed ahead does.
+func TestEscBeforeTheScanStarts(t *testing.T) {
+	m := newModel(context.Background(), NewDemo(), "/srv")
+	if _, cmd := press(t, m, "esc"); cmd != nil {
+		t.Error("Esc started something")
+	}
+}
