@@ -1,8 +1,10 @@
 package report
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"strings"
 	"time"
 
@@ -48,7 +50,13 @@ func Doctor(w io.Writer, r *doctor.Report, now time.Time) {
 }
 
 // unknown is a part that could not be found out.
-func unknown(err error) string { return i18n.T("doctor.unknown", visible.Text(err.Error())) }
+func unknown(err error) string {
+	// The path is in the first line, and the name of a system call helps nobody.
+	if e := (*fs.PathError)(nil); errors.As(err, &e) {
+		err = e.Err
+	}
+	return i18n.T("doctor.unknown", visible.Text(err.Error()))
+}
 
 // space is how full the filesystem is.
 func space(r *doctor.Report) string {
@@ -121,9 +129,12 @@ func answers(r *doctor.Report) string {
 	default:
 		line = i18n.T("doctor.asked", n, brief(middle), brief(p99), brief(slowest))
 	}
+	if r.Probe.Refused > 0 {
+		line += "\n" + i18n.TN("doctor.asked-refused", r.Probe.Refused, Count(int64(r.Probe.Refused)))
+	}
 	// At the most names asked, the folder can have more, unread.
-	if len(r.Probe.Asks) >= doctor.Asks {
-		return line + "\n" + i18n.T("doctor.listed-first", n, brief(r.Probe.List))
+	if all := len(r.Probe.Asks) + r.Probe.Refused; all >= doctor.Asks {
+		return line + "\n" + i18n.T("doctor.listed-first", Count(int64(all)), brief(r.Probe.List))
 	}
 	return line + "\n" + i18n.T("doctor.listed", brief(r.Probe.List))
 }
@@ -190,8 +201,8 @@ func DoctorJSON(w io.Writer, r *doctor.Report) {
 		fmt.Fprintf(w, `,"answers":null,"answers_error":%s`, value(r.ProbeErr.Error()))
 	} else {
 		middle, p99, slowest := r.Spread()
-		fmt.Fprintf(w, `,"answers":{"names":%d,"list_ns":%d,"middle_ns":%d,"p99_ns":%d,"slowest_ns":%d}`,
-			len(r.Probe.Asks), r.Probe.List.Nanoseconds(), middle.Nanoseconds(), p99.Nanoseconds(), slowest.Nanoseconds())
+		fmt.Fprintf(w, `,"answers":{"names":%d,"refused":%d,"list_ns":%d,"middle_ns":%d,"p99_ns":%d,"slowest_ns":%d}`,
+			len(r.Probe.Asks), r.Probe.Refused, r.Probe.List.Nanoseconds(), middle.Nanoseconds(), p99.Nanoseconds(), slowest.Nanoseconds())
 	}
 	io.WriteString(w, "}\n")
 }

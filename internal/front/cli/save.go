@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -60,7 +59,11 @@ saved scan. Scans are kept in $XDG_STATE_HOME/duxt/saved, or in
 		err = o.each(c.Context(), paths, s, func(r *scan.Result) {
 			saveErr = save(s, r, header(top, at, r, o), out)
 		}, func(string, error) {})
-		return errors.Join(saveErr, err)
+		// A scan that missed a part has said so. A save that failed has not.
+		if saveErr != nil {
+			return saveErr
+		}
+		return err
 	}
 	return c
 }

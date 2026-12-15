@@ -143,8 +143,8 @@ func CreateAt(name string) (*Draft, error) {
 		f, err := os.Create(name)
 		return &Draft{File: f, path: name}, err
 	}
-	if err != nil {
-		return nil, err
+	if e := (*fs.PathError)(nil); errors.As(err, &e) {
+		return nil, &fs.PathError{Op: "create", Path: name, Err: e.Err}
 	}
 	d := &Draft{File: f, path: name, temp: true}
 	if i != nil {
@@ -161,6 +161,9 @@ func CreateAt(name string) (*Draft, error) {
 // gone by the time anyone reads it.
 func (d *Draft) named(err error) error {
 	if e := (*fs.PathError)(nil); errors.As(err, &e) && e.Path == d.Name() {
+		return &fs.PathError{Op: e.Op, Path: d.path, Err: e.Err}
+	}
+	if e := (*os.LinkError)(nil); errors.As(err, &e) {
 		return &fs.PathError{Op: e.Op, Path: d.path, Err: e.Err}
 	}
 	return err

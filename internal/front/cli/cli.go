@@ -6,13 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
+	"github.com/kanggu12/du-xt/internal/core/visible"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/version"
 )
@@ -111,7 +114,7 @@ func run(args []string, s streams) int {
 	case errors.As(err, &code):
 		return int(code)
 	}
-	fmt.Fprintln(s.err, "duxt:", err)
+	fmt.Fprintln(s.err, "duxt:", describe(err))
 	if errors.As(err, &usage) {
 		fmt.Fprintln(s.err, "Try 'duxt --help'.")
 		return exitUsage
@@ -170,4 +173,22 @@ func newVersion() *cobra.Command {
 			return err
 		},
 	}
+}
+
+// writes are the names that Go gives to what can fail in writing a file.
+var writes = []string{"write", "create", "sync", "close", "rename", "mkdir", "chmod"}
+
+// describe is an error for people. One about a file says what could not be done and why,
+// in the same words for every command, and not which system call it was.
+func describe(err error) string {
+	e := (*fs.PathError)(nil)
+	if !errors.As(err, &e) {
+		return visible.Text(err.Error())
+	}
+	// A path can have anything in it.
+	path := visible.Text(e.Path)
+	if slices.Contains(writes, e.Op) {
+		return i18n.T("problem.write", path, e.Err)
+	}
+	return i18n.T("problem.folder", path, e.Err)
 }

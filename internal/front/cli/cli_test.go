@@ -129,7 +129,13 @@ func TestCommandLines(t *testing.T) {
 		{"doctor a", exitDone, "One name asked: it answered in ", ""},
 		{"doctor --json a", exitDone, `"answers":{"names":1,`, ""},
 		// A folder that is not there cannot be looked at.
-		{"doctor nothing", exitIncomplete, "not known", ""},
+		{"doctor nothing", exitIncomplete, "", "cannot read nothing: no such file"},
+		// The same words for every command, and never a system call's name.
+		{"now nothing", exitIncomplete, "", "cannot read nothing: no such file"},
+		{"grew nothing", exitIncomplete, "", "cannot read nothing: no such file"},
+		{"save -o nothing/x a", exitIncomplete, "", "cannot write nothing/x: no such file"},
+		{"-X nothing a", exitUsage, "", "cannot read nothing: no such file"},
+		{"doctor --json nothing", exitIncomplete, `"filesystem":null,"filesystem_error":`, ""},
 		// A file is on a filesystem, and is no folder to list.
 		{"doctor b.txt", exitIncomplete, "not known", ""},
 		{"by group --csv a", exitDone, "path,path_base64,id,name,disk", ""},

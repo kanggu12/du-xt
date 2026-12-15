@@ -3,6 +3,7 @@ package report
 import (
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"strings"
 	"testing"
 	"time"
@@ -84,6 +85,26 @@ func TestDoctorSaysWhatItRead(t *testing.T) {
 	}
 	if strings.Contains(b.String(), "\x1b") {
 		t.Errorf("a raw escape in %q", b.String())
+	}
+}
+
+// TestDoctorCountsTheNamesThatWereRefused writes the times of the others, and says how
+// many were refused.
+func TestDoctorCountsTheNamesThatWereRefused(t *testing.T) {
+	r := examined()
+	r.Probe.Refused = 50
+	var b strings.Builder
+	Doctor(&b, r, time.Now())
+	for _, s := range []string{"150 names asked one at a time", "50 more names were refused.", "Listing its first 200 names"} {
+		if !strings.Contains(b.String(), s) {
+			t.Errorf("no %q in\n%s", s, b.String())
+		}
+	}
+	r.ProbeErr = &fs.PathError{Op: "readdirent", Path: "/srv/data", Err: errors.New("not a directory")}
+	b.Reset()
+	Doctor(&b, r, time.Now())
+	if !strings.Contains(b.String(), "not known: not a directory") || strings.Contains(b.String(), "readdirent") {
+		t.Errorf("%s", b.String())
 	}
 }
 

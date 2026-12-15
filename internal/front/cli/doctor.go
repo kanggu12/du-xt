@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"errors"
+	"io/fs"
 	"path/filepath"
 	"time"
 
@@ -39,6 +41,14 @@ answers about the folder's names.`,
 		}
 		store, storeErr := snap.DefaultStore()
 		r := doctor.Run(top, store, storeErr)
+		// Nothing can be said of a folder that is not there, but to a program.
+		if r.DiskErr != nil && !asJSON {
+			// With the path as it was given.
+			if e := (*fs.PathError)(nil); errors.As(r.DiskErr, &e) {
+				return &fs.PathError{Op: e.Op, Path: paths[0], Err: e.Err}
+			}
+			return r.DiskErr
+		}
 		out, flush := buffered(s)
 		if asJSON {
 			report.DoctorJSON(out, r)

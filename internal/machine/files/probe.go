@@ -1,6 +1,7 @@
 package files
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"io/fs"
@@ -17,6 +18,8 @@ type Probe struct {
 	// Asks are the times of the questions about each name, in the order of
 	// the folder.
 	Asks []time.Duration
+	// Refused is how many names were refused, whose times say nothing.
+	Refused int
 }
 
 // Ask lists a folder and asks about up to most of its names, one at a time, as
@@ -37,15 +40,23 @@ func Ask(path string, most int) (Probe, error) {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return p, err
 	}
+	var refused error
 	for _, n := range names {
 		t := time.Now()
 		_, err := os.Lstat(filepath.Join(path, n.Name()))
-		// A name deleted in between is still an answer, and is timed too. A
-		// refusal is not: a scan would be refused the same way.
+		took := time.Since(t)
+		// A name deleted in between is still an answer, and is timed too.
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return p, err
+			p.Refused++
+			refused = cmp.Or(refused, err)
+			continue
 		}
-		p.Asks = append(p.Asks, time.Since(t))
+		p.Asks = append(p.Asks, took)
+	}
+	// A scan goes on after a name that was refused, and so does this. With every
+	// name refused there is nothing to tell.
+	if len(p.Asks) == 0 {
+		return p, refused
 	}
 	return p, nil
 }

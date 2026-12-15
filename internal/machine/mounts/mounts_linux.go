@@ -2,7 +2,7 @@ package mounts
 
 import (
 	"bufio"
-	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,11 +13,11 @@ import (
 
 // Find tells which filesystem holds path.
 func Find(path string) (Disk, error) {
-	fs, id, err := identify(path)
+	dev, id, err := identify(path)
 	if err != nil {
-		return Disk{}, fmt.Errorf("%s: %w", path, err)
+		return Disk{}, &fs.PathError{Op: "statx", Path: path, Err: err}
 	}
-	d := Disk{Path: path, FS: fs}
+	d := Disk{Path: path, FS: dev}
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return Disk{}, err
@@ -30,7 +30,7 @@ func Find(path string) (Disk, error) {
 		// Without the table the numbers are still right, only unnamed.
 		return d, nil
 	}
-	here, ok := holding(table, real, fs, id)
+	here, ok := holding(table, real, dev, id)
 	if !ok {
 		return d, nil
 	}
@@ -50,8 +50,8 @@ func Find(path string) (Disk, error) {
 		}
 		// A container writes its changes into the upper folder.
 		upper = unescape(upper)
-		if fs, id, err := identify(upper); err == nil {
-			if on, ok := holding(table, upper, fs, id); ok && on.FS == d.FS {
+		if dev, id, err := identify(upper); err == nil {
+			if on, ok := holding(table, upper, dev, id); ok && on.FS == d.FS {
 				d.Overlays = append(d.Overlays, Overlay{FS: m.FS, Merged: m.Point, Upper: upper})
 			}
 		}
