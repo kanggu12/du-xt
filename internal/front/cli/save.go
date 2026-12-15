@@ -35,7 +35,7 @@ saved scan. Scans are kept in $XDG_STATE_HOME/duxt/saved, or in
 	f := c.Flags()
 	f.SortFlags = false
 	f.StringVarP(&out, "output", "o", "", "write it to this `file`")
-	o.flags(f)
+	o.ownFlags(f)
 	c.RunE = func(c *cobra.Command, args []string) error {
 		paths, err := given(args)
 		if err != nil {
@@ -45,6 +45,9 @@ saved scan. Scans are kept in $XDG_STATE_HOME/duxt/saved, or in
 			return usagef("save takes one folder")
 		}
 		if err := o.prepare(); err != nil {
+			return err
+		}
+		if err := o.leftOut(paths); err != nil {
 			return err
 		}
 		o.Identity = true
@@ -65,7 +68,7 @@ saved scan. Scans are kept in $XDG_STATE_HOME/duxt/saved, or in
 // header is what a saved scan says about itself.
 func header(top string, at time.Time, r *scan.Result, o scanOptions) snap.Header {
 	return snap.Header{Top: top, At: at, Complete: report.Complete(r), Options: snap.Options{
-		OneFilesystem: o.OneFilesystem, Follow: o.Follow, Exclude: o.patterns,
+		OneFilesystem: o.OneFilesystem, Follow: true, Exclude: o.patterns,
 	}}
 }
 
@@ -98,7 +101,7 @@ func save(s streams, r *scan.Result, h snap.Header, name string) error {
 }
 
 // counting are the options that change what a scan counts.
-var counting = []string{"one-file-system", "exclude", "exclude-from", "dereference-args"}
+var counting = []string{"one-file-system", "exclude", "exclude-from"}
 
 // sameAs sets the options that change what is counted to those of a saved scan,
 // unless the command line gave any of them.
@@ -108,5 +111,5 @@ func (o *scanOptions) sameAs(f *pflag.FlagSet, saved snap.Options) {
 			return
 		}
 	}
-	o.OneFilesystem, o.Follow, o.exclude = saved.OneFilesystem, saved.Follow, saved.Exclude
+	o.OneFilesystem, o.exclude = saved.OneFilesystem, saved.Exclude
 }

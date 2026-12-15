@@ -146,6 +146,12 @@ func (o *duOptions) run(c *cobra.Command, args []string, s streams) error {
 	for _, name := range lineOptions {
 		lines = lines || c.Flags().Changed(name)
 	}
+	// The table is duxt's own. The formats for programs are measured as it is.
+	if o.own = !lines || o.json || o.csv || o.prom; o.own {
+		if err := o.leftOut(paths); err != nil {
+			return err
+		}
+	}
 
 	out, flush := buffered(s)
 	var add func(*scan.Result)

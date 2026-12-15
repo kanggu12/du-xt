@@ -28,7 +28,7 @@ duxt diff takes the newest scan of the folder that duxt save kept, or the newest
 from --since or before, scans the folder now and shows every folder that changed.
 A folder that was moved or renamed is told apart where the filesystem records when
 folders were made. The scan now counts as the saved one did: with its -x,
---exclude and -D, unless the command line gives any of them.`,
+and --exclude, unless the command line gives any of them.`,
 		Example: `  duxt diff /data                      since the last saved scan
   duxt diff --since 7d /data           since the scan saved a week ago, or before
   duxt diff --from root.duxt           the folder that scan is of, now
@@ -39,7 +39,7 @@ folders were made. The scan now counts as the saved one did: with its -x,
 	f.Var(&since, "since", "take the newest saved scan from this `time` or before: 7d, 2w, or a date like 2026-12-01")
 	f.StringVar(&from, "from", "", "compare from this saved `file`")
 	f.StringVar(&to, "to", "", "compare to this saved `file`, not to the folder now")
-	o.flags(f)
+	o.ownFlags(f)
 	f.BoolVar(&asJSON, "json", false, "write JSON")
 	f.BoolVar(&asCSV, "csv", false, "write CSV")
 	c.RunE = func(c *cobra.Command, args []string) error {
@@ -106,6 +106,9 @@ folders were made. The scan now counts as the saved one did: with its -x,
 		} else {
 			o.sameAs(f, cmp.Before.Options)
 			if err := o.prepare(); err != nil {
+				return err
+			}
+			if err := o.leftOut(paths); err != nil {
 				return err
 			}
 			o.Identity = true

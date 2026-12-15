@@ -26,7 +26,7 @@ a directory such as LDAP; an owner without a name is shown by its number.`,
 	}
 	f := c.Flags()
 	f.SortFlags = false
-	o.flags(f)
+	o.ownFlags(f)
 	f.BoolVar(&asJSON, "json", false, "write JSON")
 	f.BoolVar(&asCSV, "csv", false, "write CSV")
 	c.RunE = func(c *cobra.Command, args []string) error {
@@ -42,6 +42,9 @@ a directory such as LDAP; an owner without a name is shown by its number.`,
 			return err
 		}
 		if err := o.prepare(); err != nil {
+			return err
+		}
+		if err := o.leftOut(paths); err != nil {
 			return err
 		}
 		o.Owners = tree.ByUser

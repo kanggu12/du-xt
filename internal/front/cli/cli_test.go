@@ -107,6 +107,18 @@ func TestCommandLines(t *testing.T) {
 		{"browse --demo --snapshot 80x24 --keys sideways /srv", exitUsage, "", "no key"},
 		{"browse --demo --snapshot 100x24 --keys down,right /srv", exitDone, "/srv/git", ""},
 		{"browse --snapshot 100x24 --keys right a", exitDone, "file", ""},
+		// A link is measured as du does in lines, and followed everywhere else.
+		{"-a --inodes link", exitDone, "1\tlink\n", ""},
+		{"-a --inodes -D link", exitDone, "2\tlink\n", ""},
+		{"--json link", exitDone, `"inodes":{"min":2,"max":2}`, ""},
+		{"check --max=1K link", exitOver, "link: ", ""},
+		{"save -o /dev/null link", exitDone, "1 folder, 1", ""},
+		{"by owner --csv link", exitDone, ",2,\n", ""},
+		{"browse --snapshot 100x24 link", exitDone, "(1 file)", ""},
+		// du says nothing when the patterns leave out what is given.
+		{"-s --exclude=a a", exitDone, "", ""},
+		{"check --max=1 --exclude=a a", exitUsage, "", "left out by --exclude"},
+		{"save --exclude=a a", exitUsage, "", "left out by --exclude"},
 		{"browse --demo /srv", exitUsage, "", "--snapshot"},
 		// A time limit ends the screen's scan too, and the screen says so.
 		{"browse --time-limit 1ns --snapshot 100x12 a", exitDone, "stopped before the end", ""},

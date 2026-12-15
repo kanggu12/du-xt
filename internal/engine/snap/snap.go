@@ -52,13 +52,16 @@ type Header struct {
 
 // Options are the scan's options that change what is counted.
 type Options struct {
-	OneFilesystem, Follow bool
-	Exclude               []string
+	OneFilesystem bool
+	// Follow is set when a link given as the top was followed, which version
+	// 0.1 did only with -D. Nothing follows from it for a folder.
+	Follow  bool
+	Exclude []string
 }
 
 // Equal reports whether two scans counted the same things.
 func (o Options) Equal(p Options) bool {
-	return o.OneFilesystem == p.OneFilesystem && o.Follow == p.Follow && slices.Equal(o.Exclude, p.Exclude)
+	return o.OneFilesystem == p.OneFilesystem && slices.Equal(o.Exclude, p.Exclude)
 }
 
 // Folder is one folder of a scan.

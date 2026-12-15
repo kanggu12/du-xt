@@ -30,7 +30,7 @@ how fast it fills are that disk's.`,
 	}
 	f := c.Flags()
 	f.SortFlags = false
-	o.flags(f)
+	o.ownFlags(f)
 	f.BoolVar(&sf.cross, "cross-file-system", false, "go into the other filesystems mounted inside too, as du does")
 	// -x is what the screen does anyway; it stays for the habit of typing it.
 	// --errors is for lines: the screen marks what could not be read itself.
@@ -83,6 +83,12 @@ func browse(c *cobra.Command, s streams, top string, o scanOptions, sf screenFla
 	// The header's free space and rate are those of one disk, so the folders
 	// under it are too, unless asked otherwise.
 	o.OneFilesystem = !sf.cross
+	// duxt alone comes here with the options of the lines.
+	o.own = true
+	if err := o.leftOut([]string{top}); err != nil {
+		return err
+	}
+	o.Options = o.following(top)
 	var b tui.Backend = tui.Machine{Options: o.Options, Limit: o.limit}
 	if sf.demo {
 		b = tui.NewDemo()

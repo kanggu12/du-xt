@@ -100,6 +100,8 @@ A folder with the name of a command is given as `./check`.
 - `--apparent-size` leaves out the length of folders, as du does from coreutils 9.2 on.
 - `--exclude='.*'` leaves out hidden files. With du the pattern also matches the `.` in `./src`, and leaves out everything.
 - A wrong option ends with the exit code 2.
+- A link given as a folder is followed by the table, the screen, the commands and the formats for programs. The lines
+  measure the link itself, as du does, unless `-D` is given.
 - The order is always by name.
 - `-H`, `-L`, `-l`, `-P`, `-S`, `--time`, `--time-style` and `--files0-from` are not there; `-D` is the same as du's
   `-H`. `DU_BLOCK_SIZE` and the other variables for the block size are not read.
@@ -238,8 +240,8 @@ compressed, with about 18 bytes for each folder.
 | `diff --from file` | compares with a scan saved with `-o`, and without a folder, with the one that scan is of |
 | `diff --from a --to b` | compares two saved scans, and scans nothing |
 
-The scan for `diff` counts what the saved one did: with its `-x`, `--exclude` and `-D`, unless the command line gives
-any of them. When the two scans counted differently, a line under the table says so.
+The scan for `diff` counts what the saved one did: with its `-x` and `--exclude`, unless the command line gives any of
+them. When the two scans counted differently, a line under the table says so.
 
 A folder that was moved or renamed is shown where it is now, with where it was. What is in it moved along, and is listed
 only where it changed as well. duxt knows it by its inode number and the time it was made, so it finds moves only on

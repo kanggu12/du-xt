@@ -31,9 +31,21 @@ type scanOptions struct {
 	excludeFrom []string
 	limit       time.Duration
 	allErrors   bool
+	// own is set for what du does not have: the commands, the table and the
+	// screen. A link given to them is followed, as a person means the folder
+	// and not the link. Lines for scripts measure the link, as du does.
+	own bool
 	// patterns are all the patterns of --exclude and --exclude-from, once
 	// prepare has read them.
 	patterns []string
+}
+
+// ownFlags adds the options to one of duxt's own commands.
+func (o *scanOptions) ownFlags(f *pflag.FlagSet) {
+	o.own = true
+	o.flags(f)
+	// They follow a link without it. It is still taken, for the habit.
+	_ = f.MarkHidden("dereference-args")
 }
 
 // flags adds the options to a command.
@@ -81,6 +93,27 @@ func (o *scanOptions) prepare() error {
 	return nil
 }
 
+// leftOut is an error when the patterns leave out every folder given. Nothing would be
+// measured then, and a script would take that for an answer.
+func (o *scanOptions) leftOut(paths []string) error {
+	for _, path := range paths {
+		if !o.Excluded(path) {
+			return nil
+		}
+	}
+	return usagef("%s is left out by --exclude, so there is nothing to measure", paths[0])
+}
+
+// following is the options for one path. A link that leads nowhere is measured as
+// itself, so that duxt * shows it.
+func (o *scanOptions) following(path string) scan.Options {
+	opts := o.Options
+	if _, err := os.Stat(path); o.own && err == nil {
+		opts.Follow = true
+	}
+	return opts
+}
+
 // each measures the folders one after the other and passes every result on. failed
 // is called for a folder that could not be measured at all. The error is an
 // exitError when something is missing.
@@ -103,7 +136,7 @@ func (o *scanOptions) each(ctx context.Context, paths []string, s streams, done 
 		}
 		var p scan.Progress
 		hide := show(s, &p)
-		r, err := scan.Run(ctx, path, o.Options, &p)
+		r, err := scan.Run(ctx, path, o.following(path), &p)
 		hide()
 		if err != nil {
 			whole = false

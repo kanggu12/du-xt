@@ -32,7 +32,7 @@ and 1 when part of a folder could not be read and the rest is within the limit.`
 	f.SortFlags = false
 	f.Var(&limit, "max", "the limit, like 500G or 1.5T")
 	f.BoolVar(&apparent, "apparent-size", false, "compare the length of the files, not the space on disk")
-	o.flags(f)
+	o.ownFlags(f)
 	f.BoolVar(&asJSON, "json", false, "write JSON, one object for each folder given")
 	c.RunE = func(c *cobra.Command, args []string) error {
 		if !limit.set {
@@ -43,6 +43,9 @@ and 1 when part of a folder could not be read and the rest is within the limit.`
 			return err
 		}
 		if err := o.prepare(); err != nil {
+			return err
+		}
+		if err := o.leftOut(paths); err != nil {
 			return err
 		}
 		out, flush := buffered(s)

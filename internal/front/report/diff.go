@@ -124,9 +124,6 @@ func options(o snap.Options) string {
 	if o.OneFilesystem {
 		words = append(words, "-x")
 	}
-	if o.Follow {
-		words = append(words, "-D")
-	}
 	for _, p := range o.Exclude {
 		words = append(words, "--exclude="+strconv.Quote(p))
 	}

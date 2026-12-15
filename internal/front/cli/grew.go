@@ -41,7 +41,7 @@ its whole size, and counts apart. What was deleted leaves nothing to count.`,
 	f := c.Flags()
 	f.SortFlags = false
 	f.Var(&since, "since", "the `time` to count from: 90m, 36h, 7d, 2w, 1y, or a date like 2026-12-01 (default 1d)")
-	o.flags(f)
+	o.ownFlags(f)
 	f.VarP(&d, "max-depth", "d", "with --json and --csv, show folders down to this `depth`")
 	f.BoolVar(&asJSON, "json", false, "write JSON, one object for each folder given")
 	f.BoolVar(&asCSV, "csv", false, "write CSV")
@@ -54,6 +54,9 @@ its whole size, and counts apart. What was deleted leaves nothing to count.`,
 			return usagef("only one of --json and --csv")
 		}
 		if err := o.prepare(); err != nil {
+			return err
+		}
+		if err := o.leftOut(paths); err != nil {
 			return err
 		}
 		now := time.Now()
