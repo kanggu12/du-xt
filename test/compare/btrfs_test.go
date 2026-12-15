@@ -34,7 +34,8 @@ func TestDuxtTakesSubvolumesForOneDisk(t *testing.T) {
 			found := false
 			for _, f := range r.Files {
 				low, _ := f.Grew.Min()
-				found = found || filepath.Base(f.Path) == "log" && low >= 4_000_000
+				// The last block of what was there before had room for a part.
+				found = found || f.Path == filepath.Join(home, "log") && low > 3_900_000
 			}
 			if !found {
 				t.Errorf("watching %s: the file that grew is not among %+v", dir, r.Files)

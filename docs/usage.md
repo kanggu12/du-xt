@@ -172,7 +172,8 @@ How it watches:
 Many small files of one folder are one line, as `/var/tmp/backup/` is here. A file that grew a quarter of its folder's
 growth keeps a line of its own, and so does a deleted one. The line below the table sets the files against what the
 filesystem itself counts, as `df` does. What they do not explain was written by files that were open only between two
-looks, or freed by files deleted in the watch.
+looks, or freed by files deleted in the watch. Btrfs counts what is written up to half a minute later, and a line says
+so when the files grew by more than the disk.
 
 A file deleted while a program holds it open takes space until the program closes it, and no folder shows it, so du
 cannot find it. A program in a container, or a service with a `/tmp` of its own, sees its files at other paths. The

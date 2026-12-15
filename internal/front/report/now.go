@@ -150,6 +150,10 @@ func (t NowTable) notes(r *now.Result, a ledger.Account) {
 	default:
 		lines = append(lines, i18n.T("now.found", units.Show(max(found, 0)), units.Show(a.Reported)))
 	}
+	// It does so when it commits, every 30 seconds unless it is told otherwise.
+	if r.Disk.Type == "btrfs" && found > max(a.Reported, 0) {
+		lines = append(lines, i18n.T("now.btrfs"))
+	}
 	if slices.ContainsFunc(r.Files, func(f now.File) bool { return !isExact(f.Grew) }) {
 		lines = append(lines, i18n.T("now.at-least"))
 	}

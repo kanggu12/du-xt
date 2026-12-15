@@ -144,6 +144,24 @@ func TestAWatchThatMissedAPartIsNotComplete(t *testing.T) {
 	}
 }
 
+// TestBtrfsCountsLater watches a Btrfs disk whose own numbers stand still while files grow.
+func TestBtrfsCountsLater(t *testing.T) {
+	r := watched()
+	r.After = r.Before
+	if out := table(r, 100); strings.Contains(out, "Btrfs") {
+		t.Errorf("%s", out)
+	}
+	r.Disk.Type = "btrfs"
+	if out := table(r, 100); !strings.Contains(out, "did not grow in 2 seconds.") || !strings.Contains(out, "Btrfs counts the space of what is written up to half a minute later.") {
+		t.Errorf("%s", out)
+	}
+	// Its own numbers say more than the files: there is nothing to explain.
+	r.After.Used += 100 << 20
+	if out := table(r, 100); strings.Contains(out, "Btrfs counts") {
+		t.Errorf("%s", out)
+	}
+}
+
 func TestNowTableWithoutGrowth(t *testing.T) {
 	r := watched()
 	r.After = r.Before
