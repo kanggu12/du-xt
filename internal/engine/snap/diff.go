@@ -41,18 +41,12 @@ type trail struct {
 	way  []step
 }
 
-// step is one folder on a trail: the length of its path, and for a folder that was
-// not read whole, what is known of that. The other reasons for an open size do not
-// matter here: everything in the folder was read.
+// step is one folder on a trail: the length of its path, and whether some of the names in
+// it were not read.
 type step struct {
-	n    int
-	open *open
+	n      int
+	unread bool
 }
-
-// open is a folder whose size is only at least what was measured. That is said of
-// every folder above the one that was not read. below is set once a folder in it
-// is open too: this one was read then, as its folders are known.
-type open struct{ below bool }
 
 // within reports whether path is in the folder of a step, or is that folder.
 func (t *trail) within(s step, path []byte) bool {
@@ -68,27 +62,19 @@ func (t *trail) take(f Folder) {
 	for len(t.way) > 0 && !t.within(t.way[len(t.way)-1], f.Path) {
 		t.way = t.way[:len(t.way)-1]
 	}
-	s := step{n: len(f.Path)}
-	if f.Disk.Why()&ledger.Unread != 0 {
-		s.open = &open{}
-		if n := len(t.way); n > 0 && t.way[n-1].open != nil {
-			t.way[n-1].open.below = true
-		}
-	}
-	t.way = append(t.way, s)
+	t.way = append(t.way, step{len(f.Path), f.Unread})
 	t.path = append(t.path[:0], f.Path...)
 }
 
-// above is the nearest folder above path that the scan has, when that folder was
-// not read whole, and nil otherwise. Both scans come in the same order, so it is
-// on the trail.
-func (t *trail) above(path []byte) *open {
+// unread reports whether the nearest folder above path that the scan has was not read
+// whole. Both scans come in the same order, so that folder is on the trail.
+func (t *trail) unread(path []byte) bool {
 	for i := len(t.way) - 1; i >= 0; i-- {
 		if t.within(t.way[i], path) {
-			return t.way[i].open
+			return t.way[i].unread
 		}
 	}
-	return nil
+	return false
 }
 
 // Diff compares two scans, the earlier first. It returns the folders that differ
@@ -100,10 +86,9 @@ func (t *trail) above(path []byte) *open {
 // out: the folder above it says that a part was not read.
 func Diff(before, after Source) ([]Change, error) {
 	var changes []Change
-	// unread has, for each change, the folder that the other scan did not read,
-	// if that is why it has no such folder. It is sure only at the end: what is
-	// in that folder comes after it.
-	var unread []*open
+	// unsure are the changes that may be none: the other scan did not read the
+	// folder that they are in.
+	var unsure []bool
 	var was, is trail
 	// gone and made are the places in changes of the folders in only one of
 	// the scans whose identity is known, to find those that moved.
@@ -124,7 +109,7 @@ func Diff(before, after Source) ([]Change, error) {
 		case order == 0:
 			if a.Sizes != b.Sizes {
 				changes = append(changes, Change{Path: bytes.Clone(b.Path), Before: a.Sizes, After: b.Sizes, Was: true, Is: true})
-				unread = append(unread, nil)
+				unsure = append(unsure, false)
 			}
 			was.take(a)
 			is.take(b)
@@ -135,7 +120,7 @@ func Diff(before, after Source) ([]Change, error) {
 				gone[a.ID] = len(changes)
 			}
 			changes = append(changes, Change{Path: bytes.Clone(a.Path), Before: a.Sizes, Was: true})
-			unread = append(unread, is.above(a.Path))
+			unsure = append(unsure, is.unread(a.Path))
 			was.take(a)
 			a, okA = before.Next()
 		default:
@@ -143,7 +128,7 @@ func Diff(before, after Source) ([]Change, error) {
 				made[b.ID] = len(changes)
 			}
 			changes = append(changes, Change{Path: bytes.Clone(b.Path), After: b.Sizes, Is: true})
-			unread = append(unread, was.above(b.Path))
+			unsure = append(unsure, was.unread(b.Path))
 			is.take(b)
 			b, okB = after.Next()
 		}
@@ -154,7 +139,7 @@ func Diff(before, after Source) ([]Change, error) {
 	if err := after.Err(); err != nil {
 		return nil, err
 	}
-	return moves(changes, unread, gone, made), nil
+	return moves(changes, unsure, gone, made), nil
 }
 
 // known reports whether an identity can tell a folder across scans. Without the
@@ -166,7 +151,7 @@ func known(id tree.Identity) bool { return id.Ino != 0 && id.Born != 0 }
 // it moved. The new one stays in the list, and tells where it was. A folder that
 // one scan did not reach is known by its identity too, and otherwise leaves the
 // list here.
-func moves(changes []Change, unread []*open, gone, made map[tree.Identity]int) []Change {
+func moves(changes []Change, unsure []bool, gone, made map[tree.Identity]int) []Change {
 	drop := map[int]bool{}
 	for id, i := range made {
 		j, ok := gone[id]
@@ -177,8 +162,8 @@ func moves(changes []Change, unread []*open, gone, made map[tree.Identity]int) [
 		c.From, c.Before, c.Was = old.Path, old.Before, true
 		drop[j] = true
 	}
-	for i, o := range unread {
-		if o != nil && !o.below && changes[i].From == nil {
+	for i, u := range unsure {
+		if u && changes[i].From == nil {
 			drop[i] = true
 		}
 	}

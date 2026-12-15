@@ -204,14 +204,51 @@ func TestDeepestLosesATenthAtMost(t *testing.T) {
 	c.Add(Entry{Name: []byte("rest"), Links: 1, Disk: 52}, false)
 	tr.Fill(id, &c)
 	tr.Finish(ledger.Interrupted)
-	disk := func(id ID) int64 { n, _ := tr.Sizes(id).Disk.Min(); return n }
+	disk := func(id ID) (made, written int64) { n, _ := tr.Sizes(id).Disk.Min(); return n, 0 }
 	// 92 is nine tenths of 100, and 88 is not.
 	if got := tr.Deepest(Top, disk); !slices.Equal(got, chain[:3]) {
-		t.Errorf("way of %d, down to %d", len(got), disk(got[len(got)-1]))
+		t.Errorf("way of %d", len(got))
 	}
-	// Nothing in it weighs anything.
-	if got := tr.Deepest(Top, func(ID) int64 { return 0 }); !slices.Equal(got, chain[:1]) {
+	// Nothing in it grew.
+	if got := tr.Deepest(Top, func(ID) (int64, int64) { return 0, 0 }); !slices.Equal(got, chain[:1]) {
 		t.Errorf("%v", got)
+	}
+}
+
+// TestDeepestDoesNotLeaveWhatWasMade looks for the place that grew where older files were
+// written to in one folder and new ones made in another.
+func TestDeepestDoesNotLeaveWhatWasMade(t *testing.T) {
+	tr := New(Entry{Name: []byte("www"), Folder: true}, Options{})
+	c := tr.Contents()
+	c.Add(Entry{Name: []byte("logs"), Folder: true}, false)
+	c.Add(Entry{Name: []byte("uploads"), Folder: true}, false)
+	logs, _ := tr.Fill(Top, &c)
+	tr.Finish(ledger.Interrupted)
+	for _, c := range []struct {
+		name                   string
+		made, written          int64
+		logsMade, logsWritten  int64
+		otherMade, otherWriten int64
+		want                   []ID
+	}{
+		{"the logs are most of it", 300, 2900, 0, 2900, 300, 0, []ID{Top}},
+		{"all new, and a little written elsewhere", 40_000, 4, 40_000, 0, 0, 4, []ID{Top, logs}},
+		{"all written, and a little new elsewhere", 4, 40_000, 0, 40_000, 4, 0, []ID{Top, logs}},
+		{"both in one", 300, 2900, 290, 2800, 10, 100, []ID{Top, logs}},
+		{"new in two", 300, 0, 200, 0, 100, 0, []ID{Top}},
+	} {
+		got := tr.Deepest(Top, func(id ID) (int64, int64) {
+			switch id {
+			case Top:
+				return c.made, c.written
+			case logs:
+				return c.logsMade, c.logsWritten
+			}
+			return c.otherMade, c.otherWriten
+		})
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
 	}
 }
 
@@ -238,7 +275,8 @@ func (m *model) own() (sum amount, made, written []int64) {
 	for _, e := range m.files {
 		names[[2]uint64{e.Dev, e.Ino}]++
 	}
-	sum.freed = m.disk
+	// The folder stays when its files go.
+	sum.freed = 0
 	for _, e := range m.files {
 		if key := [2]uint64{e.Dev, e.Ino}; !seen[key] {
 			seen[key] = true
@@ -288,7 +326,7 @@ func TestTheFilesOfEveryFolderAreItsOwn(t *testing.T) {
 
 // TestTheFilesOfAFolderLeaveOutWhatIsBelow has a folder with two files of its
 // own, a file linked in two subfolders, and a subfolder that could not be
-// read: its files are the two, at least.
+// read: its files are the two, to the byte.
 func TestTheFilesOfAFolderLeaveOutWhatIsBelow(t *testing.T) {
 	tr := New(Entry{Name: []byte("top"), Folder: true}, Options{Files: true})
 	c := tr.Contents()
@@ -308,7 +346,7 @@ func TestTheFilesOfAFolderLeaveOutWhatIsBelow(t *testing.T) {
 	tr.Fill(first+2, &c)
 	tr.Finish(ledger.Interrupted)
 	got := tr.Files(Top)
-	if got.Disk != ledger.AtLeast(600, ledger.Unreadable) || got.Inodes != ledger.AtLeast(2, ledger.Unreadable) {
+	if got.Disk != ledger.Exactly(600) || got.Inodes != ledger.Exactly(2) {
 		t.Errorf("the files of top are %v in %v", got.Disk, got.Inodes)
 	}
 	// Each subfolder has the linked file as its own.
@@ -584,5 +622,45 @@ func TestOwnersHaveWhatTheTreeHas(t *testing.T) {
 	got := build(ByUser, true).Owners()
 	if len(got) != 2 || got[0].Disk != ledger.AtLeast(12288, ledger.Unreadable) || got[1].Inodes != ledger.AtLeast(2, ledger.Unreadable) {
 		t.Errorf("%+v", got)
+	}
+}
+
+// TestTheNamesRightInAFolderAreLookedAtApart has a folder whose subfolder could not be
+// read, one whose own list was cut short, and one that was never read.
+func TestTheNamesRightInAFolderAreLookedAtApart(t *testing.T) {
+	tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 4096}, Options{Files: true, Since: []int64{100}})
+	c := tr.Contents()
+	c.Add(Entry{Name: []byte("file"), Links: 1, Disk: 8192, Length: 5000, Born: 200, Written: 200}, false)
+	for _, name := range []string{"locked", "cut", "late"} {
+		c.Add(Entry{Name: []byte(name), Folder: true, Disk: 4096}, false)
+	}
+	locked, _ := tr.Fill(Top, &c)
+	c.Reset()
+	c.Miss(ledger.Unreadable)
+	tr.Fill(locked, &c)
+	c.Reset()
+	c.Add(Entry{Name: []byte("seen"), Links: 1, Disk: 512}, false)
+	c.Miss(ledger.Interrupted)
+	tr.Fill(locked+1, &c)
+	tr.Finish(ledger.Interrupted)
+	for id, want := range map[ID]ledger.Reason{Top: 0, locked: ledger.Unreadable, locked + 1: ledger.Interrupted, locked + 2: ledger.Interrupted} {
+		if got := tr.Missing(id); got != want {
+			t.Errorf("folder %d: missing for %v, want %v", id, got, want)
+		}
+	}
+	if got := tr.Why(Top); got != ledger.Unreadable|ledger.Interrupted {
+		t.Errorf("the whole of it: %v", got)
+	}
+	// The file is all there is right in the top, and is known to the byte. Its
+	// deletion leaves the folder's own list.
+	own := tr.Files(Top)
+	if own.Disk != ledger.Exactly(4096+8192) || own.Freed != ledger.Exactly(8192) || own.Inodes != ledger.Exactly(1) || own.Apparent != ledger.Exactly(5000) {
+		t.Errorf("%+v", own)
+	}
+	if g := tr.FilesGrew(Top, 0); g.New != ledger.Exactly(8192) {
+		t.Errorf("%+v", g)
+	}
+	if got := tr.Files(locked + 1).Disk; got != ledger.AtLeast(4096+512, ledger.Interrupted) {
+		t.Errorf("a list that was cut short: %v", got)
 	}
 }

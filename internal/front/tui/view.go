@@ -381,7 +381,7 @@ func (m model) nothing(dir tree.ID, w int) []string {
 	if why, ok := m.refused(dir); ok {
 		return []string{"", "  " + Fg(t.Warn).Render(report.Middle(i18n.T("tui.refused", why), w-2))}
 	}
-	if m.res.Tree.Why(dir)&ledger.Interrupted != 0 {
+	if m.res.Tree.Missing(dir)&ledger.Interrupted != 0 {
 		return []string{"", "  " + Fg(t.Warn).Render(fit(i18n.T("tui.not-reached"), w-2))}
 	}
 	return []string{"", "  " + Fg(t.Muted).Render(fit(i18n.T("tui.empty"), w-2))}
@@ -464,7 +464,7 @@ func (m model) grown(dir tree.ID, n int) []grownRow {
 	}
 	t := m.res.Tree
 	at := sinceAt(day)
-	weight := func(id tree.ID) int64 { g := t.Grew(id, at); return least(g.New) + least(g.Written) }
+	grew := func(id tree.ID) (made, written int64) { g := t.Grew(id, at); return least(g.New), least(g.Written) }
 	// The most new first, then the most written, whatever the table's order.
 	less := func(a, b row) int {
 		ga, gb := a.grew[day], b.grew[day]
@@ -475,7 +475,7 @@ func (m model) grown(dir tree.ID, n int) []grownRow {
 	})
 	list := make([]grownRow, len(rows))
 	for i, r := range rows {
-		way := t.Deepest(r.id, weight)
+		way := t.Deepest(r.id, grew)
 		for _, id := range way {
 			list[i].path += string(t.Name(id)) + "/"
 		}

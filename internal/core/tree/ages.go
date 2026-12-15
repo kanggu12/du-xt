@@ -381,9 +381,9 @@ func (t *Tree) FilesGrew(id ID, i int) Growth {
 	size := func(v int64) ledger.Bytes {
 		switch {
 		case over != 0:
-			return ledger.AtLeast(0, n.why|ledger.TooLarge)
-		case n.why != 0:
-			return ledger.AtLeast(max(v, 0), n.why)
+			return ledger.AtLeast(0, ledger.Reason(n.own)|ledger.TooLarge)
+		case n.own != 0:
+			return ledger.AtLeast(max(v, 0), ledger.Reason(n.own))
 		}
 		return ledger.Exactly(v)
 	}

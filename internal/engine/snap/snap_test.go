@@ -468,6 +468,81 @@ func TestAFolderNotReadSaysNothingOfWhatIsInIt(t *testing.T) {
 	}
 }
 
+// TestAListCutShortSaysNothingOfTheRest stops a scan in the middle of a folder: some of its
+// folders are known and the rest were never seen. That they are missing says nothing, also
+// when the scan was saved, and of a file from version 0.1.0 that cannot tell.
+func TestAListCutShortSaysNothingOfTheRest(t *testing.T) {
+	// cut has folders in "many", and in "many/a", and was stopped in the list of
+	// many when cut is set.
+	scan := func(cut bool, names ...string) *tree.Tree {
+		tr := tree.New(tree.Entry{Name: []byte("/top"), Folder: true}, tree.Options{Identity: true})
+		c := tr.Contents()
+		c.Add(tree.Entry{Name: []byte("beside"), Folder: true, Disk: 5}, false)
+		c.Add(tree.Entry{Name: []byte("many"), Folder: true, Disk: 5}, false)
+		beside, _ := tr.Fill(tree.Top, &c)
+		c.Reset()
+		tr.Fill(beside, &c)
+		for _, n := range names {
+			c.Add(tree.Entry{Name: []byte(n), Folder: true, Disk: 10}, false)
+		}
+		if cut {
+			c.Miss(ledger.Interrupted)
+		}
+		first, _ := tr.Fill(beside+1, &c)
+		c.Reset()
+		c.Add(tree.Entry{Name: []byte("in"), Folder: true, Disk: 1}, false)
+		in, _ := tr.Fill(first, &c)
+		c.Reset()
+		tr.Fill(in, &c)
+		if !cut {
+			for i := range names[1:] {
+				tr.Fill(first+1+tree.ID(i), &c)
+			}
+		}
+		tr.Finish(ledger.Interrupted)
+		return tr
+	}
+	whole, part := scan(false, "a", "b", "c", "d"), scan(true, "a", "b")
+	file := saved(t, Header{}, part)
+	for name, stopped := range map[string]func() Source{
+		"walked": func() Source { return Walk(part) },
+		"saved": func() Source {
+			r, err := Open(bytes.NewReader(file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return r
+		},
+		"of 0.1.0": func() Source { return unmarked{Walk(part)} },
+	} {
+		for _, stoppedFirst := range []bool{true, false} {
+			a, b := Walk(whole), stopped()
+			if stoppedFirst {
+				a, b = b, a
+			}
+			got, err := Diff(a, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range got {
+				if !c.Was || !c.Is {
+					t.Errorf("%s, stopped first %v: %s was %v, is %v", name, stoppedFirst, c.Path, c.Was, c.Is)
+				}
+			}
+		}
+	}
+}
+
+// unmarked gives every folder with an open size as one that was not read, as the reader
+// does for a file without marks.
+type unmarked struct{ Source }
+
+func (u unmarked) Next() (Folder, bool) {
+	f, ok := u.Source.Next()
+	f.Unread = f.Disk.Why() != 0
+	return f, ok
+}
+
 // TestTheChangeMeasuredIsANumberWithAnyPartUnread takes the change of a folder
 // whose earlier size is open: its range has no lowest value.
 func TestTheChangeMeasuredIsANumberWithAnyPartUnread(t *testing.T) {

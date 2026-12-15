@@ -122,7 +122,10 @@ func (t GrewTable) Add(r *scan.Result) {
 // that place with the path to it. A disk fills in one place, which is then a single
 // line.
 func (t GrewTable) deepest(tr *tree.Tree, id tree.ID) (end tree.ID, name string) {
-	way := tr.Deepest(id, func(id tree.ID) int64 { return score(t.Period.grew(tr, id)) })
+	way := tr.Deepest(id, func(id tree.ID) (made, written int64) {
+		g := t.Period.grew(tr, id)
+		return least(g.New), least(g.Written)
+	})
 	for _, id := range way {
 		name += visible.Text(string(tr.Name(id)))
 		if !tr.IsFile(id) {

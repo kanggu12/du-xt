@@ -158,10 +158,10 @@ that changed in memory. A folder in only the earlier scan, and one in only the l
 same time of making, is one folder that moved. Without the time, an inode number can have been given to a new folder,
 so an inode number alone is not enough.
 
-A folder in only one scan is gone or new only when the other scan read the folder it would be in. A scan that could not
-read a folder, or was stopped, says so of every folder above it as well, so the comparison asks two things of the
-nearest folder above that both have: is its size open, and is no folder in it open? Then that is the one that was not
-read, and what the other scan has in it is left out.
+A folder in only one scan is gone or new only when the other scan read the list of names of the folder it would be in,
+to its end. A size with a reason says so of every folder above as well, so a folder has a mark of its own for this, in
+the tree and beside the reasons in the file. A file from version 0.1.0 has no such mark, and there every folder with an
+open size counts as one that was not read.
 
 The reader adds each record to the CRC as it reads it, and the comparison stops at the first error, before anything is
 shown.

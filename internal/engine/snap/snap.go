@@ -72,7 +72,19 @@ type Folder struct {
 	// ID says which folder it is across scans. Born is 0 where the filesystem
 	// does not record it.
 	ID tree.Identity
+	// Unread is set when not all names in the folder were read: one that the scan
+	// does not have may have been there.
+	Unread bool
 }
+
+// Two bits beside the reasons of a folder's space in the file. namesTold says that the
+// other one was looked at, and namesMissing that not all names in the folder were read.
+// A file of version 0.1.0 has neither, and none of its folders with an open size is
+// taken for one that was read.
+const (
+	namesTold    = 1 << 14
+	namesMissing = 1 << 15
+)
 
 // Source gives the folders of a scan in the order of Compare.
 type Source interface {
@@ -154,7 +166,7 @@ func (w *walk) Next() (Folder, bool) {
 		}
 		slices.SortFunc(kids, func(a, b tree.ID) int { return bytes.Compare(w.t.Name(a), w.t.Name(b)) })
 		w.stack = append(w.stack, frame{ids: kids, before: len(w.path)})
-		return Folder{Path: w.path, Sizes: w.t.Sizes(id), ID: w.t.Identity(id)}, true
+		return Folder{Path: w.path, Sizes: w.t.Sizes(id), ID: w.t.Identity(id), Unread: w.t.Missing(id) != 0}, true
 	}
 	return Folder{}, false
 }
@@ -200,8 +212,15 @@ func Write(out io.Writer, h Header, folders Source) (n int, err error) {
 		e.uvarint(uint64(shared))
 		e.text(f.Path[shared:])
 		last = append(last[:0], f.Path...)
-		for _, b := range []ledger.Bytes{f.Disk, f.Apparent, f.Freed, f.Inodes} {
-			e.size(b)
+		marks := uint64(0)
+		if f.Disk.Why() != 0 {
+			if marks = namesTold; f.Unread {
+				marks |= namesMissing
+			}
+		}
+		e.size(f.Disk, marks)
+		for _, b := range []ledger.Bytes{f.Apparent, f.Freed, f.Inodes} {
+			e.size(b, 0)
 		}
 		e.uvarint(f.ID.Ino)
 		e.varint(f.ID.Born)
@@ -252,9 +271,9 @@ func (e *encoder) flag(b bool) {
 		e.byte(0)
 	}
 }
-func (e *encoder) size(b ledger.Bytes) {
+func (e *encoder) size(b ledger.Bytes, marks uint64) {
 	// A range is its reason and both ends, an exact size only its value.
-	e.uvarint(uint64(b.Why()))
+	e.uvarint(uint64(b.Why()) | marks)
 	low, _ := b.Min()
 	e.varint(low)
 	if b.Why() != 0 {
@@ -338,10 +357,12 @@ func (r *Reader) Next() (Folder, bool) {
 		return Folder{}, false
 	}
 	r.path = append(r.path[:shared], r.text()...)
-	f := Folder{Path: r.path}
-	for _, s := range []*ledger.Bytes{&f.Disk, &f.Apparent, &f.Freed, &f.Inodes} {
-		*s = r.size()
+	f, marks := Folder{Path: r.path}, uint64(0)
+	f.Disk, marks = r.size()
+	for _, s := range []*ledger.Bytes{&f.Apparent, &f.Freed, &f.Inodes} {
+		*s, _ = r.size()
 	}
+	f.Unread = marks&namesMissing != 0 || marks&namesTold == 0 && f.Disk.Why()&ledger.Unread != 0
 	f.ID.Ino = r.uvarint()
 	f.ID.Born = r.varint()
 	r.check()
@@ -439,18 +460,19 @@ func (r *Reader) text() []byte {
 	return b
 }
 
-func (r *Reader) size() ledger.Bytes {
-	why := ledger.Reason(r.uvarint())
+func (r *Reader) size() (b ledger.Bytes, marks uint64) {
+	marks = r.uvarint()
+	why := ledger.Reason(marks &^ (namesTold | namesMissing))
 	low := r.varint()
 	if why == 0 {
-		return ledger.Exactly(low)
+		return ledger.Exactly(low), marks
 	}
 	high := r.varint()
 	if low >= high {
 		// Between makes an exact size of one value, which would not come back
 		// with its reason.
 		r.fail()
-		return ledger.Bytes{}
+		return ledger.Bytes{}, marks
 	}
-	return ledger.Between(low, high, why)
+	return ledger.Between(low, high, why), marks
 }

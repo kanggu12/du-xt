@@ -9,6 +9,7 @@ package tree
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -126,6 +127,9 @@ type node struct {
 	at, size uint16
 	why      ledger.Reason
 	over     uint8
+	// own is the part of why that is about the names right in the folder, and not
+	// about those further down.
+	own uint8
 	// ages is the place of the folder's ages, counted from 1, or 0 when nothing
 	// in it is newer than Options.Since. undated is the newest period with a
 	// file of unknown birth, or 0.
@@ -182,6 +186,9 @@ type Tree struct {
 	// are such a place, so a map takes less than a number for each folder.
 	files bool
 	meets map[ID]*meet
+	// lists is the space of each folder itself, its list of names, in blocks of
+	// 512 bytes.
+	lists [][]uint32
 	// top is the space of the top itself, without what is in it, and topAge when it
 	// was made and written.
 	top    int64
@@ -296,6 +303,13 @@ func (t *Tree) grow(c child, names []byte) {
 		ids := &t.ids[t.n/perPage]
 		*ids = append(*ids, c.id)
 	}
+	if t.files {
+		if t.n%perPage == 0 {
+			t.lists = append(t.lists, nil)
+		}
+		lists := &t.lists[t.n/perPage]
+		*lists = append(*lists, uint32(min(c.sum.disk/512, math.MaxUint32)))
+	}
 	n := c.node
 	n.block, n.at = t.keep(names[c.at : c.at+int(c.size)])
 	// Only the first page is ever full here, and moves to a larger place.
@@ -345,6 +359,7 @@ func (t *Tree) Fill(id ID, c *Contents) (first ID, ok bool) {
 	n := t.at(id)
 	n.first, n.count, n.filled = first, uint32(len(c.children)), true
 	n.why |= c.why
+	n.own |= uint8(c.why)
 	n.over |= c.over | n.sum.add(c.sum)
 	t.addAges(id, &c.ages)
 	t.addOwned(c)
@@ -512,6 +527,7 @@ func (t *Tree) Finish(unread ledger.Reason) (left int) {
 		n := t.at(id)
 		if !n.filled && !n.file {
 			n.why |= unread
+			n.own |= uint8(unread)
 			left++
 		}
 		if id == Top {
@@ -568,9 +584,13 @@ func (t *Tree) Disk(id ID) int64 {
 // something in the folder could not be read, the files are at least what was.
 func (t *Tree) Files(id ID) Sizes {
 	n := t.at(id)
-	// The folder's sum less each subfolder's, and less the folder itself.
+	// What was not read further down takes nothing from what is right here.
+	why := ledger.Reason(n.own)
+	// The folder's sum less each subfolder's, and less the folder itself, whose
+	// list of names stays when the files go.
 	own, over := n.sum, n.over
 	own.inodes--
+	own.freed -= int64(t.lists[id/perPage][id%perPage]) * 512
 	for c := range ID(n.count) {
 		kid := t.at(n.first + c)
 		own.disk -= kid.sum.disk
@@ -590,12 +610,12 @@ func (t *Tree) Files(id ID) Sizes {
 	size := func(v int64, bit, odd uint8) ledger.Bytes {
 		// Nothing is known of a difference of sums that did not fit.
 		if over&bit != 0 {
-			return ledger.AtLeast(0, n.why|ledger.TooLarge)
+			return ledger.AtLeast(0, why|ledger.TooLarge)
 		}
-		if n.why != 0 {
+		if why != 0 {
 			v = max(v, 0)
 		}
-		return ranged(v, over, 0, odd, n.why)
+		return ranged(v, over, 0, odd, why)
 	}
 	return Sizes{
 		Disk:     size(own.disk, overDisk, oddDisk),
@@ -619,26 +639,41 @@ func (t *Tree) OwnNew(i int) ledger.Bytes {
 // Why lists what keeps a folder's sizes from being exact.
 func (t *Tree) Why(id ID) ledger.Reason { return t.at(id).why }
 
-// Deepest follows a folder down while one thing in it has nearly all of its weight,
-// and returns the way: the folder itself first, and last the one where the weight
-// is. Nearly all is nine tenths of what the first folder has. Against the folder
-// right above, a tenth could be lost at every step. Call it after Finish.
-func (t *Tree) Deepest(id ID, weight func(ID) int64) []ID {
+// Missing lists what kept the names right in a folder from being read and measured, all
+// of them. 0 says that a name it does not have was not there.
+func (t *Tree) Missing(id ID) ledger.Reason { return ledger.Reason(t.at(id).own) }
+
+// Deepest follows a folder down while one thing in it has nearly all of what it grew, and
+// returns the way: the folder itself first, and last the place that grew. grew is the
+// space of what was made in a folder, and of the older files written to. Call it after
+// Finish.
+//
+// The two are looked at apart. What was made is known to take space, and what was written
+// to is mostly much more and may have grown by nothing: added up, the second would lead
+// away from the first. Nearly all is nine tenths of what the first folder has, as against
+// the folder right above a tenth could be lost at every step.
+func (t *Tree) Deepest(id ID, grew func(ID) (made, written int64)) []ID {
 	way := []ID{id}
-	whole := weight(id)
-	for {
+	made, written := grew(id)
+	// What may be left beside the way. A little of the one is nothing beside a lot
+	// of the other.
+	all := made + written
+	lessMade, lessWritten := max(made/10, all/100), max(written/10, all/10)
+	for all > 0 {
 		next, most := id, int64(0)
 		for i := range ID(t.at(id).count) {
-			if w := weight(t.at(id).first + i); w > most {
-				next, most = t.at(id).first+i, w
+			kid := t.at(id).first + i
+			if m, w := grew(kid); m+w > most && m >= made-lessMade && w >= written-lessWritten {
+				next, most = kid, m+w
 			}
 		}
-		if most == 0 || most < whole-whole/10 {
-			return way
+		if most == 0 {
+			break
 		}
 		id = next
 		way = append(way, id)
 	}
+	return way
 }
 
 // Len is the number of folders, and of files that were kept.
