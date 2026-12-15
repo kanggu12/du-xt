@@ -550,6 +550,28 @@ func (t *Tree) Files(id ID) Sizes {
 // Why lists what keeps a folder's sizes from being exact.
 func (t *Tree) Why(id ID) ledger.Reason { return t.at(id).why }
 
+// Deepest follows a folder down while one thing in it has nearly all of its weight,
+// and returns the way: the folder itself first, and last the one where the weight
+// is. Nearly all is nine tenths of what the first folder has. Against the folder
+// right above, a tenth could be lost at every step. Call it after Finish.
+func (t *Tree) Deepest(id ID, weight func(ID) int64) []ID {
+	way := []ID{id}
+	whole := weight(id)
+	for {
+		next, most := id, int64(0)
+		for i := range ID(t.at(id).count) {
+			if w := weight(t.at(id).first + i); w > most {
+				next, most = t.at(id).first+i, w
+			}
+		}
+		if most == 0 || most < whole-whole/10 {
+			return way
+		}
+		id = next
+		way = append(way, id)
+	}
+}
+
 // Len is the number of folders, and of files that were kept.
 func (t *Tree) Len() int { return t.n }
 

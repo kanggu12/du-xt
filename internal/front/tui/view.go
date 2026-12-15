@@ -377,21 +377,11 @@ func (m model) grown(dir tree.ID, n int) []grownRow {
 		if r.files || g <= 0 {
 			continue
 		}
-		path, id := r.name, r.id
-		for {
-			first, count := t.Children(id)
-			best, most := tree.ID(0), int64(0)
-			for i := range count {
-				if v := least(t.Grew(first+tree.ID(i), at).New); v > most {
-					best, most = first+tree.ID(i), v
-				}
-			}
-			if most < g-g/10 {
-				break
-			}
-			id, path = best, path+"/"+string(t.Name(best))
+		path := ""
+		for _, id := range t.Deepest(r.id, func(id tree.ID) int64 { return least(t.Grew(id, at).New) }) {
+			path += string(t.Name(id)) + "/"
 		}
-		list = append(list, grownRow{path + "/", r.grew[day].New})
+		list = append(list, grownRow{path, r.grew[day].New})
 	}
 	// The most first, whatever the table's order.
 	for i := 1; i < len(list); i++ {

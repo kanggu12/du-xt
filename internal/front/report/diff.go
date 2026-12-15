@@ -198,20 +198,30 @@ func index(changes []snap.Change) changeIndex {
 		if path == "" {
 			continue
 		}
-		parent := ""
-		if j := strings.LastIndexByte(path, '/'); j >= 0 {
-			parent = path[:j]
-		}
-		k.kids[parent] = append(k.kids[parent], i)
+		in := string(parent(c.Path))
+		k.kids[in] = append(k.kids[in], i)
 	}
 	for _, list := range k.kids {
 		slices.SortFunc(list, func(a, b int) int {
-			ga, gb := changes[a].Measured(), changes[b].Measured()
+			ga, gb := brought(changes[a]), brought(changes[b])
 			return cmp.Or(cmp.Compare(max(gb, -gb), max(ga, -ga)), bytes.Compare(changes[a].Path, changes[b].Path))
 		})
 	}
 	return k
 }
+
+// brought is how much a folder changed the one it is in: its own change, and for one
+// that moved there from another folder, its whole size. It did not grow by that, and
+// the folder it is in did.
+func brought(c snap.Change) int64 {
+	if c.From != nil && !bytes.Equal(parent(c.From), parent(c.Path)) {
+		return least(c.After.Disk)
+	}
+	return c.Measured()
+}
+
+// parent is the path of the folder that a path is in, "" for the top.
+func parent(path []byte) []byte { return path[:max(bytes.LastIndexByte(path, '/'), 0)] }
 
 // at is the change of a path.
 func (k changeIndex) at(path string) (snap.Change, bool) {
@@ -227,29 +237,31 @@ func (k changeIndex) at(path string) (snap.Change, bool) {
 func (k changeIndex) deepest(i int) (end int, name string) {
 	path := string(k.changes[i].Path)
 	name = visible.Text(path[strings.LastIndexByte(path, '/')+1:]) + "/"
+	// Against where the row began, as tree.Deepest: a tenth lost at each step
+	// would add up.
+	whole := k.changes[i].Measured()
+	tenth := max(whole, -whole) / 10
+	// What the other folders passed on the way changed, up or down. Space freed in
+	// one and taken in another can add up to little, and the row would hide both.
+	var others int64
 	for {
 		c := k.changes[i]
 		// A folder that came or went, or moved, is the news itself.
 		if !c.Was || !c.Is || c.From != nil {
 			return i, name
 		}
-		all := c.Measured()
 		kids := k.kids[string(c.Path)]
-		if len(kids) == 0 || all == 0 {
+		if len(kids) == 0 || whole == 0 {
 			return i, name
 		}
-		most := k.changes[kids[0]].Measured()
-		// What the other folders in it changed, up or down. Space freed in one
-		// and taken in another can add up to little, and the row would hide both.
-		var others int64
+		most := brought(k.changes[kids[0]])
 		for _, j := range kids[1:] {
-			g := k.changes[j].Measured()
+			g := brought(k.changes[j])
 			others += max(g, -g)
 		}
 		// The one folder has to change it to within a tenth, and the rest
 		// together by less than a tenth.
-		tenth := max(all, -all) / 10
-		if d := all - most; max(d, -d) > tenth || others > tenth {
+		if d := whole - most; max(d, -d) > tenth || others > tenth {
 			return i, name
 		}
 		i = kids[0]

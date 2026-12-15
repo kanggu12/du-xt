@@ -206,6 +206,7 @@ func TestDiffFindsWhatChangedAndWhatMoved(t *testing.T) {
 		folder{"gone", 10, tree.Identity{Ino: 4, Born: 4}, 0},
 		folder{"old", 10, tree.Identity{Ino: 5, Born: 5}, 0},
 		folder{"old/in", 5, tree.Identity{Ino: 6, Born: 6}, 0},
+		folder{"old/up", 5, tree.Identity{Ino: 10, Born: 10}, 0},
 		// Without a time of birth, an inode number may have been given again.
 		folder{"undated", 10, tree.Identity{Ino: 7}, 0},
 	)
@@ -216,7 +217,9 @@ func TestDiffFindsWhatChangedAndWhatMoved(t *testing.T) {
 		folder{"more", 10, tree.Identity{Ino: 8, Born: 8}, 1},
 		folder{"new", 40, tree.Identity{Ino: 9, Born: 9}, 0},
 		folder{"moved", 10, tree.Identity{Ino: 5, Born: 5}, 0},
+		// This one went along, and the other grew as well.
 		folder{"moved/in", 5, tree.Identity{Ino: 6, Born: 6}, 0},
+		folder{"moved/up", 8, tree.Identity{Ino: 10, Born: 10}, 0},
 		folder{"elsewhere", 10, tree.Identity{Ino: 7}, 0},
 	)
 	got, err := Diff(Walk(before), Walk(after))
@@ -224,13 +227,13 @@ func TestDiffFindsWhatChangedAndWhatMoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		" true>true 65>115",
+		" true>true 70>123",
 		"elsewhere false>true 0>10",
 		"gone true>false 10>0",
 		"grew true>true 10>30",
 		"more true>true 10>10",
-		"moved true>true 15>15 from old",
-		"moved/in true>true 5>5 from old/in",
+		"moved true>true 20>23 from old",
+		"moved/up true>true 5>8 from old/up",
 		"new false>true 0>40",
 		"undated true>false 10>0",
 	}

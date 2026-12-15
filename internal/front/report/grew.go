@@ -116,29 +116,18 @@ func (t GrewTable) Add(r *scan.Result) {
 	t.notes(r, top)
 }
 
-// deepest follows a folder down while one folder in it holds nearly all of its
-// growth, and returns that one with the path to it. A disk fills in one place,
-// which is then a single line.
+// deepest follows a folder down to where nearly all of its growth is, and returns
+// that place with the path to it. A disk fills in one place, which is then a single
+// line.
 func (t GrewTable) deepest(tr *tree.Tree, id tree.ID) (end tree.ID, name string) {
-	name = visible.Text(string(tr.Name(id)))
-	for !tr.IsFile(id) {
-		name += "/"
-		all := score(t.Period.grew(tr, id))
-		first, n := tr.Children(id)
-		next, most := id, int64(0)
-		for i := range n {
-			if s := score(t.Period.grew(tr, first+tree.ID(i))); s > most {
-				next, most = first+tree.ID(i), s
-			}
-		}
-		// Nine tenths: a little more elsewhere does not hide where it is.
-		if most == 0 || most < all-all/10 {
-			break
-		}
-		id = next
+	way := tr.Deepest(id, func(id tree.ID) int64 { return score(t.Period.grew(tr, id)) })
+	for _, id := range way {
 		name += visible.Text(string(tr.Name(id)))
+		if !tr.IsFile(id) {
+			name += "/"
+		}
 	}
-	return id, name
+	return way[len(way)-1], name
 }
 
 // timeline writes the growth of the whole folder over every period.

@@ -176,6 +176,36 @@ func (m *model) grew(i int) (made, written int64, undated bool) {
 	return made, written, undated
 }
 
+// TestDeepestLosesATenthAtMost follows a chain of folders that each have a little
+// of their own beside the next one. Against the folder right above, every step
+// would pass.
+func TestDeepestLosesATenthAtMost(t *testing.T) {
+	tr := New(Entry{Name: []byte("top"), Folder: true}, Options{})
+	id := Top
+	var chain []ID
+	// 100 in all: 4 in each folder besides the next.
+	for range 12 {
+		chain = append(chain, id)
+		c := tr.Contents()
+		c.Add(Entry{Name: []byte("next"), Folder: true}, false)
+		c.Add(Entry{Name: []byte("file"), Links: 1, Disk: 4}, false)
+		id, _ = tr.Fill(id, &c)
+	}
+	c := tr.Contents()
+	c.Add(Entry{Name: []byte("rest"), Links: 1, Disk: 52}, false)
+	tr.Fill(id, &c)
+	tr.Finish(ledger.Interrupted)
+	disk := func(id ID) int64 { n, _ := tr.Sizes(id).Disk.Min(); return n }
+	// 92 is nine tenths of 100, and 88 is not.
+	if got := tr.Deepest(Top, disk); !slices.Equal(got, chain[:3]) {
+		t.Errorf("way of %d, down to %d", len(got), disk(got[len(got)-1]))
+	}
+	// Nothing in it weighs anything.
+	if got := tr.Deepest(Top, func(ID) int64 { return 0 }); !slices.Equal(got, chain[:1]) {
+		t.Errorf("%v", got)
+	}
+}
+
 // own is what the files right in a folder measure, worked out from its list:
 // each file once, however many of its names are there, and the folder's own
 // blocks, as Files has them.

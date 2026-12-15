@@ -238,9 +238,10 @@ Scans are kept in `$XDG_STATE_HOME/duxt/saved`, or `~/.local/state/duxt/saved`, 
 The scan for `diff` counts what the saved one did: with its `-x`, `--exclude` and `-D`, unless the command line gives
 any of them. When the two scans counted differently, a line under the table says so.
 
-A folder that was moved or renamed is shown where it is now, with where it was. duxt knows it by its inode number and
-the time it was made, so it finds moves only on filesystems that record that time, as ext4, XFS, Btrfs and tmpfs do. On
-others a moved folder is gone from one place and new in the other.
+A folder that was moved or renamed is shown where it is now, with where it was. What is in it moved along, and is listed
+only where it changed as well. duxt knows it by its inode number and the time it was made, so it finds moves only on
+filesystems that record that time, as ext4, XFS, Btrfs and tmpfs do. On others a moved folder is gone from one place and
+new in the other.
 
 `diff` takes the newest saved scan that ran to its end. One that was stopped, with Ctrl-C or `--time-limit`, is passed
 over, with a line under the table that says so, unless there is no other.

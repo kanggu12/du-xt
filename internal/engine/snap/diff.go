@@ -182,6 +182,22 @@ func moves(changes []Change, unread []*open, gone, made map[tree.Identity]int) [
 			drop[i] = true
 		}
 	}
+	// What is in a folder that moved went along with it. Only where it changed on
+	// the way is it a change of its own.
+	from := map[string][]byte{}
+	for i, c := range changes {
+		if c.From == nil || drop[i] {
+			continue
+		}
+		from[string(c.Path)] = c.From
+		in := bytes.LastIndexByte(c.Path, '/')
+		if in < 0 || c.Before != c.After {
+			continue
+		}
+		if old, ok := from[string(c.Path[:in])]; ok && bytes.Equal(c.From, append(bytes.Clone(old), c.Path[in:]...)) {
+			drop[i] = true
+		}
+	}
 	if len(drop) == 0 {
 		return changes
 	}

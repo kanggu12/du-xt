@@ -229,6 +229,23 @@ func TestDiffCSV(t *testing.T) {
 	}
 }
 
+// TestDiffShowsAFolderThatMovedIntoAnother moves a folder from one folder to
+// another: one shrank and the other grew by it, and the row says why.
+func TestDiffShowsAFolderThatMovedIntoAnother(t *testing.T) {
+	c := compared()
+	c.Changes = []snap.Change{
+		{Path: []byte("a"), Before: disk(808), After: disk(4), Was: true, Is: true},
+		{Path: []byte("b"), Before: disk(4), After: disk(808), Was: true, Is: true},
+		{Path: []byte("b/big"), Before: disk(804), After: disk(804), Was: true, Is: true, From: []byte("a/big")},
+	}
+	got := diffTable(c, 0)
+	for _, want := range []string{"-804K  a/\n", "804K  804K       0  b/big/ (moved from a/big/)\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+}
+
 func TestDiffTableDoesNotHideWhatWasDeleted(t *testing.T) {
 	c := compared()
 	made, gone := snap.Change{Path: []byte("daily/new"), After: disk(1000), Is: true}, snap.Change{Path: []byte("daily/old"), Before: disk(900), Was: true}
