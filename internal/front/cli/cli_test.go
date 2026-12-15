@@ -387,3 +387,20 @@ func TestDiffComparesWithTheSavedScan(t *testing.T) {
 		t.Errorf("%s", out)
 	}
 }
+
+func TestATableInAPipeHasEveryRow(t *testing.T) {
+	tr := fstree.New(t)
+	for i := range 30 {
+		tr.File(fmt.Sprintf("a/%02d/new", i), int64(1000*(i+1)))
+	}
+	tr.Settle()
+	// A terminal of 24 lines shows what fits, and a pipe all of it.
+	_, out, _ := call(t, tr.Path, 80, "grew", "a")
+	if !strings.Contains(out, "... and 18 more") {
+		t.Errorf("%s", out)
+	}
+	_, out, _ = call(t, tr.Path, 0, "grew", "a")
+	if strings.Contains(out, "more") || !strings.Contains(out, " 00/") || !strings.Contains(out, " 29/") {
+		t.Errorf("%s", out)
+	}
+}

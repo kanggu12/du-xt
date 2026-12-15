@@ -171,7 +171,7 @@ func (o *duOptions) run(c *cobra.Command, args []string, s streams) error {
 		}
 	default:
 		o.FilesTo = 1
-		w := report.Table{W: out, Width: s.outWidth, Rows: max(s.outHeight-6, 5)}
+		w := report.Table{W: out, Width: s.outWidth, Rows: s.rows(6)}
 		first := true
 		add = func(r *scan.Result) {
 			if !first {

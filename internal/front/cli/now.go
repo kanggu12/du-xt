@@ -58,7 +58,7 @@ second. With root it also follows each file made and written in between.`,
 		if asJSON {
 			report.NowJSON(out, r)
 		} else {
-			report.NowTable{W: out, Width: s.outWidth, Rows: max(s.outHeight-16, 5)}.Add(r)
+			report.NowTable{W: out, Width: s.outWidth, Rows: s.rows(16)}.Add(r)
 		}
 		if err := flush(); err != nil {
 			return err

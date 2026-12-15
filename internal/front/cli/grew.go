@@ -81,7 +81,7 @@ its whole size, and counts apart. What was deleted leaves nothing to count.`,
 		default:
 			// The files directly in a folder are lines of the table.
 			o.FilesTo = 1
-			w := report.GrewTable{W: out, Width: s.outWidth, Rows: max(s.outHeight-12, 5), Period: p}
+			w := report.GrewTable{W: out, Width: s.outWidth, Rows: s.rows(12), Period: p}
 			first := true
 			add = func(r *scan.Result) {
 				if !first {

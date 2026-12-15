@@ -117,7 +117,7 @@ folders were made. The scan now counts as the saved one did: with its -x,
 		case asCSV:
 			report.DiffCSV(out, cmp)
 		default:
-			report.DiffTable{W: out, Width: s.outWidth, Rows: max(s.outHeight-8, 5)}.Add(cmp)
+			report.DiffTable{W: out, Width: s.outWidth, Rows: s.rows(8)}.Add(cmp)
 		}
 		if err := flush(); err != nil {
 			return err

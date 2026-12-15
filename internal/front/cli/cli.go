@@ -54,6 +54,15 @@ type streams struct {
 	outWidth, outHeight, errWidth int
 }
 
+// rows is how many entries a table shows: what fits in the terminal with the
+// other lines it has, or all of them in a file or a pipe.
+func (s streams) rows(other int) int {
+	if s.outWidth == 0 {
+		return 0
+	}
+	return max(s.outHeight-other, 5)
+}
+
 // Execute runs the command line and returns the exit code.
 func Execute() int {
 	i18n.Init()
