@@ -21,19 +21,14 @@ func newSave(s streams) *cobra.Command {
 	var o scanOptions
 	var out string
 	c := &cobra.Command{
-		Use:   "save [folder]",
-		Short: "Save the size of every folder, to compare with later",
-		Long: `Save the size of every folder, to compare with later.
-
-duxt diff compares a saved scan with the folder as it is then, or with another
-saved scan. Scans are kept in $XDG_STATE_HOME/duxt/saved, or in
-~/.local/state/duxt/saved, unless -o names a file.`,
-		Example: `  duxt save /data
-  duxt save -x -o root.duxt /`,
+		Use:     "save [folder]",
+		Short:   i18n.T("help.save.short"),
+		Long:    i18n.T("help.save.long"),
+		Example: i18n.T("help.save.example"),
 	}
 	f := c.Flags()
 	f.SortFlags = false
-	f.StringVarP(&out, "output", "o", "", "write it to this `file`")
+	f.StringVarP(&out, "output", "o", "", i18n.T("help.save.output"))
 	o.ownFlags(f)
 	c.RunE = func(c *cobra.Command, args []string) error {
 		paths, err := given(args)
@@ -41,7 +36,7 @@ saved scan. Scans are kept in $XDG_STATE_HOME/duxt/saved, or in
 			return err
 		}
 		if len(paths) > 1 {
-			return usagef("save takes one folder")
+			return usage(i18n.T("usage.one-folder", "save"))
 		}
 		if err := o.prepare(); err != nil {
 			return err

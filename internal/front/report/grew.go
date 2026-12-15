@@ -60,11 +60,11 @@ func (t GrewTable) Add(r *scan.Result) {
 	top := p.grew(tr, tree.Top)
 	fmt.Fprintln(t.W)
 	if score(top) == 0 {
-		fmt.Fprintln(t.W, i18n.T("grew.nothing", visible.Text(r.Path), p.Since.Format("2006-01-02 15:04"), Ago(p.Now.Sub(p.Since))))
+		fmt.Fprintln(t.W, i18n.T("grew.nothing", visible.Text(r.Path), p.Since.Local().Format("2006-01-02 15:04"), Ago(p.Now.Sub(p.Since))))
 		t.notes(r, top)
 		return
 	}
-	fmt.Fprintln(t.W, i18n.T("grew.since", p.Since.Format("2006-01-02 15:04"), Ago(p.Now.Sub(p.Since))))
+	fmt.Fprintln(t.W, i18n.T("grew.since", p.Since.Local().Format("2006-01-02 15:04"), Ago(p.Now.Sub(p.Since))))
 
 	// What did not grow says nothing here.
 	var ids []tree.ID

@@ -62,22 +62,22 @@ func TestCommandLines(t *testing.T) {
 		{"-sh a", exitDone, "\ta\n", ""},
 		{"gone", exitIncomplete, "", "gone: no such file"},
 		{"--no-such-option", exitUsage, "", "--no-such-option"},
-		{"version now", exitUsage, "", "now"},
+		{"version now", exitUsage, "", "version takes nothing"},
 		{"-s -a a", exitUsage, "", "-a"},
 		{"-s -d 2 a", exitUsage, "", "-d 2"},
 		{"-d -1 a", exitUsage, "", "depth"},
 		{"-B lots a", exitUsage, "", "lots"},
 		{"-t -0 a", exitUsage, "", "-0"},
 		{"-j -1 a", exitUsage, "", "jobs"},
-		{"--time-limit -1s a", exitUsage, "", "time limit"},
+		{"--time-limit -1s a", exitUsage, "", "not a length of time"},
 		{"--time-limit soon a", exitUsage, "", "soon"},
 		{"--json --csv a", exitUsage, "", "--csv"},
 		{"--json -c a", exitUsage, "", "--total"},
 		{"-X gone a", exitUsage, "", "gone"},
 		{"check a", exitUsage, "", "--max"},
 		{"check --max=lots a", exitUsage, "", "lots"},
-		{"check --max=1G a", exitDone, "within the limit of 1.0G", ""},
-		{"check --max=1K a b.txt", exitOver, "a: 104K, over the limit of 1.0K", ""},
+		{"check --max=1G a", exitDone, "within the limit of 1G", ""},
+		{"check --max=1K a b.txt", exitOver, "a: 104K, over the limit of 1K", ""},
 		{"check --max=1K --apparent-size b.txt", exitDone, "b.txt: 10, within", ""},
 		// Over the limit is certain, whatever else went wrong.
 		{"check --max=1K gone a", exitOver, "over", "gone"},
@@ -150,6 +150,16 @@ func TestCommandLines(t *testing.T) {
 		{"diff --since soon a", exitUsage, "", "not a time"},
 		{"grew --since 1600-01-01 a", exitUsage, "", "before 1970"},
 		{"diff --json --csv a", exitUsage, "", "--csv"},
+		// What du takes, with its names for the human sizes.
+		{"-s -B human-readable a", exitDone, "K\ta\n", ""},
+		{"-d +0 a", exitDone, "\ta\n", ""},
+		{"-B 1Y a", exitUsage, "", "too large for a number"},
+		{"now --for 5 a", exitUsage, "", "--for 5: not a length of time"},
+		{"-d", exitUsage, "", "-d needs a value"},
+		// The word after the options was taken for the command.
+		{"-sh now", exitUsage, "", "a folder named now is ./now"},
+		{"by owner --json gone", exitIncomplete, `"error":"no such file or directory","by":"owner","owners":[]}`, "gone: no such file"},
+		{"check --max=102400 a", exitOver, "a: 104K, over the limit of 102400", ""},
 		{"diff --from gone a", exitIncomplete, "", "gone"},
 		{"diff --from b.txt a", exitIncomplete, "", "b.txt: not a saved scan"},
 	} {
@@ -527,5 +537,40 @@ func TestDuxtAloneWritesLinesWithoutATerminal(t *testing.T) {
 	code, out, errOut := call(t, dir, 0)
 	if code != exitDone || !strings.HasSuffix(out, "\t.\n") || errOut != "" {
 		t.Errorf("code %d, out %q, err %q", code, out, errOut)
+	}
+}
+
+// TestTheCommandLineSpeaksKorean asks for help and makes mistakes in Korean. Nothing of
+// cobra's own English is left.
+func TestTheCommandLineSpeaksKorean(t *testing.T) {
+	dir := folder(t)
+	defer i18n.Set(i18n.English)
+	i18n.Set(i18n.Korean)
+	english := regexp.MustCompile(`Usage:|Flags:|Commands:|Examples:|help for|Help about|unknown|invalid|needs an argument|Use "`)
+	for _, c := range []struct{ args, want string }{
+		{"--help", "쓰는 법:"},
+		{"help", "명령:"},
+		{"grew --help", "저장본 없이 최근에"},
+		{"help doctor", "옵션:"},
+		{"--nothing", "--nothing 옵션은 없습니다"},
+		{"check a", "--max=크기"},
+		{"check --max=lots a", "크기가 아닙니다"},
+		{"diff --since soon a", "때가 아닙니다"},
+		{"-sh now", "now 명령에는 -s 옵션이 없습니다"},
+		{"browse a", "화면은 터미널에서만 열립니다"},
+	} {
+		_, out, errOut := call(t, dir, 0, strings.Fields(c.args)...)
+		if all := out + errOut; !strings.Contains(all, c.want) || english.MatchString(all) {
+			t.Errorf("duxt %s:\n%s", c.args, all)
+		}
+	}
+}
+
+// TestAPathToTypeAgainIsQuoted writes paths as a shell takes them.
+func TestAPathToTypeAgainIsQuoted(t *testing.T) {
+	for in, want := range map[string]string{"/srv/data": "/srv/data", "/srv/한글": "/srv/한글", "/srv/my data": "'/srv/my data'", "/a'b": `'/a'\''b'`, "/$HOME": "'/$HOME'"} {
+		if got := quoted(in); got != want {
+			t.Errorf("%q: %s, want %s", in, got, want)
+		}
 	}
 }

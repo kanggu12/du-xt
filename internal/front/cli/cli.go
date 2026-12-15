@@ -14,6 +14,7 @@ import (
 
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/kanggu12/du-xt/internal/core/visible"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
@@ -40,7 +41,7 @@ type usageError struct{ error }
 func (e usageError) Unwrap() error { return e.error }
 
 // usagef makes a usageError.
-func usagef(format string, args ...any) error { return usageError{fmt.Errorf(format, args...)} }
+func usage(text string) error { return usageError{errors.New(text)} }
 
 // exitError ends the program with a code. What there is to say was said already.
 type exitError int
@@ -107,7 +108,7 @@ func run(args []string, s streams) int {
 	root.SetErr(s.err)
 	err := root.ExecuteContext(ctx)
 	var code exitError
-	var usage usageError
+	var wrong usageError
 	switch {
 	case err == nil:
 		return exitDone
@@ -115,8 +116,8 @@ func run(args []string, s streams) int {
 		return int(code)
 	}
 	fmt.Fprintln(s.err, "duxt:", describe(err))
-	if errors.As(err, &usage) {
-		fmt.Fprintln(s.err, "Try 'duxt --help'.")
+	if errors.As(err, &wrong) {
+		fmt.Fprintln(s.err, i18n.T("usage.try"))
 		return exitUsage
 	}
 	return exitIncomplete
@@ -126,19 +127,10 @@ func run(args []string, s streams) int {
 func newRoot(s streams) *cobra.Command {
 	var o duOptions
 	root := &cobra.Command{
-		Use:   "duxt [folder ...]",
-		Short: "Show what fills a disk",
-		Long: `Show what fills a disk.
-
-In a terminal, duxt alone opens a screen on the folder it is in, and duxt with
-a folder shows what is in it, the largest first. With any of du's output
-options, or into a file or a program, it writes lines as du does.`,
-		Example: `  duxt                    the screen, in the folder you are in
-  duxt /data              what is in /data, the largest first
-  duxt -x /               the root disk, without other disks mounted in it
-  duxt -sh /data/*        as du -sh
-  duxt --json /data       every folder, for a program
-  duxt check --max=500G /data`,
+		Use:     "duxt [folder ...]",
+		Short:   i18n.T("help.root.short"),
+		Long:    i18n.T("help.root.long"),
+		Example: i18n.T("help.root.example"),
 		// A folder can have any name, so a word that is no command is one.
 		Args:    cobra.ArbitraryArgs,
 		Version: version.String(),
@@ -150,21 +142,88 @@ options, or into a file or a program, it writes lines as du does.`,
 	o.flags(root)
 	root.SetVersionTemplate("duxt {{.Version}}\n")
 	// Only a wrong option reaches this: every other error comes from RunE.
-	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageError{err} })
+	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error { return usage(wrongOption(root, c, err)) })
 	// The completion command is left out until there is a release to install.
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.AddCommand(newBrowse(s), newNow(s), newGrew(s), newSave(s), newDiff(s), newBy(s), newCheck(s), newDoctor(s), newVersion())
+	// cobra adds these two with words of its own.
+	root.InitDefaultHelpCmd()
+	for _, c := range root.Commands() {
+		if c.Name() == "help" {
+			c.Short = i18n.T("help.help")
+		}
+		c.DisableFlagsInUseLine = true
+		c.InitDefaultHelpFlag()
+		if f := c.Flags().Lookup("help"); f != nil {
+			f.Usage = i18n.T("help.flag")
+		}
+	}
+	root.DisableFlagsInUseLine = true
+	root.SetUsageTemplate(usagePage())
 	return root
+}
+
+// usagePage is cobra's page of usage with the words of the language in use.
+func usagePage() string {
+	return i18n.T("help.usage") + `{{if .Runnable}}
+  {{.UseLine}} [option ...]{{end}}{{if .HasAvailableSubCommands}}
+  {{.CommandPath}} [command]{{end}}{{if .HasExample}}
+
+` + i18n.T("help.examples") + `
+{{.Example}}{{end}}{{if .HasAvailableSubCommands}}
+
+` + i18n.T("help.commands") + `{{range .Commands}}{{if (or .IsAvailableCommand (eq .Name "help"))}}
+  {{rpad .Name .NamePadding }} {{.Short}}{{end}}{{end}}{{end}}{{if .HasAvailableLocalFlags}}
+
+` + i18n.T("help.options") + `
+{{.LocalFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}{{if .HasAvailableSubCommands}}
+
+` + i18n.T("help.more") + `{{end}}
+`
+}
+
+// wrongOption says what is wrong with an option.
+func wrongOption(root, c *cobra.Command, err error) string {
+	var none *pflag.NotExistError
+	var bare *pflag.ValueRequiredError
+	var bad *pflag.InvalidValueError
+	switch {
+	case errors.As(err, &none):
+		name := none.GetSpecifiedName()
+		option, known := "--"+name, root.Flags().Lookup(name) != nil
+		if none.GetSpecifiedShortnames() != "" {
+			option, known = "-"+name, len(name) == 1 && root.Flags().ShorthandLookup(name) != nil
+		}
+		// duxt -s now: the word was taken for the command, and may be a folder.
+		if c != root && known {
+			return i18n.T("usage.no-option-of", c.Name(), option, c.Name(), c.Name())
+		}
+		return i18n.T("usage.no-option", option)
+	case errors.As(err, &bare):
+		option := "--" + bare.GetSpecifiedName()
+		if bare.GetSpecifiedShortnames() != "" {
+			option = "-" + bare.GetSpecifiedName()
+		}
+		return i18n.T("usage.needs-value", option)
+	case errors.As(err, &bad):
+		f := bad.GetFlag()
+		option := "--" + f.Name
+		if f.Shorthand != "" {
+			option = "-" + f.Shorthand + ", " + option
+		}
+		return i18n.T("usage.bad-value", option+" "+bad.GetValue(), bad.Unwrap())
+	}
+	return err.Error()
 }
 
 // newVersion is `duxt version`.
 func newVersion() *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
-		Short: "Print the version",
-		Args: func(c *cobra.Command, args []string) error {
-			if err := cobra.NoArgs(c, args); err != nil {
-				return usageError{err}
+		Short: i18n.T("help.version"),
+		Args: func(_ *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				return usage(i18n.T("usage.no-words"))
 			}
 			return nil
 		},

@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/front/tui"
 )
 
@@ -17,27 +18,21 @@ func newBrowse(s streams) *cobra.Command {
 	var o scanOptions
 	var sf screenFlags
 	c := &cobra.Command{
-		Use:   "browse [folder]",
-		Short: "Open the screen: the folders by size, with what grew lately",
-		Long: `Open the screen: the folders by size, with what each grew lately, how fast
-the disk fills, and what grows it now. duxt with no folder in a terminal opens
-it too.
-
-The screen stays on the disk the folder is on, as du -x does: its free space and
-how fast it fills are that disk's.`,
-		Example: `  duxt browse /
-  duxt browse --cross-file-system /data`,
+		Use:     "browse [folder]",
+		Short:   i18n.T("help.browse.short"),
+		Long:    i18n.T("help.browse.long"),
+		Example: i18n.T("help.browse.example"),
 	}
 	f := c.Flags()
 	f.SortFlags = false
 	o.ownFlags(f)
-	f.BoolVar(&sf.cross, "cross-file-system", false, "go into the other filesystems mounted inside too, as du does")
+	f.BoolVar(&sf.cross, "cross-file-system", false, i18n.T("help.browse.cross"))
 	// -x is what the screen does anyway; it stays for the habit of typing it.
 	// --errors is for lines: the screen marks what could not be read itself.
 	for _, name := range []string{"one-file-system", "errors"} {
 		_ = f.MarkHidden(name)
 	}
-	f.StringVar(&sf.theme, "theme", "", "dark or light: the colors of the screen (default: what the terminal says)")
+	f.StringVar(&sf.theme, "theme", "", i18n.T("help.browse.theme"))
 	// For the tests and the README's pictures: one frame, written out.
 	f.StringVar(&sf.snapshot, "snapshot", "", "write one frame of `WxH` and end")
 	f.StringVar(&sf.keys, "keys", "", "with --snapshot, the keys to press first, like down,right")
@@ -47,21 +42,21 @@ how fast it fills are that disk's.`,
 	}
 	c.RunE = func(c *cobra.Command, args []string) error {
 		if len(args) > 1 {
-			return usagef("browse opens one folder")
+			return usage(i18n.T("usage.one-folder", "browse"))
 		}
 		paths, err := given(args)
 		if err != nil {
 			return err
 		}
 		if sf.theme != "" && sf.theme != "dark" && sf.theme != "light" {
-			return usagef("--theme is dark or light")
+			return usage(i18n.T("usage.theme"))
 		}
 		if sf.cross && o.OneFilesystem {
-			return usagef("-x and --cross-file-system say the opposite")
+			return usage(i18n.T("usage.cross"))
 		}
 		// The demo's clock and numbers are made for one frame at a time.
 		if (sf.demo || sf.keys != "") && sf.snapshot == "" {
-			return usagef("--demo and --keys go with --snapshot")
+			return usage(i18n.T("usage.snapshot"))
 		}
 		if err := o.prepare(); err != nil {
 			return err
@@ -96,7 +91,7 @@ func browse(c *cobra.Command, s streams, top string, o scanOptions, sf screenFla
 	if sf.snapshot != "" {
 		w, h, ok := screenSize(sf.snapshot)
 		if !ok {
-			return usagef("--snapshot is a size like 120x32")
+			return usage(i18n.T("usage.frame"))
 		}
 		var list []string
 		if sf.keys != "" {
@@ -110,7 +105,7 @@ func browse(c *cobra.Command, s streams, top string, o scanOptions, sf screenFla
 		return err
 	}
 	if !s.screen {
-		return errors.New("the screen needs a terminal; duxt with a folder writes the same as lines")
+		return errors.New(i18n.T("error.no-terminal"))
 	}
 	complete, err := tui.Run(c.Context(), b, top, tui.Options{Theme: sf.theme})
 	if err != nil {

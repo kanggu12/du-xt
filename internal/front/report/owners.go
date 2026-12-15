@@ -76,6 +76,17 @@ func (t OwnedTable) Add(o *Owned) {
 	leastNotes(t.W, o.Result)
 }
 
+// OwnedJSONError writes a folder that could not be measured, in the same form.
+func OwnedJSONError(w io.Writer, path string, group bool, err error) {
+	fmt.Fprintf(w, `{"schema":%d,`, schema)
+	named(w, "top", path)
+	by := "owner"
+	if group {
+		by = "group"
+	}
+	fmt.Fprintf(w, `,"complete":false,"error":%s,"by":%q,"owners":[]}`+"\n", value(text(err.Error())), by)
+}
+
 // OwnedJSON writes one folder as one object on one line.
 func OwnedJSON(w io.Writer, o *Owned) {
 	fmt.Fprintf(w, `{"schema":%d,`, schema)

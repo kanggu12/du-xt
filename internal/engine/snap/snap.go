@@ -263,6 +263,11 @@ func (e *encoder) size(b ledger.Bytes) {
 	}
 }
 
+// VersionError is a file of a version that this program does not know.
+type VersionError int
+
+func (v VersionError) Error() string { return fmt.Sprintf("a saved scan of version %d", int(v)) }
+
 // ErrDamaged is a file that is not a saved scan, or no longer the one written.
 var ErrDamaged = errors.New("not a saved scan, or a damaged one")
 
@@ -287,7 +292,7 @@ func Open(in io.Reader) (*Reader, error) {
 		return nil, ErrDamaged
 	}
 	if head[len(magic)] != version {
-		return nil, fmt.Errorf("a saved scan of version %d, which this duxt cannot read", head[len(magic)])
+		return nil, VersionError(head[len(magic)])
 	}
 	r := &Reader{r: bufio.NewReaderSize(flate.NewReader(in), 64<<10), sum: crc32.NewIEEE()}
 	r.h.Top = string(r.text())

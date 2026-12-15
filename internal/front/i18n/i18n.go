@@ -33,7 +33,12 @@ func Detect(lookup func(string) (string, bool)) Lang {
 		if !ok || v == "" {
 			continue
 		}
-		if strings.HasPrefix(strings.ToLower(v), "ko") {
+		// "ko_KR.UTF-8" is the language, the country and the encoding. Another
+		// language can start with the same letters, as Konkani does with "kok".
+		if i := strings.IndexAny(v, "_.@-"); i >= 0 {
+			v = v[:i]
+		}
+		if strings.EqualFold(v, "ko") || strings.EqualFold(v, "korean") {
 			return Korean
 		}
 		// The first variable that is set decides, as setlocale(3) does.

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -20,23 +21,20 @@ func newCheck(s streams) *cobra.Command {
 	var apparent, asJSON bool
 	var limit sizeValue
 	c := &cobra.Command{
-		Use:   "check --max=SIZE [folder ...]",
-		Short: "Compare folders with a limit, for scripts",
-		Long: `Compare folders with a limit, for scripts.
-
-The exit code is 0 when every folder is within the limit, 3 when one is over it,
-and 1 when part of a folder could not be read and the rest is within the limit.`,
-		Example: "  duxt check --max=500G /data || mail -s 'disk' admin < /dev/null",
+		Use:     "check --max=SIZE [folder ...]",
+		Short:   i18n.T("help.check.short"),
+		Long:    i18n.T("help.check.long"),
+		Example: i18n.T("help.check.example"),
 	}
 	f := c.Flags()
 	f.SortFlags = false
-	f.Var(&limit, "max", "the limit, like 500G or 1.5T")
-	f.BoolVar(&apparent, "apparent-size", false, "compare the length of the files, not the space on disk")
+	f.Var(&limit, "max", i18n.T("help.check.max"))
+	f.BoolVar(&apparent, "apparent-size", false, i18n.T("help.check.apparent"))
 	o.ownFlags(f)
-	f.BoolVar(&asJSON, "json", false, "write JSON, one object for each folder given")
+	f.BoolVar(&asJSON, "json", false, i18n.T("help.json-each"))
 	c.RunE = func(c *cobra.Command, args []string) error {
 		if !limit.set {
-			return usagef("check needs a limit: --max=SIZE")
+			return usage(i18n.T("usage.max"))
 		}
 		paths, err := given(args)
 		if err != nil {
@@ -62,13 +60,18 @@ and 1 when part of a folder could not be read and the rest is within the limit.`
 				return
 			}
 			path := visible.Text(r.Path)
+			found := report.Size(size)
+			// Two that read the same and are not are told to the byte.
+			if over != nil && *over && strings.TrimPrefix(found, "≥") == units.Show(limit.n) {
+				found = report.Count(atLeast(size)) + " B"
+			}
 			switch {
 			case over == nil:
-				fmt.Fprintln(out, i18n.T("check.unknown", path, units.Show(atLeast(size)), units.Show(limit.n)))
+				fmt.Fprintln(out, i18n.T("check.unknown", path, units.Show(atLeast(size)), limit.text))
 			case *over:
-				fmt.Fprintln(out, i18n.T("check.over", path, report.Size(size), units.Show(limit.n)))
+				fmt.Fprintln(out, i18n.T("check.over", path, found, limit.text))
 			default:
-				fmt.Fprintln(out, i18n.T("check.within", path, report.Size(size), units.Show(limit.n)))
+				fmt.Fprintln(out, i18n.T("check.within", path, found, limit.text))
 			}
 		}, func(path string, err error) {
 			if asJSON {
@@ -102,18 +105,3 @@ func atLeast(b ledger.Bytes) int64 {
 	n, _ := b.Min()
 	return n
 }
-
-// sizeValue is an option that takes a size.
-type sizeValue struct {
-	n   int64
-	set bool
-}
-
-func (v *sizeValue) Set(s string) (err error) {
-	v.n, err = units.Parse(s)
-	v.set = err == nil
-	return err
-}
-
-func (v *sizeValue) String() string { return "" }
-func (v *sizeValue) Type() string   { return "size" }

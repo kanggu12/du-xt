@@ -38,6 +38,10 @@ func TestDetect(t *testing.T) {
 		want Lang
 	}{
 		{nil, English},
+		{map[string]string{"LANG": "ko"}, Korean},
+		{map[string]string{"LANG": "ko_KR@euc"}, Korean},
+		// Konkani.
+		{map[string]string{"LANG": "kok_IN.UTF-8"}, English},
 		{map[string]string{"LANG": "ko_KR.UTF-8"}, Korean},
 		{map[string]string{"LANG": "ko_KR.UTF-8", "LC_ALL": "C"}, English},
 		{map[string]string{"LANG": "en_US.UTF-8", "LC_MESSAGES": "ko_KR"}, Korean},
@@ -58,5 +62,17 @@ func TestTheFormForOne(t *testing.T) {
 	Set(Korean)
 	if got := TN("problem.names", 1, "1", "a", "x"); got != "크기를 알 수 없는 이름 1개: a: x" {
 		t.Errorf("Korean: %q", got)
+	}
+}
+
+// TestNamesOfValuesLineUp checks the names of the options' values, which the page of help
+// lines up by the number of their letters.
+func TestNamesOfValuesLineUp(t *testing.T) {
+	name := regexp.MustCompile("`([^`]*)`")
+	for k := range helpEn {
+		e, o := name.FindAllStringSubmatch(helpEn[k], -1), name.FindAllStringSubmatch(helpKo[k], -1)
+		if len(e) != len(o) || len(e) > 0 && e[0][1] != o[0][1] {
+			t.Errorf("%s: %q and %q", k, e, o)
+		}
 	}
 }

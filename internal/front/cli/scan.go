@@ -50,22 +50,19 @@ func (o *scanOptions) ownFlags(f *pflag.FlagSet) {
 
 // flags adds the options to a command.
 func (o *scanOptions) flags(f *pflag.FlagSet) {
-	f.BoolVarP(&o.OneFilesystem, "one-file-system", "x", false, "leave out other filesystems mounted inside")
-	f.StringArrayVar(&o.exclude, "exclude", nil, "leave out files and folders that match the `pattern`")
-	f.StringArrayVarP(&o.excludeFrom, "exclude-from", "X", nil, "the same for every pattern in a `file`, one on each line")
-	f.BoolVarP(&o.Follow, "dereference-args", "D", false, "measure what a link given as a folder points at")
-	f.IntVarP(&o.Readers, "jobs", "j", 0, fmt.Sprintf("read `n` folders at once (default %d)", scan.DefaultReaders()))
-	f.DurationVar(&o.limit, "time-limit", 0, "stop after this `time`, like 30s or 5m, and show what was measured")
-	f.BoolVar(&o.allErrors, "errors", false, "list everything that could not be read")
+	f.BoolVarP(&o.OneFilesystem, "one-file-system", "x", false, i18n.T("help.one-fs"))
+	f.StringArrayVar(&o.exclude, "exclude", nil, i18n.T("help.exclude"))
+	f.StringArrayVarP(&o.excludeFrom, "exclude-from", "X", nil, i18n.T("help.exclude-x"))
+	f.BoolVarP(&o.Follow, "dereference-args", "D", false, i18n.T("help.dereference"))
+	f.IntVarP(&o.Readers, "jobs", "j", 0, i18n.T("help.jobs", scan.DefaultReaders()))
+	f.Var((*lengthValue)(&o.limit), "time-limit", i18n.T("help.time-limit"))
+	f.BoolVar(&o.allErrors, "errors", false, i18n.T("help.errors"))
 }
 
 // prepare checks the options and reads the patterns.
 func (o *scanOptions) prepare() error {
 	if o.Readers < 0 {
-		return usagef("invalid number of jobs: %d", o.Readers)
-	}
-	if o.limit < 0 {
-		return usagef("invalid time limit: %s", o.limit)
+		return usage(i18n.T("usage.jobs"))
 	}
 	patterns := o.exclude
 	for _, name := range o.excludeFrom {
@@ -101,7 +98,7 @@ func (o *scanOptions) leftOut(paths []string) error {
 			return nil
 		}
 	}
-	return usagef("%s is left out by --exclude, so there is nothing to measure", paths[0])
+	return usage(i18n.T("usage.left-out", visible.Text(paths[0])))
 }
 
 // following is the options for one path. A link that leads nowhere is measured as
@@ -131,7 +128,7 @@ func (o *scanOptions) each(ctx context.Context, paths []string, s streams, done 
 		}
 		if ctx.Err() != nil {
 			unstarted++
-			failed(path, errors.New("not measured: the scan was stopped"))
+			failed(path, errors.New(i18n.T("error.stopped")))
 			continue
 		}
 		var p scan.Progress
@@ -251,7 +248,7 @@ func given(args []string) ([]string, error) {
 	paths := make([]string, len(args))
 	for i, a := range args {
 		if a == "" {
-			return nil, usagef("a folder with an empty name")
+			return nil, usage(i18n.T("usage.empty-name"))
 		}
 		// One slash at the end has a meaning, as it follows a link. More are a
 		// slip, and du writes one as well.

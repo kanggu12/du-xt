@@ -401,9 +401,9 @@ UTF-8.
 `--csv` writes the columns `path`, `path_base64`, `disk`, `apparent`, `freed`, `inodes` and `at_least_because`. The
 sizes are the least they can be when the last column names a reason. With `duxt grew` the columns are `path`,
 `path_base64`, `new`, `written`, `disk` and `at_least_because`, and with `duxt diff` they are `path`, `path_base64`,
-`before`, `after`, `change`, `state` (`changed`, `new`, `gone` or `moved`), `from` and `at_least_because`; `change` is
-`after` less `before`. With `duxt by` they are `path`, `path_base64`, `id`, `name`, `disk`, `apparent`, `inodes` and
-`at_least_because`.
+`before`, `after`, `change`, `state` (`changed`, `new`, `gone` or `moved`), `from`, `at_least_because` and
+`from_base64`; `change` is `after` less `before`. With `duxt by` they are `path`, `path_base64`, `id`, `name`, `disk`,
+`apparent`, `inodes` and `at_least_because`.
 
 `--prom` writes metrics for node_exporter's textfile collector, for the folders given and with `-d` for those below:
 

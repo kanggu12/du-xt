@@ -178,7 +178,7 @@ var en = map[string]string{
 	// duxt check.
 	"check.over":    "%s: %s, over the limit of %s",
 	"check.within":  "%s: %s, within the limit of %s",
-	"check.unknown": "%s: at least %s, and the part that was not read can pass the limit of %s",
+	"check.unknown": "%s: at least %s, and what is not known can pass the limit of %s",
 
 	// While a scan runs.
 	"progress": "%s items, %s, %s  %s",
@@ -246,11 +246,11 @@ var ko = map[string]string{
 	"now.lost":       "커널이 알림 일부를 버려, 그동안 만든 파일 일부가 빠졌습니다.",
 	"now.held":       "지웠지만 프로그램이 아직 열어 둔 파일이 %s입니다. 프로그램이 닫으면 비워집니다:",
 
-	"save.saved":           "%s 저장함: 폴더 %s개, %s, %s",
+	"save.saved":           "%s 저장함: 폴더 %s개, 크기 %s, 파일 %s",
 	"diff.since":           "%s 저장본(%s 전) 이후:",
 	"diff.between":         "%s 저장본에서 %s 저장본까지:",
 	"diff.nothing":         "%s에서 바뀐 것이 없습니다.",
-	"diff.options":         "두 저장본은 옵션이 달라(%s, %s) 그만큼 차이가 날 수 있습니다.",
+	"diff.options":         "두 번 잰 옵션이 달라(%s, %s) 그만큼 차이가 날 수 있습니다.",
 	"diff.no-options":      "옵션 없음",
 	"diff.moved":           "(%s에서 옮김)",
 	"diff.new":             "(새 폴더)",
@@ -358,7 +358,7 @@ var ko = map[string]string{
 
 	"check.over":    "%s: %s, 한도 %s 초과",
 	"check.within":  "%s: %s, 한도 %s 이내",
-	"check.unknown": "%s: 최소 %s, 읽지 못한 부분 때문에 한도 %s 초과 여부를 알 수 없음",
+	"check.unknown": "%s: 최소 %s, 재지 못한 부분 때문에 한도 %s 초과 여부를 알 수 없음",
 
 	"progress": "%s개, %s, %s  %s",
 
@@ -367,8 +367,8 @@ var ko = map[string]string{
 	"problem.names":  "크기를 알 수 없는 이름 %s개: %s: %v",
 	"problem.more":   "... 외 %s건, 모두 보려면 --errors",
 	"problem.lost":   "... 외 %s건",
-	"stopped.limit":  "%s: 시간 제한에 걸려 폴더 %s개를 읽지 못함",
-	"stopped.asked":  "%s: 중단되어 폴더 %s개를 읽지 못함",
+	"stopped.limit":  "%s: 시간 제한에 걸려 알려진 폴더 %s개를 읽지 못함",
+	"stopped.asked":  "%s: 중단되어 알려진 폴더 %s개를 읽지 못함",
 
 	"unstarted.limit": "시간 제한에 걸려 지정한 폴더 중 %s개를 재지 못함",
 	"unstarted.asked": "중단되어 지정한 폴더 중 %s개를 재지 못함",

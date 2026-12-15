@@ -87,31 +87,43 @@ func Blocks(n, size int64) int64 {
 	return b
 }
 
-// errSize is what is wrong with any text that is no size.
-var errSize = errors.New("not a size: use a number with K, M, G or T after it, like 500M or 1.5T")
+// What is wrong with a text that should be a size.
+var (
+	ErrSize  = errors.New("not a size: use a number like 4096, 500M or 1.5T")
+	ErrLarge = errors.New("a size too large for a number")
+)
 
 // Parse reads a size: "1048576", "100K", "1.5T", "20GB", "20GiB". A letter alone
 // is a power of 1024, as in du -B; with a B behind it, a power of 1000.
 func Parse(s string) (int64, error) {
+	// A + says nothing, and du takes it.
+	s = strings.TrimPrefix(s, "+")
 	digits := strings.TrimRight(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
 	if digits == "" || strings.Trim(digits, "0123456789.") != "" {
-		return 0, errSize
+		return 0, ErrSize
 	}
 	unit, ok := factor(s[len(digits):])
+	// du has units past those that a number holds.
+	if u := strings.ToUpper(s[len(digits):]); u != "" && strings.ContainsRune("ZYRQ", rune(u[0])) {
+		return 0, ErrLarge
+	}
 	if !ok {
-		return 0, errSize
+		return 0, ErrSize
 	}
 	// Whole numbers stay whole: a float would lose the last digits of a large
 	// one.
 	if n, err := strconv.ParseInt(digits, 10, 64); err == nil {
 		if n > math.MaxInt64/unit {
-			return 0, errSize
+			return 0, ErrLarge
 		}
 		return n * unit, nil
 	}
 	f, err := strconv.ParseFloat(digits, 64)
-	if f *= float64(unit); err != nil || f >= math.MaxInt64 {
-		return 0, errSize
+	if err != nil {
+		return 0, ErrSize
+	}
+	if f *= float64(unit); f >= math.MaxInt64 {
+		return 0, ErrLarge
 	}
 	return int64(f), nil
 }
@@ -155,8 +167,11 @@ func ParseBlock(s string) (Block, error) {
 		return Block{Size: f, Unit: spelled(s)}, nil
 	}
 	n, err := Parse(s)
-	if err != nil || n == 0 {
-		return Block{}, errSize
+	if err == nil && n == 0 {
+		err = ErrSize
+	}
+	if err != nil {
+		return Block{}, err
 	}
 	return Block{Size: n}, nil
 }

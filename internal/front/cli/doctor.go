@@ -10,6 +10,7 @@ import (
 
 	"github.com/kanggu12/du-xt/internal/engine/doctor"
 	"github.com/kanggu12/du-xt/internal/engine/snap"
+	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/front/report"
 )
 
@@ -17,19 +18,15 @@ import (
 func newDoctor(s streams) *cobra.Command {
 	var asJSON bool
 	c := &cobra.Command{
-		Use:   "doctor [folder]",
-		Short: "Show what duxt can see of a folder, and how fast its filesystem answers",
-		Long: `Show what duxt can see of a folder: its filesystem and how full it is, whether
-the filesystem records when files are made, which duxt grew needs, whether
-duxt now can watch it, the scans saved of it, and how fast the filesystem
-answers about the folder's names.`,
-		Example: `  duxt doctor /data
-  duxt doctor --json /data`,
+		Use:     "doctor [folder]",
+		Short:   i18n.T("help.doctor.short"),
+		Long:    i18n.T("help.doctor.long"),
+		Example: i18n.T("help.doctor.example"),
 	}
-	c.Flags().BoolVar(&asJSON, "json", false, "write JSON")
+	c.Flags().BoolVar(&asJSON, "json", false, i18n.T("help.json"))
 	c.RunE = func(c *cobra.Command, args []string) error {
 		if len(args) > 1 {
-			return usagef("doctor looks at one folder")
+			return usage(i18n.T("usage.one-folder", "doctor"))
 		}
 		paths, err := given(args)
 		if err != nil {

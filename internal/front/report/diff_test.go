@@ -212,11 +212,11 @@ func TestDiffCSV(t *testing.T) {
 	DiffCSV(&b, compared())
 	lines := strings.Split(strings.TrimSpace(b.String()), "\n")
 	want := []string{
-		"path,path_base64,before,after,change,state,from,at_least_because",
-		"/data,,1024000,1945600,921600,changed,,",
-		"/data/kept,,51200,51200,0,moved,/data/old,",
-		"/data/new,,,20480,20480,new,,",
-		"/data/tmp,,307200,,-307200,gone,,",
+		"path,path_base64,before,after,change,state,from,at_least_because,from_base64",
+		"/data,,1024000,1945600,921600,changed,,,",
+		"/data/kept,,51200,51200,0,moved,/data/old,,",
+		"/data/new,,,20480,20480,new,,,",
+		"/data/tmp,,307200,,-307200,gone,,,",
 	}
 	for _, w := range want {
 		found := false

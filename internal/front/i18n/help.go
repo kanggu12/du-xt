@@ -1,0 +1,370 @@
+package i18n
+
+import "maps"
+
+// The texts of --help and the errors of a wrong command line, apart from what the
+// commands write. A word in `backquotes` is the name of an option's value. The names are
+// in Latin letters in both languages: the page lines them up by their number, and a
+// Korean letter is two cells wide.
+func init() {
+	maps.Copy(en, helpEn)
+	maps.Copy(ko, helpKo)
+}
+
+var helpEn = map[string]string{
+	"help.usage":    "Usage:",
+	"help.commands": "Commands:",
+	"help.options":  "Options:",
+	"help.examples": "Examples:",
+	"help.more":     "\"duxt COMMAND --help\" has more about a command. A folder named like a command is ./NAME.",
+	"help.flag":     "show this help",
+	"help.help":     "Show the help of a command",
+	"help.version":  "Print the version",
+
+	"help.root.short": "Show what fills a disk",
+	"help.root.long": `Show what fills a disk.
+
+In a terminal, duxt alone opens a screen on the folder it is in, and duxt with
+a folder shows what is in it, the largest first. With any of du's output
+options, or into a file or a program, it writes lines as du does.`,
+	"help.root.example": `  duxt                    the screen, in the folder you are in
+  duxt /data              what is in /data, the largest first
+  duxt -x /               the root disk, without other disks mounted in it
+  duxt -sh /data/*        as du -sh
+  duxt --json /data       every folder, for a program
+  duxt check --max=500G /data`,
+	"help.all":         "show files as well as folders",
+	"help.summarize":   "show only the folders given",
+	"help.depth":       "show folders down to this `depth`; 0 is the same as -s",
+	"help.total":       "add up the folders given; what they share counts once",
+	"help.human":       "write sizes like 4.0K and 13G",
+	"help.si":          "the same with powers of 1000",
+	"help.kilobytes":   "write sizes in blocks of 1K, the default",
+	"help.megabytes":   "write sizes in blocks of 1M",
+	"help.bytes":       "the same as --apparent-size --block-size=1",
+	"help.block":       "write sizes in blocks of this `size`, like 4096 or 1M",
+	"help.apparent":    "show the length of the files, not the space on disk",
+	"help.inodes":      "show the number of files and folders",
+	"help.threshold":   "show only folders of at least this `size`, or at most with a - before it",
+	"help.null":        "end lines with a zero byte",
+	"help.json-each":   "write JSON, one object for each folder given",
+	"help.json":        "write JSON",
+	"help.csv":         "write CSV",
+	"help.prom":        "write Prometheus metrics of the folders given, or down to -d",
+	"help.one-fs":      "leave out other filesystems mounted inside",
+	"help.exclude":     "leave out files and folders that match the `pattern`",
+	"help.exclude-x":   "the same for every pattern in a `file`, one on each line",
+	"help.dereference": "measure what a link given as a folder points at",
+	"help.jobs":        "read `n` folders at once (default %d)",
+	"help.time-limit":  "stop after this `time`, like 30s or 5m, and show what was measured",
+	"help.errors":      "list everything that could not be read",
+
+	"help.now.short": "Show what fills a disk right now, without reading its folders",
+	"help.now.long": `Show what fills a disk right now, without reading its folders.
+
+duxt watches the disk that holds the folder for a while: how fast it fills, the
+files that grew and the programs that wrote them, and the deleted files that
+programs still hold open. It looks at the files every program holds open, every
+second. With root it also follows each file made and written in between.`,
+	"help.now.example": `  duxt now                  the disk of this folder, for 5 seconds
+  duxt now --for 1m /var
+  duxt now --json /data`,
+	"help.now.for": "the `time` to watch, like 30s or 2m; Ctrl-C ends it early (default 5s)",
+
+	"help.grew.short": "Show what was made or written lately, without an earlier scan",
+	"help.grew.long": `Show what was made or written lately, without an earlier scan.
+
+duxt reads when each file was made and last written. A file made in the period
+counts in full. An older file written to in it grew by anything from nothing to
+its whole size, and counts apart. What was deleted leaves nothing to count.`,
+	"help.grew.example": `  duxt grew /data              what grew in the last day
+  duxt grew --since 7d /data
+  duxt grew --since 2026-12-01 --json /data`,
+	"help.grew.since": "the `time` to count from: 90m, 36h, 7d, 2w, 1y, or a date like 2026-12-01 (default 1d)",
+	"help.grew.depth": "with --json and --csv, show folders down to this `depth`",
+
+	"help.save.short": "Save the size of every folder, to compare with later",
+	"help.save.long": `Save the size of every folder, to compare with later.
+
+duxt diff compares a saved scan with the folder as it is then, or with another
+saved scan. Scans are kept in $XDG_STATE_HOME/duxt/saved, or in
+~/.local/state/duxt/saved, unless -o names a file.`,
+	"help.save.example": `  duxt save /data
+  duxt save -x -o root.duxt /`,
+	"help.save.output": "write it to this `file`",
+
+	"help.diff.short": "Compare a saved scan with the folder now, or with another saved scan",
+	"help.diff.long": `Compare a saved scan with the folder now, or with another saved scan.
+
+duxt diff takes the newest scan of the folder that duxt save kept and that ran
+to its end, or the newest from --since or before. It scans the folder now and
+shows every folder that changed. A folder that was moved or renamed is told
+apart where the filesystem records when folders were made. The scan now counts
+as the saved one did: with its -x and --exclude, unless the command line gives
+any of them.`,
+	"help.diff.example": `  duxt diff /data                      since the last saved scan
+  duxt diff --since 7d /data           since the scan saved a week ago, or before
+  duxt diff --from root.duxt           the folder that scan is of, now
+  duxt diff --from old.duxt --to new.duxt`,
+	"help.diff.since": "take the newest saved scan from this `time` or before: 7d, 2w, or a date like 2026-12-01",
+	"help.diff.from":  "compare from this saved `file`",
+	"help.diff.to":    "compare to this saved `file`, not to the folder now",
+
+	"help.by.short": "Show what each owner or group has in a folder",
+	"help.by.long": `Show what each owner or group has in a folder, the most first.
+
+A file with several names counts once, for its owner. The names of owners come
+from /etc/passwd and /etc/group, and then from getent, which knows the users of
+a directory such as LDAP; an owner without a name is shown by its number.`,
+	"help.by.example": `  duxt by owner /home
+  duxt by group -x --json /srv`,
+
+	"help.check.short": "Compare folders with a limit, for scripts",
+	"help.check.long": `Compare folders with a limit, for scripts.
+
+The exit code is 0 when every folder is within the limit, 3 when one is over it,
+and 1 when part of a folder could not be read and the rest is within the limit.`,
+	"help.check.example":  "  duxt check --max=500G /data || mail -s 'disk' admin < /dev/null",
+	"help.check.max":      "the limit, a `size` like 500G or 1.5T",
+	"help.check.apparent": "compare the length of the files, not the space on disk",
+
+	"help.doctor.short": "Show what duxt can see of a folder, and how fast its filesystem answers",
+	"help.doctor.long": `Show what duxt can see of a folder: its filesystem and how full it is, whether
+the filesystem records when files are made, which duxt grew needs, whether
+duxt now can watch it, the scans saved of it, and how fast the filesystem
+answers about the folder's names.`,
+	"help.doctor.example": `  duxt doctor /data
+  duxt doctor --json /data`,
+
+	"help.browse.short": "Open the screen: the folders by size, with what grew lately",
+	"help.browse.long": `Open the screen: the folders by size, with what each grew lately, how fast
+the disk fills, and what grows it now. duxt with no folder in a terminal opens
+it too.
+
+The screen stays on the disk the folder is on, as du -x does: its free space and
+how fast it fills are that disk's.`,
+	"help.browse.example": `  duxt browse /
+  duxt browse --cross-file-system /data`,
+	"help.browse.cross": "go into the other filesystems mounted inside too, as du does",
+	"help.browse.theme": "the `name` of the colors, dark or light (default: what the terminal says)",
+
+	// What is wrong with a command line.
+	"usage.try":           "Try 'duxt --help'.",
+	"usage.no-option":     "there is no option %s",
+	"usage.no-option-of":  "%s has no option %s; a folder named %s is ./%s",
+	"usage.needs-value":   "%s needs a value",
+	"usage.bad-value":     "%s: %v",
+	"usage.no-value":      "takes no value",
+	"usage.no-words":      "version takes nothing after it",
+	"usage.formats":       "only one of %s",
+	"usage.summarize-all": "-s shows only the folders given, and -a every file",
+	"usage.summarize-d":   "-s is -d 0, not -d %d",
+	"usage.total":         "--total is for du's lines only",
+	"usage.jobs":          "-j is a number of jobs above 0",
+	"usage.left-out":      "%s is left out by --exclude, so there is nothing to measure",
+	"usage.empty-name":    "a folder with an empty name",
+	"usage.one-folder":    "%s takes one folder",
+	"usage.by":            "by takes owner or group, like duxt by owner /home",
+	"usage.theme":         "--theme is dark or light",
+	"usage.cross":         "-x and --cross-file-system say the opposite",
+	"usage.snapshot":      "--demo and --keys go with --snapshot",
+	"usage.frame":         "--snapshot is a size like 120x32",
+	"usage.from-since":    "only one of --from and --since",
+	"usage.to":            "--to needs --from",
+	"usage.to-folder":     "--to compares two saved scans and takes no folder",
+	"usage.for":           "--for is a second at least, like 5s",
+	"usage.max":           "check needs a limit: --max=SIZE",
+	"usage.size":          "not a size: use a number like 4096, 500M or 1.5T",
+	"usage.size-large":    "a size too large for a number",
+	"usage.depth":         "not a depth: use 0 or a number above",
+	"usage.minus-zero":    "-0 shows nothing",
+	"usage.length":        "not a length of time: use one like 30s, 5m or 2h",
+	"usage.back":          "not a length of time: use one like 90m, 36h, 7d, 2w or 1y",
+	"usage.time":          "not a time: use one like 7d or 36h, or a date like 2026-12-01",
+	"usage.future":        "is in the future",
+	"usage.1970":          "is before 1970",
+
+	// What a command cannot do.
+	"error.no-terminal": "the screen needs a terminal; duxt with a folder writes the same as lines",
+	"error.no-saved":    "no saved scan of %s; duxt save %s makes one",
+	"error.no-earlier":  "no scan of %s saved at %s or before; the oldest is from %s",
+	"error.damaged":     "%s: not a saved scan, or a damaged one",
+	"error.version":     "%s: a saved scan of version %d, which this duxt cannot read",
+	"error.stopped":     "not measured: the scan was stopped",
+}
+
+var helpKo = map[string]string{
+	"help.usage":    "쓰는 법:",
+	"help.commands": "명령:",
+	"help.options":  "옵션:",
+	"help.examples": "보기:",
+	"help.more":     "명령마다 \"duxt 명령 --help\"에 설명이 더 있습니다. 명령과 이름이 같은 폴더는 ./이름으로 적습니다.",
+	"help.flag":     "이 도움말 보기",
+	"help.help":     "명령의 도움말 보기",
+	"help.version":  "버전 보기",
+
+	"help.root.short": "디스크를 채우는 것 보기",
+	"help.root.long": `디스크를 채우는 것을 보여 줍니다.
+
+터미널에서 duxt만 치면 지금 폴더를 화면으로 열고, 폴더를 주면 그 안에 있는 것을
+큰 순서로 보여 줍니다. du의 출력 옵션을 하나라도 주거나 파일이나 프로그램으로
+보내면 du와 같은 줄을 씁니다.`,
+	"help.root.example": `  duxt                    지금 폴더를 화면으로
+  duxt /data              /data 안에 있는 것, 큰 순서로
+  duxt -x /               안에 마운트된 다른 디스크를 뺀 루트 디스크
+  duxt -sh /data/*        du -sh와 같음
+  duxt --json /data       프로그램에 줄 모든 폴더
+  duxt check --max=500G /data`,
+	"help.all":         "폴더와 함께 파일도 보기",
+	"help.summarize":   "지정한 폴더만 보기",
+	"help.depth":       "이 깊이(`depth`)까지의 폴더 보기. 0은 -s와 같음",
+	"help.total":       "지정한 폴더의 합계. 겹치는 것은 한 번만 셈",
+	"help.human":       "크기를 4.0K, 13G처럼 쓰기",
+	"help.si":          "1000 단위로 같은 꼴로 쓰기",
+	"help.kilobytes":   "크기를 1K 블록 수로 쓰기(기본값)",
+	"help.megabytes":   "크기를 1M 블록 수로 쓰기",
+	"help.bytes":       "--apparent-size --block-size=1과 같음",
+	"help.block":       "크기를 이만한(`size`) 블록의 수로 쓰기. 예: 4096, 1M",
+	"help.apparent":    "디스크 공간 대신 파일 길이 보기",
+	"help.inodes":      "파일과 폴더의 수 보기",
+	"help.threshold":   "이 크기(`size`) 이상인 폴더만 보기. 앞에 -를 붙이면 이하",
+	"help.null":        "줄 끝에 줄바꿈 대신 0 바이트 쓰기",
+	"help.json-each":   "JSON으로 쓰기. 지정한 폴더마다 객체 하나",
+	"help.json":        "JSON으로 쓰기",
+	"help.csv":         "CSV로 쓰기",
+	"help.prom":        "지정한 폴더나 -d 깊이까지를 Prometheus 지표로 쓰기",
+	"help.one-fs":      "안에 마운트된 다른 파일시스템 빼기",
+	"help.exclude":     "무늬(`pattern`)와 맞는 파일과 폴더 빼기",
+	"help.exclude-x":   "한 줄에 하나씩 적은 파일(`file`)의 무늬로 빼기",
+	"help.dereference": "링크를 주면 링크가 가리키는 것 재기",
+	"help.jobs":        "폴더를 한 번에 `n`개씩 읽기(기본값 %d)",
+	"help.time-limit":  "이 시간(`time`)이 지나면 멈추고 잰 데까지 보기. 예: 30s, 5m",
+	"help.errors":      "읽지 못한 것 모두 보기",
+
+	"help.now.short": "폴더를 읽지 않고 지금 디스크를 채우는 것 보기",
+	"help.now.long": `폴더를 읽지 않고 지금 디스크를 채우는 것을 보여 줍니다.
+
+폴더가 있는 디스크를 잠시 지켜보고, 차는 속도, 늘어난 파일과 그 파일을 쓴
+프로그램, 지웠지만 프로그램이 아직 열어 둔 파일을 알려 줍니다. 모든 프로그램이
+열어 둔 파일을 1초마다 봅니다. root로 돌리면 그 사이에 만들고 쓴 파일도 모두
+따라갑니다.`,
+	"help.now.example": `  duxt now                  지금 폴더의 디스크를 5초 동안
+  duxt now --for 1m /var
+  duxt now --json /data`,
+	"help.now.for": "지켜볼 시간(`time`). 예: 30s, 2m. Ctrl-C로 일찍 끝냄(기본값 5s)",
+
+	"help.grew.short": "저장본 없이 최근에 만들거나 쓴 것 보기",
+	"help.grew.long": `저장본 없이 최근에 만들거나 쓴 것을 보여 줍니다.
+
+파일마다 만든 시각과 마지막으로 쓴 시각을 읽습니다. 기간 안에 만든 파일은 크기를
+모두 셉니다. 그 기간에 쓰기가 있었던 예전 파일은 0부터 제 크기까지 늘었을 수
+있어 따로 셉니다. 지운 파일은 남은 것이 없어 세지 못합니다.`,
+	"help.grew.example": `  duxt grew /data              지난 하루 늘어난 것
+  duxt grew --since 7d /data
+  duxt grew --since 2026-12-01 --json /data`,
+	"help.grew.since": "세기 시작할 때(`time`): 90m, 36h, 7d, 2w, 1y, 또는 2026-12-01 같은 날짜(기본값 1d)",
+	"help.grew.depth": "--json, --csv에서 이 깊이(`depth`)까지의 폴더 보기",
+
+	"help.save.short": "나중에 비교할 수 있게 모든 폴더의 크기 저장",
+	"help.save.long": `나중에 비교할 수 있게 모든 폴더의 크기를 저장합니다.
+
+duxt diff가 저장본을 그때의 폴더나 다른 저장본과 비교합니다. 저장본은 -o로 파일을
+정하지 않으면 $XDG_STATE_HOME/duxt/saved나 ~/.local/state/duxt/saved에 둡니다.`,
+	"help.save.example": `  duxt save /data
+  duxt save -x -o root.duxt /`,
+	"help.save.output": "이 파일(`file`)에 쓰기",
+
+	"help.diff.short": "저장본을 지금 폴더나 다른 저장본과 비교",
+	"help.diff.long": `저장본을 지금 폴더나 다른 저장본과 비교합니다.
+
+duxt save로 저장한 것 가운데 끝까지 잰 마지막 저장본을 쓰고, --since를 주면 그때나
+그 전의 마지막 저장본을 씁니다. 폴더를 지금 다시 재서 바뀐 폴더를 모두 보여 줍니다.
+폴더를 만든 시각을 적는 파일시스템에서는 옮기거나 이름을 바꾼 폴더도 가려냅니다.
+명령줄에서 따로 주지 않으면 저장할 때 쓴 -x와 --exclude를 그대로 씁니다.`,
+	"help.diff.example": `  duxt diff /data                      마지막 저장본 이후
+  duxt diff --since 7d /data           일주일 전이나 그 전 저장본 이후
+  duxt diff --from root.duxt           저장본의 폴더를 지금과
+  duxt diff --from old.duxt --to new.duxt`,
+	"help.diff.since": "이 때(`time`)나 그 전의 마지막 저장본 쓰기: 7d, 2w, 또는 2026-12-01 같은 날짜",
+	"help.diff.from":  "비교를 시작할 저장본 파일(`file`)",
+	"help.diff.to":    "지금 폴더 대신 비교할 저장본 파일(`file`)",
+
+	"help.by.short": "폴더 안에서 소유자나 그룹마다 가진 크기 보기",
+	"help.by.long": `폴더 안에서 소유자나 그룹마다 가진 크기를 많은 순서로 보여 줍니다.
+
+이름이 여럿인 파일은 소유자 몫으로 한 번만 셉니다. 소유자 이름은 /etc/passwd와
+/etc/group에서 찾고, 없으면 LDAP 같은 디렉터리를 아는 getent에 묻습니다. 이름이 없는
+소유자는 번호로 보여 줍니다.`,
+	"help.by.example": `  duxt by owner /home
+  duxt by group -x --json /srv`,
+
+	"help.check.short": "스크립트에서 쓰도록 폴더를 한도와 비교",
+	"help.check.long": `스크립트에서 쓰도록 폴더를 한도와 비교합니다.
+
+종료 코드는 모두 한도 안이면 0, 하나라도 넘으면 3, 일부를 읽지 못했고 나머지가 한도
+안이면 1입니다.`,
+	"help.check.example":  "  duxt check --max=500G /data || mail -s 'disk' admin < /dev/null",
+	"help.check.max":      "한도 크기(`size`). 예: 500G, 1.5T",
+	"help.check.apparent": "디스크 공간 대신 파일 길이 비교",
+
+	"help.doctor.short": "폴더에서 duxt가 볼 수 있는 것과 파일시스템의 응답 속도 보기",
+	"help.doctor.long": `폴더에서 duxt가 볼 수 있는 것을 보여 줍니다. 파일시스템과 찬 정도, duxt grew에
+필요한 파일 만든 시각을 적는지, duxt now로 지켜볼 수 있는지, 이 폴더의 저장본, 폴더
+안 이름에 파일시스템이 답하는 속도입니다.`,
+	"help.doctor.example": `  duxt doctor /data
+  duxt doctor --json /data`,
+
+	"help.browse.short": "화면 열기: 폴더를 크기순으로, 최근 늘어난 것과 함께",
+	"help.browse.long": `화면을 엽니다. 폴더를 크기순으로 늘어놓고, 저마다 최근에 늘어난 양, 디스크가 차는
+속도, 지금 디스크를 채우는 것을 보여 줍니다. 터미널에서 폴더 없이 duxt만 쳐도
+열립니다.
+
+du -x처럼 폴더가 있는 디스크만 봅니다. 남은 공간과 차는 속도가 그 디스크의 값이기
+때문입니다.`,
+	"help.browse.example": `  duxt browse /
+  duxt browse --cross-file-system /data`,
+	"help.browse.cross": "du처럼 안에 마운트된 다른 파일시스템에도 들어가기",
+	"help.browse.theme": "화면 색(`name`): dark나 light(기본값은 터미널이 알려 주는 대로)",
+
+	"usage.try":           "'duxt --help'에 쓰는 법이 있습니다.",
+	"usage.no-option":     "%s 옵션은 없습니다",
+	"usage.no-option-of":  "%s 명령에는 %s 옵션이 없습니다. 이름이 %s인 폴더는 ./%s로 적습니다",
+	"usage.needs-value":   "%s에는 값이 있어야 합니다",
+	"usage.bad-value":     "%s: %v",
+	"usage.no-value":      "값을 받지 않습니다",
+	"usage.no-words":      "version 뒤에는 아무것도 적지 않습니다",
+	"usage.formats":       "%s 중 하나만 쓸 수 있습니다",
+	"usage.summarize-all": "-s는 지정한 폴더만, -a는 모든 파일을 보여 주어 함께 쓸 수 없습니다",
+	"usage.summarize-d":   "-s는 -d 0과 같아 -d %d와 함께 쓸 수 없습니다",
+	"usage.total":         "--total은 du 줄에서만 씁니다",
+	"usage.jobs":          "-j에는 0보다 큰 수를 적습니다",
+	"usage.left-out":      "%s: --exclude에 걸려 잴 것이 없습니다",
+	"usage.empty-name":    "폴더 이름이 비어 있습니다",
+	"usage.one-folder":    "%s 명령은 폴더를 하나만 받습니다",
+	"usage.by":            "by 뒤에 owner나 group을 적습니다. 예: duxt by owner /home",
+	"usage.theme":         "--theme은 dark나 light입니다",
+	"usage.cross":         "-x와 --cross-file-system은 서로 반대입니다",
+	"usage.snapshot":      "--demo와 --keys는 --snapshot과 함께 씁니다",
+	"usage.frame":         "--snapshot은 120x32 같은 크기입니다",
+	"usage.from-since":    "--from과 --since 중 하나만 쓸 수 있습니다",
+	"usage.to":            "--to는 --from과 함께 씁니다",
+	"usage.to-folder":     "--to는 저장본 둘을 비교하므로 폴더를 받지 않습니다",
+	"usage.for":           "--for는 1초 이상입니다. 예: 5s",
+	"usage.max":           "check에는 한도가 있어야 합니다: --max=크기",
+	"usage.size":          "크기가 아닙니다. 4096, 500M, 1.5T처럼 적습니다",
+	"usage.size-large":    "숫자로 나타낼 수 있는 범위를 넘는 크기입니다",
+	"usage.depth":         "깊이가 아닙니다. 0 이상의 수를 적습니다",
+	"usage.minus-zero":    "-0이면 보일 것이 없습니다",
+	"usage.length":        "시간이 아닙니다. 30s, 5m, 2h처럼 적습니다",
+	"usage.back":          "시간이 아닙니다. 90m, 36h, 7d, 2w, 1y처럼 적습니다",
+	"usage.time":          "때가 아닙니다. 7d, 36h나 2026-12-01 같은 날짜로 적습니다",
+	"usage.future":        "아직 오지 않은 때입니다",
+	"usage.1970":          "1970년 전입니다",
+
+	"error.no-terminal": "화면은 터미널에서만 열립니다. duxt에 폴더를 주면 같은 것을 줄로 씁니다",
+	"error.no-saved":    "%s의 저장본이 없습니다. duxt save %s로 만듭니다",
+	"error.no-earlier":  "%s의 저장본 중 %s이나 그 전 것이 없습니다. 가장 오래된 것은 %s에 저장했습니다",
+	"error.damaged":     "%s: 저장본이 아니거나 망가진 파일입니다",
+	"error.version":     "%s: 버전 %d 저장본이라 이 duxt로는 읽을 수 없습니다",
+	"error.stopped":     "재지 못함: 스캔이 중단됨",
+}

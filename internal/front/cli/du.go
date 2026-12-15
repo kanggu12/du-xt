@@ -12,6 +12,7 @@ import (
 	"github.com/kanggu12/du-xt/internal/core/tree"
 	"github.com/kanggu12/du-xt/internal/core/units"
 	"github.com/kanggu12/du-xt/internal/engine/scan"
+	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/front/report"
 )
 
@@ -42,34 +43,34 @@ func (o *duOptions) flags(c *cobra.Command) {
 	// In the order they are declared here: by what they are for.
 	f.SortFlags = false
 	// -h is du's. Declared first, because cobra would take it for help.
-	f.Bool("help", false, "show this help")
-	f.BoolP("version", "v", false, "print the version")
-	f.BoolVarP(&o.all, "all", "a", false, "show files as well as folders")
-	f.BoolVarP(&o.summarize, "summarize", "s", false, "show only the folders given")
+	f.Bool("help", false, i18n.T("help.flag"))
+	f.BoolP("version", "v", false, i18n.T("help.version"))
+	f.BoolVarP(&o.all, "all", "a", false, i18n.T("help.all"))
+	f.BoolVarP(&o.summarize, "summarize", "s", false, i18n.T("help.summarize"))
 	o.depth = depth(report.NoLimit)
-	f.VarP(&o.depth, "max-depth", "d", "show folders down to this `depth`; 0 is the same as -s")
-	f.BoolVarP(&o.total, "total", "c", false, "add up the folders given; what they share counts once")
+	f.VarP(&o.depth, "max-depth", "d", i18n.T("help.depth"))
+	f.BoolVarP(&o.total, "total", "c", false, i18n.T("help.total"))
 	o.inBlocks(units.Block{Size: 1 << 10})
 	option := func(name, short, usage string, do func()) {
 		f.VarPF(action(do), name, short, usage).NoOptDefVal = "true"
 	}
-	option("human-readable", "h", "write sizes like 4.0K and 13G", func() { o.format, o.blocks = report.Human(1024), false })
-	option("si", "", "the same with powers of 1000", func() { o.format, o.blocks = report.Human(1000), false })
-	option("kilobytes", "k", "write sizes in blocks of 1K, the default", func() { o.inBlocks(units.Block{Size: 1 << 10}) })
-	option("megabytes", "m", "write sizes in blocks of 1M", func() { o.inBlocks(units.Block{Size: 1 << 20}) })
-	option("bytes", "b", "the same as --apparent-size --block-size=1", func() {
+	option("human-readable", "h", i18n.T("help.human"), func() { o.format, o.blocks = report.Human(1024), false })
+	option("si", "", i18n.T("help.si"), func() { o.format, o.blocks = report.Human(1000), false })
+	option("kilobytes", "k", i18n.T("help.kilobytes"), func() { o.inBlocks(units.Block{Size: 1 << 10}) })
+	option("megabytes", "m", i18n.T("help.megabytes"), func() { o.inBlocks(units.Block{Size: 1 << 20}) })
+	option("bytes", "b", i18n.T("help.bytes"), func() {
 		o.apparent = true
 		o.inBlocks(units.Block{Size: 1})
 	})
-	f.VarP(&blockSize{o}, "block-size", "B", "write sizes in blocks of this `size`, like 4096 or 1M")
-	f.BoolVar(&o.apparent, "apparent-size", false, "show the length of the files, not the space on disk")
-	f.BoolVar(&o.inodes, "inodes", false, "show the number of files and folders")
-	f.VarP(&o.threshold, "threshold", "t", "show only folders of at least this `size`, or at most with a - before it")
-	f.BoolVarP(&o.null, "null", "0", false, "end lines with a zero byte")
+	f.VarP(&blockSize{o}, "block-size", "B", i18n.T("help.block"))
+	f.BoolVar(&o.apparent, "apparent-size", false, i18n.T("help.apparent"))
+	f.BoolVar(&o.inodes, "inodes", false, i18n.T("help.inodes"))
+	f.VarP(&o.threshold, "threshold", "t", i18n.T("help.threshold"))
+	f.BoolVarP(&o.null, "null", "0", false, i18n.T("help.null"))
 	o.scanOptions.flags(f)
-	f.BoolVar(&o.json, "json", false, "write JSON, one object for each folder given")
-	f.BoolVar(&o.csv, "csv", false, "write CSV")
-	f.BoolVar(&o.prom, "prom", false, "write Prometheus metrics of the folders given, or down to -d")
+	f.BoolVar(&o.json, "json", false, i18n.T("help.json-each"))
+	f.BoolVar(&o.csv, "csv", false, i18n.T("help.csv"))
+	f.BoolVar(&o.prom, "prom", false, i18n.T("help.prom"))
 }
 
 // inBlocks writes sizes as a number of blocks.
@@ -85,13 +86,13 @@ func (o *duOptions) check() error {
 	}
 	switch {
 	case formats > 1:
-		return usagef("only one of --json, --csv and --prom")
+		return usage(i18n.T("usage.formats", "--json, --csv, --prom"))
 	case o.summarize && o.all:
-		return usagef("-s shows only the folders given, and -a every file")
+		return usage(i18n.T("usage.summarize-all"))
 	case o.summarize && o.depth != depth(report.NoLimit) && o.depth != 0:
-		return usagef("-s is -d 0, not -d %d", o.depth)
+		return usage(i18n.T("usage.summarize-d", int(o.depth)))
 	case formats > 0 && o.total:
-		return usagef("--total is for du's lines only")
+		return usage(i18n.T("usage.total"))
 	}
 	return nil
 }
@@ -215,7 +216,7 @@ type action func()
 
 func (a action) Set(s string) error {
 	if s != "true" {
-		return errors.New("takes no value")
+		return errors.New(i18n.T("usage.no-value"))
 	}
 	a()
 	return nil
@@ -230,9 +231,9 @@ func (a action) Type() string { return "bool" }
 type depth int
 
 func (d *depth) Set(s string) error {
-	n, err := strconv.ParseUint(s, 10, 31)
+	n, err := strconv.ParseUint(strings.TrimPrefix(s, "+"), 10, 31)
 	if err != nil {
-		return errors.New("not a depth: use 0 or a number above")
+		return errors.New(i18n.T("usage.depth"))
 	}
 	*d = depth(n)
 	return nil
@@ -245,9 +246,18 @@ func (d *depth) Type() string   { return "depth" }
 type blockSize struct{ o *duOptions }
 
 func (b *blockSize) Set(s string) error {
+	// du takes these two by their names as well.
+	switch s {
+	case "human-readable":
+		b.o.format, b.o.blocks = report.Human(1024), false
+		return nil
+	case "si":
+		b.o.format, b.o.blocks = report.Human(1000), false
+		return nil
+	}
 	block, err := units.ParseBlock(s)
 	if err != nil {
-		return err
+		return wrongSize(err)
 	}
 	b.o.inBlocks(block)
 	return nil
@@ -267,11 +277,11 @@ func (t *threshold) Set(s string) error {
 	s, t.atMost = strings.CutPrefix(s, "-")
 	n, err := units.Parse(s)
 	if err != nil {
-		return err
+		return wrongSize(err)
 	}
 	// du refuses -0 as well: nothing is below it.
 	if n == 0 && t.atMost {
-		return errors.New("-0 shows nothing")
+		return errors.New(i18n.T("usage.minus-zero"))
 	}
 	t.size, t.set = n, true
 	return nil

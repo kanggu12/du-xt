@@ -17,35 +17,28 @@ import (
 // newNow is `duxt now`.
 func newNow(s streams) *cobra.Command {
 	var asJSON bool
-	var watch time.Duration
+	watch := 5 * time.Second
 	c := &cobra.Command{
-		Use:   "now [folder]",
-		Short: "Show what fills a disk right now, without reading its folders",
-		Long: `Show what fills a disk right now, without reading its folders.
-
-duxt watches the disk that holds the folder for a while: how fast it fills, the
-files that grew and the programs that wrote them, and the deleted files that
-programs still hold open. It looks at the files every program holds open, every
-second. With root it also follows each file made and written in between.`,
-		Example: `  duxt now                  the disk of this folder, for 5 seconds
-  duxt now --for 1m /var
-  duxt now --json /data`,
+		Use:     "now [folder]",
+		Short:   i18n.T("help.now.short"),
+		Long:    i18n.T("help.now.long"),
+		Example: i18n.T("help.now.example"),
 	}
 	f := c.Flags()
 	f.SortFlags = false
-	f.DurationVar(&watch, "for", 5*time.Second, "how long to watch, like 30s or 2m; Ctrl-C ends it early")
-	f.BoolVar(&asJSON, "json", false, "write JSON")
+	f.Var((*lengthValue)(&watch), "for", i18n.T("help.now.for"))
+	f.BoolVar(&asJSON, "json", false, i18n.T("help.json"))
 	c.RunE = func(c *cobra.Command, args []string) error {
 		paths, err := given(args)
 		if err != nil {
 			return err
 		}
 		if len(paths) > 1 {
-			return usagef("now watches one disk: give one folder on it")
+			return usage(i18n.T("usage.one-folder", "now"))
 		}
 		// The open files are looked at every second.
 		if watch < time.Second {
-			return usagef("--for needs at least a second, like 5s")
+			return usage(i18n.T("usage.for"))
 		}
 		var p now.Progress
 		hide := showWatch(s, &p, paths[0], watch)

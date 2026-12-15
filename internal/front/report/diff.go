@@ -314,7 +314,7 @@ func appendSizes(to []byte, s tree.Sizes) []byte {
 // change is the one between the two sizes in the row.
 func DiffCSV(w io.Writer, c *Compared) {
 	out := csv.NewWriter(w)
-	out.Write([]string{"path", "path_base64", "before", "after", "change", "state", "from", "at_least_because"})
+	out.Write([]string{"path", "path_base64", "before", "after", "change", "state", "from", "at_least_because", "from_base64"})
 	for _, ch := range c.Changes {
 		path, raw := scan.Join(c.Path, string(ch.Path)), ""
 		if !valid(path) {
@@ -335,12 +335,15 @@ func DiffCSV(w io.Writer, c *Compared) {
 		case !ch.Is:
 			what = "gone"
 		}
-		from := ""
+		from, rawFrom := "", ""
 		if ch.From != nil {
-			from = text(scan.Join(c.Path, string(ch.From)))
+			old := scan.Join(c.Path, string(ch.From))
+			if from = text(old); !valid(old) {
+				rawFrom = base64.StdEncoding.EncodeToString([]byte(old))
+			}
 		}
 		why := ch.Before.Disk.Why() | ch.After.Disk.Why()
-		out.Write([]string{text(path), raw, num(ch.Before.Disk, ch.Was), num(ch.After.Disk, ch.Is), strconv.FormatInt(ch.Measured(), 10), what, from, strings.Join(why.Names(), " ")})
+		out.Write([]string{text(path), raw, num(ch.Before.Disk, ch.Was), num(ch.After.Disk, ch.Is), strconv.FormatInt(ch.Measured(), 10), what, from, strings.Join(why.Names(), " "), rawFrom})
 	}
 	out.Flush()
 }

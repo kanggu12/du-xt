@@ -5,6 +5,7 @@ import (
 
 	"github.com/kanggu12/du-xt/internal/core/tree"
 	"github.com/kanggu12/du-xt/internal/engine/scan"
+	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/front/report"
 	"github.com/kanggu12/du-xt/internal/machine/accounts"
 )
@@ -14,28 +15,23 @@ func newBy(s streams) *cobra.Command {
 	var o scanOptions
 	var asJSON, asCSV bool
 	c := &cobra.Command{
-		Use:   "by owner|group [folder ...]",
-		Short: "Show what each owner or group has in a folder",
-		Long: `Show what each owner or group has in a folder, the most first.
-
-A file with several names counts once, for its owner. The names of owners come
-from /etc/passwd and /etc/group, and then from getent, which knows the users of
-a directory such as LDAP; an owner without a name is shown by its number.`,
-		Example: `  duxt by owner /home
-  duxt by group -x --json /srv`,
+		Use:     "by owner|group [folder ...]",
+		Short:   i18n.T("help.by.short"),
+		Long:    i18n.T("help.by.long"),
+		Example: i18n.T("help.by.example"),
 	}
 	f := c.Flags()
 	f.SortFlags = false
 	o.ownFlags(f)
-	f.BoolVar(&asJSON, "json", false, "write JSON")
-	f.BoolVar(&asCSV, "csv", false, "write CSV")
+	f.BoolVar(&asJSON, "json", false, i18n.T("help.json"))
+	f.BoolVar(&asCSV, "csv", false, i18n.T("help.csv"))
 	c.RunE = func(c *cobra.Command, args []string) error {
 		if len(args) == 0 || args[0] != "owner" && args[0] != "group" {
-			return usagef("by takes owner or group, like duxt by owner /home")
+			return usage(i18n.T("usage.by"))
 		}
 		group := args[0] == "group"
 		if asJSON && asCSV {
-			return usagef("only one of --json and --csv")
+			return usage(i18n.T("usage.formats", "--json, --csv"))
 		}
 		paths, err := given(args[1:])
 		if err != nil {
@@ -71,7 +67,11 @@ a directory such as LDAP; an owner without a name is shown by its number.`,
 			default:
 				report.OwnedTable{W: out, Width: s.outWidth, Rows: s.rows(8)}.Add(owned)
 			}
-		}, func(string, error) {})
+		}, func(path string, err error) {
+			if asJSON {
+				report.OwnedJSONError(out, path, group, err)
+			}
+		})
 		if ferr := flush(); ferr != nil {
 			return ferr
 		}

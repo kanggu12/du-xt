@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kanggu12/du-xt/internal/engine/scan"
+	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/front/report"
 )
 
@@ -27,31 +28,25 @@ func newGrew(s streams) *cobra.Command {
 	var asJSON, asCSV bool
 	d := depth(report.NoLimit)
 	c := &cobra.Command{
-		Use:   "grew [folder ...]",
-		Short: "Show what was made or written lately, without an earlier scan",
-		Long: `Show what was made or written lately, without an earlier scan.
-
-duxt reads when each file was made and last written. A file made in the period
-counts in full. An older file written to in it grew by anything from nothing to
-its whole size, and counts apart. What was deleted leaves nothing to count.`,
-		Example: `  duxt grew /data              what grew in the last day
-  duxt grew --since 7d /data
-  duxt grew --since 2026-12-01 --json /data`,
+		Use:     "grew [folder ...]",
+		Short:   i18n.T("help.grew.short"),
+		Long:    i18n.T("help.grew.long"),
+		Example: i18n.T("help.grew.example"),
 	}
 	f := c.Flags()
 	f.SortFlags = false
-	f.Var(&since, "since", "the `time` to count from: 90m, 36h, 7d, 2w, 1y, or a date like 2026-12-01 (default 1d)")
+	f.Var(&since, "since", i18n.T("help.grew.since"))
 	o.ownFlags(f)
-	f.VarP(&d, "max-depth", "d", "with --json and --csv, show folders down to this `depth`")
-	f.BoolVar(&asJSON, "json", false, "write JSON, one object for each folder given")
-	f.BoolVar(&asCSV, "csv", false, "write CSV")
+	f.VarP(&d, "max-depth", "d", i18n.T("help.grew.depth"))
+	f.BoolVar(&asJSON, "json", false, i18n.T("help.json-each"))
+	f.BoolVar(&asCSV, "csv", false, i18n.T("help.csv"))
 	c.RunE = func(c *cobra.Command, args []string) error {
 		paths, err := given(args)
 		if err != nil {
 			return err
 		}
 		if asJSON && asCSV {
-			return usagef("only one of --json and --csv")
+			return usage(i18n.T("usage.formats", "--json, --csv"))
 		}
 		if err := o.prepare(); err != nil {
 			return err
@@ -159,7 +154,7 @@ func parseSince(s string, now time.Time) (time.Time, error) {
 		back := time.Duration(n * float64(agoUnits[m[2]]))
 		// More than a few centuries does not fit, and means nothing here.
 		if err != nil || n <= 0 || n > 100*365 || back <= 0 {
-			return time.Time{}, errors.New("not a length of time: use one like 90m, 36h, 7d, 2w or 1y")
+			return time.Time{}, errors.New(i18n.T("usage.back"))
 		}
 		return now.Add(-back), nil
 	}
@@ -172,12 +167,12 @@ func parseSince(s string, now time.Time) (time.Time, error) {
 	}
 	switch {
 	case err != nil:
-		return time.Time{}, errors.New("not a time: use one like 7d or 36h, or a date like 2026-12-01")
+		return time.Time{}, errors.New(i18n.T("usage.time"))
 	case t.After(now):
-		return time.Time{}, errors.New("is in the future")
+		return time.Time{}, errors.New(i18n.T("usage.future"))
 	// The scan counts from 1970, and a much older time does not fit at all.
 	case t.Unix() < 0:
-		return time.Time{}, errors.New("is before 1970")
+		return time.Time{}, errors.New(i18n.T("usage.1970"))
 	}
 	return t, nil
 }

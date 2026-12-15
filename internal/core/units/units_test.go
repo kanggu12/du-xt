@@ -65,6 +65,7 @@ func TestParse(t *testing.T) {
 		{"1.5T", 3 << 39, true},
 		{"20GB", 20e9, true},
 		{"20GiB", 20 << 30, true},
+		{"+20K", 20 << 10, true},
 		{"7B", 7, true},
 		// More digits than a float keeps.
 		{"9007199254740993", 9007199254740993, true},

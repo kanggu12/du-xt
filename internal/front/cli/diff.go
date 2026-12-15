@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 	"time"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/kanggu12/du-xt/internal/engine/scan"
 	"github.com/kanggu12/du-xt/internal/engine/snap"
+	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/front/report"
 )
 
@@ -20,44 +21,35 @@ func newDiff(s streams) *cobra.Command {
 	var from, to string
 	var asJSON, asCSV bool
 	c := &cobra.Command{
-		Use:   "diff [folder]",
-		Short: "Compare a saved scan with the folder now, or with another saved scan",
-		Long: `Compare a saved scan with the folder now, or with another saved scan.
-
-duxt diff takes the newest scan of the folder that duxt save kept, or the newest
-from --since or before, scans the folder now and shows every folder that changed.
-A folder that was moved or renamed is told apart where the filesystem records when
-folders were made. The scan now counts as the saved one did: with its -x,
-and --exclude, unless the command line gives any of them.`,
-		Example: `  duxt diff /data                      since the last saved scan
-  duxt diff --since 7d /data           since the scan saved a week ago, or before
-  duxt diff --from root.duxt           the folder that scan is of, now
-  duxt diff --from old.duxt --to new.duxt`,
+		Use:     "diff [folder]",
+		Short:   i18n.T("help.diff.short"),
+		Long:    i18n.T("help.diff.long"),
+		Example: i18n.T("help.diff.example"),
 	}
 	f := c.Flags()
 	f.SortFlags = false
-	f.Var(&since, "since", "take the newest saved scan from this `time` or before: 7d, 2w, or a date like 2026-12-01")
-	f.StringVar(&from, "from", "", "compare from this saved `file`")
-	f.StringVar(&to, "to", "", "compare to this saved `file`, not to the folder now")
+	f.Var(&since, "since", i18n.T("help.diff.since"))
+	f.StringVar(&from, "from", "", i18n.T("help.diff.from"))
+	f.StringVar(&to, "to", "", i18n.T("help.diff.to"))
 	o.ownFlags(f)
-	f.BoolVar(&asJSON, "json", false, "write JSON")
-	f.BoolVar(&asCSV, "csv", false, "write CSV")
+	f.BoolVar(&asJSON, "json", false, i18n.T("help.json"))
+	f.BoolVar(&asCSV, "csv", false, i18n.T("help.csv"))
 	c.RunE = func(c *cobra.Command, args []string) error {
 		if asJSON && asCSV {
-			return usagef("only one of --json and --csv")
+			return usage(i18n.T("usage.formats", "--json, --csv"))
 		}
 		if len(args) > 1 {
-			return usagef("diff takes one folder")
+			return usage(i18n.T("usage.one-folder", "diff"))
 		}
 		if from != "" && since.set {
-			return usagef("only one of --from and --since")
+			return usage(i18n.T("usage.from-since"))
 		}
 		if to != "" && from == "" {
-			return usagef("--to needs --from")
+			return usage(i18n.T("usage.to"))
 		}
 		// Two saved scans say themselves what they are of.
 		if to != "" && len(args) > 0 {
-			return usagef("--to compares two saved scans and takes no folder")
+			return usage(i18n.T("usage.to-folder"))
 		}
 		paths, err := given(args)
 		if err != nil {
@@ -154,12 +146,12 @@ func savedScan(top string, at time.Time) (name string, passed snap.Saved, err er
 		return "", passed, err
 	}
 	if len(saved) == 0 {
-		return "", passed, fmt.Errorf("no saved scan of %s; duxt save %s makes one", top, top)
+		return "", passed, errors.New(i18n.T("error.no-saved", top, quoted(top)))
 	}
 	found, passed, ok := snap.Choose(saved, at)
 	if !ok {
-		return "", passed, fmt.Errorf("no scan of %s saved at %s or before; the oldest is from %s", top,
-			at.Format("2006-01-02 15:04"), saved[0].At.Local().Format("2006-01-02 15:04"))
+		return "", passed, errors.New(i18n.T("error.no-earlier", top,
+			at.Format("2006-01-02 15:04"), saved[0].At.Local().Format("2006-01-02 15:04")))
 	}
 	return found.Path, passed, nil
 }
@@ -180,7 +172,7 @@ func openScan(name string) (*openedScan, error) {
 	r, err := snap.Open(f)
 	if err != nil {
 		f.Close()
-		return nil, fmt.Errorf("%s: %w", name, err)
+		return nil, unusable(name, err)
 	}
 	return &openedScan{r, f, name}, nil
 }
@@ -188,7 +180,7 @@ func openScan(name string) (*openedScan, error) {
 // Err names the file of a scan that failed its check.
 func (o *openedScan) Err() error {
 	if err := o.Reader.Err(); err != nil {
-		return fmt.Errorf("%s: %w", o.name, err)
+		return unusable(o.name, err)
 	}
 	return nil
 }
