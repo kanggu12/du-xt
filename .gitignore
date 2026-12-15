@@ -1,5 +1,6 @@
-# Built binaries and release output.
+# Built binaries and release output, and the install script a release build writes.
 /dist/
+/build/
 # Local tools and notes that are not part of the project.
 /_work/
 /scratch/

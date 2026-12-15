@@ -1,0 +1,56 @@
+name: installers
+
+# The install script as people run it, from a published release: the release's
+# linux-installer.sh, from the address the README gives and with nothing set,
+# so it installs the release it came with, on x64 and on arm64. Each run checks
+# the binary is that release and that it measures a folder.
+# A release made by the release workflow does not start other workflows, so
+# that workflow calls this one once the release is out.
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: release to install (default the latest)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: linux-installer.sh on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: the release
+        id: release
+        env:
+          WANT: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        # A release typed without its v is the same tag.
+        run: |
+          v=${WANT:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)}
+          case "$v" in v*) ;; *) v=v$v ;; esac
+          echo "version=$v" >>"$GITHUB_OUTPUT"
+      - name: install
+        env:
+          V: ${{ steps.release.outputs.version }}
+        # The file's name has the version without its v, the address with it.
+        run: curl -fsSL "https://github.com/${{ github.repository }}/releases/download/$V/du-xt-${V#v}-linux-installer.sh" | sh
+      - name: check
+        env:
+          V: ${{ steps.release.outputs.version }}
+        run: |
+          ~/.local/bin/duxt version | tee version.txt
+          grep -qF "duxt $V " version.txt
+          ~/.local/bin/duxt -s /usr/share/doc
+          ~/.local/bin/duxt doctor /usr

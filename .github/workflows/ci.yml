@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The release workflow runs these checks before it builds a release.
+  workflow_call:
   # By hand, from the Actions tab or `gh workflow run ci.yml`.
   workflow_dispatch:
 
@@ -12,8 +14,12 @@ permissions:
 
 jobs:
   check:
-    name: lint and tests
-    runs-on: ubuntu-latest
+    name: lint and tests on ${{ matrix.os == 'ubuntu-latest' && 'x64' || 'arm64' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -37,3 +43,56 @@ jobs:
         run: make fuzz FUZZTIME=10s
       - name: known vulnerabilities in the code the program reaches
         run: make vuln
+
+  docs:
+    name: notices and the release the README names
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.26.x"
+      - name: third-party notices are current
+        run: make notices && git diff --exit-code docs/THIRD_PARTY_NOTICES.md
+      - name: the README's release badge and install command name the newest release
+        run: |
+          v=$(awk '/^## \[[0-9]/ { gsub(/[][]/, "", $2); print $2; exit }' CHANGELOG.md)
+          [ -n "$v" ] || exit 0
+          if ! grep -q "release: v$v" docs/assets/badges/release.svg || ! grep -q "alt=\"Release v$v\"" README.md; then
+            echo "the release badge does not say v$v: run make badges"
+            exit 1
+          fi
+          grep -qF "releases/download/v$v/du-xt-$v-linux-installer.sh" README.md || { echo "README.md has no install command for v$v: run make badges"; exit 1; }
+          stale=$(grep -noE 'du-xt/releases/download/v[0-9]+\.[0-9]+\.[0-9]+/|du-xt-[0-9]+\.[0-9]+\.[0-9]+-|^# 1\. Install v[0-9]+\.[0-9]+\.[0-9]+' README.md |
+            grep -vF -e "/v$v/" -e "du-xt-$v-" -e "Install v$v" || true)
+          if [ -n "$stale" ]; then
+            echo "these name another release than v$v: run make badges"
+            echo "$stale"
+            exit 1
+          fi
+
+  build:
+    name: release build
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.26.x"
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.19.0
+          args: release --snapshot --clean --config .github/goreleaser.yaml
+      # The snapshot's install script, served from a folder laid out as a
+      # release is, installs the snapshot and nothing else.
+      - name: the snapshot's install script installs the snapshot
+        run: |
+          v=$(sed -n 's/^release="\(.*\)"$/\1/p' build/installers/linux-installer.sh)
+          test -n "$v"
+          mkdir -p "$RUNNER_TEMP/rel/$v"
+          cp dist/*.tar.gz dist/*-checksums.txt "$RUNNER_TEMP/rel/$v/"
+          DUXT_BASE_URL="file://$RUNNER_TEMP/rel" DUXT_BIN_DIR="$RUNNER_TEMP/bin" sh build/installers/linux-installer.sh
+          "$RUNNER_TEMP/bin/duxt" version | grep -qF "duxt $v "

@@ -6,7 +6,7 @@ GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.9.0
 # The project's own packages, without the ones in ignored folders.
 PKGS := ./cmd/... ./internal/... ./test/...
 
-.PHONY: build check fmt vet lint test compare vuln fuzz clean
+.PHONY: build check fmt vet lint test compare vuln fuzz notices badges snapshot clean
 
 ## build: the binary, in dist/
 build:
@@ -45,5 +45,17 @@ FUZZTIME ?= 30s
 fuzz:
 	@sh scripts/fuzz.sh $(FUZZTIME)
 
+## notices: docs/THIRD_PARTY_NOTICES.md from what the binary is built from
+notices:
+	sh scripts/third-party-notices.sh
+
+## badges: the README's badges in docs/assets/badges, and the newest release in its install command
+badges:
+	sh scripts/badges.sh
+
+## snapshot: a local release build in dist/, as the release workflow makes it
+snapshot:
+	go run github.com/goreleaser/goreleaser/v2@v2.19.0 release --snapshot --clean --config .github/goreleaser.yaml
+
 clean:
-	rm -rf dist
+	rm -rf dist build
