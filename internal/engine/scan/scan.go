@@ -505,8 +505,7 @@ func (w *worker) folder(j job, found []job) []job {
 			w.ends = append(w.ends, len(w.names))
 			w.files = append(w.files, e.File())
 		}
-		// A mount can show the top inside itself.
-		if f := e.File(); w.o.Others != nil && w.o.Others[f] && f != w.top {
+		if f := e.File(); w.o.Others != nil && w.o.Others[f] {
 			w.meet(f)
 		}
 		if keep && !e.Folder && w.o.FilesMost > 0 {

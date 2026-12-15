@@ -263,3 +263,19 @@ func TestDuxtNowFindsTheFilesOfAProgramWithMountsOfItsOwn(t *testing.T) {
 		}
 	}
 }
+
+// TestDuxtNowCountsTheProgramsOfOthers watches as a user without root's rights: the
+// programs of root cannot be looked at, and the watch says so.
+func TestDuxtNowCountsTheProgramsOfOthers(t *testing.T) {
+	if !inside(t, stranger) {
+		return
+	}
+	// This test was started by one of another user, or the machine has some.
+	if _, err := os.ReadDir("/proc/1/fd"); err == nil {
+		t.Skip("every program can be looked at here")
+	}
+	r := watchWhile(t, t.TempDir(), now.Options{}, func() {})
+	if r.Refused == 0 {
+		t.Error("no program was refused")
+	}
+}

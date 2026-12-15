@@ -1,6 +1,7 @@
 package fanwatch
 
 import (
+	"encoding/binary"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,6 +9,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // start watches the filesystem of dir, or skips the test where that is not
@@ -145,5 +148,18 @@ func TestAFolderRenamedDuringTheWatchKeepsItsFiles(t *testing.T) {
 		if strings.Contains(p, "pkg.tmp") {
 			t.Errorf("a path that is not there any more: %s", p)
 		}
+	}
+}
+
+// TestDroppedEventsAreSaid reads the event that the kernel writes when its queue ran
+// over. It has no folder and no name.
+func TestDroppedEventsAreSaid(t *testing.T) {
+	event := make([]byte, metaSize)
+	binary.NativeEndian.PutUint32(event, metaSize)
+	binary.NativeEndian.PutUint16(event[6:], metaSize)
+	binary.NativeEndian.PutUint64(event[8:], unix.FAN_Q_OVERFLOW)
+	w := &Watch{changes: map[place]*Change{}}
+	if w.parse(event); !w.lost || len(w.changes) != 0 {
+		t.Errorf("lost %v, %d changes", w.lost, len(w.changes))
 	}
 }

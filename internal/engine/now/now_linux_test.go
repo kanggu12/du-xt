@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
@@ -229,5 +230,35 @@ func TestWhatTheLooksKnowIsKept(t *testing.T) {
 	f, ok := find(r.Files, at("app.log.1"))
 	if !ok || f.Grew != ledger.Exactly(rotated.disk-4096) || len(f.By) != 1 || f.By[0].Name != "app" {
 		t.Errorf("a file that was renamed: %+v", f)
+	}
+}
+
+// TestAWatchEndsWhenItIsToldTo ends a watch of an hour at once, with a last look.
+func TestAWatchEndsWhenItIsToldTo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, end := context.WithCancel(t.Context())
+		looks := 0
+		start := time.Now()
+		time.AfterFunc(2500*time.Millisecond, end)
+		if err := watchFor(ctx, Options{For: time.Hour}, func() error { looks++; return nil }); err != nil {
+			t.Error(err)
+		}
+		// One each second, and one at the end.
+		if took := time.Since(start); took != 2500*time.Millisecond || looks != 3 {
+			t.Errorf("ended after %v with %d looks", took, looks)
+		}
+	})
+}
+
+// TestGrowthWithoutABirthSaysSo takes an older file from a filesystem that records no
+// births: it may be a new one.
+func TestGrowthWithoutABirthSaysSo(t *testing.T) {
+	s := seen{first: 10, last: 30, writers: []Proc{{PID: 1}}}
+	if got, want := s.grew(100), ledger.Between(20, 30, ledger.Rewritten|ledger.Undated); got != want {
+		t.Errorf("%v, want %v", got, want)
+	}
+	s.born = 50
+	if got, want := s.grew(100), ledger.Between(20, 30, ledger.Rewritten); got != want {
+		t.Errorf("born before the watch: %v, want %v", got, want)
 	}
 }

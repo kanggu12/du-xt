@@ -126,6 +126,24 @@ func TestNowTableSaysWhatWasMissed(t *testing.T) {
 	}
 }
 
+// TestAWatchThatMissedAPartIsNotComplete checks what the exit code and the JSON say of a
+// watch with dropped events, and of one with programs that could not be looked at.
+func TestAWatchThatMissedAPartIsNotComplete(t *testing.T) {
+	for _, c := range []struct {
+		lost    bool
+		refused int
+		want    bool
+	}{{false, 0, true}, {true, 0, false}, {false, 2, false}} {
+		r := watched()
+		r.Lost, r.Refused = c.lost, c.refused
+		var b strings.Builder
+		NowJSON(&b, r)
+		if NowComplete(r) != c.want || strings.Contains(b.String(), `"complete":true`) != c.want {
+			t.Errorf("lost %v, %d refused: complete %v, %s", c.lost, c.refused, NowComplete(r), b.String()[:200])
+		}
+	}
+}
+
 func TestNowTableWithoutGrowth(t *testing.T) {
 	r := watched()
 	r.After = r.Before

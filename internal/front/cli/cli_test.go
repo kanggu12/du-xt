@@ -236,7 +236,14 @@ func (failing) Write([]byte) (int, error) { return 0, syscall.ENOSPC }
 func TestAFailedWriteIsAnError(t *testing.T) {
 	dir := folder(t)
 	t.Chdir(dir)
-	for _, args := range [][]string{{"-s", "a"}, {"--json", "a"}, {"--prom", "a"}, {"check", "--max=1K", "a"}} {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if code, _, errOut := call(t, dir, 0, "save", "-o", "a.duxt", "a"); code != exitDone {
+		t.Fatal(errOut)
+	}
+	// Every command that writes: the disk asked about can be the one its output
+	// goes to.
+	for _, args := range [][]string{{"-s", "a"}, {"--json", "a"}, {"--csv", "a"}, {"--prom", "a"}, {"check", "--max=1K", "a"}, {"grew", "a"}, {"grew", "--csv", "a"},
+		{"by", "owner", "a"}, {"by", "group", "--csv", "a"}, {"diff", "--from", "a.duxt"}, {"diff", "--from", "a.duxt", "--json"}, {"doctor", "a"}, {"now", "--for", "1s", "--json", "a"}} {
 		var e bytes.Buffer
 		if code := run(args, streams{out: failing{}, err: &e}); code != exitIncomplete || !strings.Contains(e.String(), "no space left") {
 			t.Errorf("%q: exit code %d, stderr %q", args, code, e.String())
@@ -598,5 +605,36 @@ func TestAPathToTypeAgainIsQuoted(t *testing.T) {
 		if got := quoted(in); got != want {
 			t.Errorf("%q: %s, want %s", in, got, want)
 		}
+	}
+}
+
+// TestAReaderThatLeavesIsNoError writes into a pipe that nobody reads any more, as in
+// duxt / | head: nothing is said, and the code is that of an incomplete output.
+func TestAReaderThatLeavesIsNoError(t *testing.T) {
+	dir := folder(t)
+	t.Chdir(dir)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	r.Close()
+	for _, args := range [][]string{{"-a", "."}, {"--json", "."}, {"by", "owner", "."}} {
+		var e bytes.Buffer
+		if code := run(args, streams{out: w, err: &e}); code != exitIncomplete || e.Len() > 0 {
+			t.Errorf("%q: exit code %d, stderr %q", args, code, e.String())
+		}
+	}
+}
+
+// TestMetricsAreForTheFoldersGiven asks for metrics with and without a depth: every
+// folder of a disk would swamp the server that reads them.
+func TestMetricsAreForTheFoldersGiven(t *testing.T) {
+	dir := folder(t)
+	if _, out, _ := call(t, dir, 0, "--prom", "."); strings.Count(out, "duxt_disk_bytes{") != 1 {
+		t.Errorf("%s", out)
+	}
+	if _, out, _ := call(t, dir, 0, "--prom", "-d", "1", "."); strings.Count(out, "duxt_disk_bytes{") != 2 {
+		t.Errorf("%s", out)
 	}
 }

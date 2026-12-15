@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -530,5 +531,30 @@ func TestOnlyTheFirstFilesAreKept(t *testing.T) {
 		if sum+rest != want || few.Tree.Sizes(tree.Top) != all.Tree.Sizes(tree.Top) {
 			t.Errorf("most %d: %d and %d left, want %d; %v", most, sum, rest, want, few.Tree.Sizes(tree.Top))
 		}
+	}
+}
+
+// TestFoldersAreReadSideBySide holds a reader in one folder until another folder is being
+// read as well. With one reader at a time that never happens.
+func TestFoldersAreReadSideBySide(t *testing.T) {
+	both := make(chan struct{})
+	var reading atomic.Int32
+	m := made{folders: map[string][]string{"": {"a/", "b/"}}}
+	m.before = func(p string) error {
+		if p == "" {
+			return nil
+		}
+		if reading.Add(1) == 2 {
+			close(both)
+		}
+		select {
+		case <-both:
+		case <-time.After(10 * time.Second):
+			t.Errorf("%s was read with nothing beside it", p)
+		}
+		return nil
+	}
+	if _, done := run(t.Context(), "top", m.source(), Options{Readers: 2}, &Progress{}); !done {
+		t.Error("not done")
 	}
 }
