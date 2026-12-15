@@ -60,7 +60,7 @@ The same answers as lines, for a terminal or a script:
 duxt -sh /srv/*               # as du -sh
 duxt grew --since 7d /srv     # what was made or written in the last 7 days
 duxt save /srv                # keep the size of every folder, to compare with later
-duxt diff /srv                # what changed since then; --since 7d takes the scan of a week ago
+duxt diff /srv                # what changed since then; --since 7d: since a week ago
 duxt check --max=500G /srv    # exit code 3 when it is over the limit
 duxt --json /srv              # every folder, for a program; also --csv and --prom
 ```
