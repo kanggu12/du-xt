@@ -3,6 +3,7 @@ package files
 import (
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -38,8 +39,12 @@ func Ask(path string, most int) (Probe, error) {
 	}
 	for _, n := range names {
 		t := time.Now()
-		// A name deleted in between is still an answer, and is timed too.
-		_, _ = os.Lstat(filepath.Join(path, n.Name()))
+		_, err := os.Lstat(filepath.Join(path, n.Name()))
+		// A name deleted in between is still an answer, and is timed too. A
+		// refusal is not: a scan would be refused the same way.
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return p, err
+		}
 		p.Asks = append(p.Asks, time.Since(t))
 	}
 	return p, nil

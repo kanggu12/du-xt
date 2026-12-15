@@ -372,10 +372,11 @@ func number(n uint64) int64 {
 }
 
 // Dated tells whether the filesystem of a folder records when its files were
-// made: statx gives the time only where it does.
+// made: statx gives the time only where it does. A link is followed, to the
+// folder it leads to, as the rest of doctor follows it.
 func Dated(path string) (bool, error) {
 	var st unix.Statx_t
-	if err := unix.Statx(unix.AT_FDCWD, path, unix.AT_SYMLINK_NOFOLLOW|unix.AT_NO_AUTOMOUNT, unix.STATX_BTIME, &st); err != nil {
+	if err := unix.Statx(unix.AT_FDCWD, path, unix.AT_NO_AUTOMOUNT, unix.STATX_BTIME, &st); err != nil {
 		return false, err
 	}
 	return st.Mask&unix.STATX_BTIME != 0, nil
