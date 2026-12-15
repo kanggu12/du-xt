@@ -55,8 +55,7 @@ func NewTheme(dark bool) Theme {
 func Fg(c color.Color) lipgloss.Style { return lipgloss.NewStyle().Foreground(c) }
 
 // chipMark is the chip: a disk three quarters full, as the charts of disk
-// use draw it. One cell, as wsl-spawner's ❯, and a shape none of the siblings
-// use: wsl-shrinker has small squares, zellij-reaper blocks.
+// use draw it, in one cell. The logo is the same disk drawn large.
 const chipMark = "◕"
 
 // Chip is the name in the header with its mark.

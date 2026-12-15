@@ -13,8 +13,9 @@ import (
 )
 
 // logoW and logoH are the big logo's size in pixels: six rows of half blocks
-// and thirteen cells, as wsl-spawner's. A cell's half is a little taller
-// than wide, so the disk is drawn a little wider than tall to look round.
+// and thirteen cells, small enough to leave the keys on a short screen. A
+// cell's half is a little taller than wide, so the disk is drawn a little
+// wider than tall to look round.
 const logoW, logoH = 13, 12
 
 // bigLogo is the chip drawn large: a disk three quarters full. The free
