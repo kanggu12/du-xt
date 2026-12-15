@@ -4,7 +4,7 @@
 
 du-xt (du, extended) shows what is in a folder, the largest first, and works in place of du in scripts. It also shows
 which files are growing right now and which program writes them, and which folders grew in the last days, without an
-earlier scan. When part of a disk cannot be read, it says so and gives the size as "at least".
+earlier scan, or since a scan it saved. When part of a disk cannot be read, it says so and gives the size as "at least".
 
 The command is `duxt`.
 
@@ -19,8 +19,8 @@ $ duxt /srv
 
 ## Status
 
-In development, with no release yet. Measuring folders, what grows now and what grew lately work on Linux. Saving a scan
-to compare with a later one is next.
+In development, with no release yet. Measuring folders, what grows now, what grew lately, and saving a scan to compare
+with later work on Linux. Totals by owner and a screen to browse folders are next.
 
 ## Build and use
 
@@ -32,6 +32,8 @@ dist/duxt -x /                        # the root disk, without other disks mount
 dist/duxt -sh /srv/*                  # as du -sh
 dist/duxt now /srv                    # what grows right now, and which program writes it
 dist/duxt grew --since 7d /srv        # what was made or written in the last 7 days
+dist/duxt save /srv                   # keep the size of every folder
+dist/duxt diff --since 7d /srv        # what changed since the scan saved a week ago
 dist/duxt check --max=500G /srv       # exit code 3 when it is over the limit
 dist/duxt --json /srv                 # every folder, for a program; also --csv and --prom
 ```
@@ -43,7 +45,7 @@ measured wrong. [Where it differs](docs/usage.md#where-it-differs-from-du) is on
 
 | Guide | What it covers |
 |:---|:---|
-| [Usage](docs/usage.md) | the table, what grows now and what grew, du's options, exit codes, JSON, CSV and Prometheus |
+| [Usage](docs/usage.md) | the table, what grows now and what grew, saved scans, du's options, exit codes, JSON, CSV and Prometheus |
 | [Internals](docs/internals.md) | the layers, what each size means, how a scan works, the tests |
 
 ## Contributing

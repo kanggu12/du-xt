@@ -6,6 +6,7 @@
 - [What could not be read](#what-could-not-be-read)
 - [What grows now](#what-grows-now)
 - [What grew](#what-grew)
+- [Saved scans](#saved-scans)
 - [A limit for scripts](#a-limit-for-scripts)
 - [Exit codes](#exit-codes)
 - [JSON](#json)
@@ -163,6 +164,46 @@ What it cannot see:
 - Where the filesystem does not record when a file was made, as some network filesystems do not, new files count as
   written. So do files that only had their permissions changed there.
 
+## Saved scans
+
+`duxt save folder` keeps the size of every folder in it. `duxt diff folder` scans it again and shows every folder that
+changed since, the most first:
+
+```
+$ duxt save /srv
+Saved /srv: 61,204 folders, 182G, in /home/me/.local/state/duxt/saved/%2Fsrv/20261208T033000.000000000Z.duxt
+...
+$ duxt diff /srv
+Since the scan of 2026-12-08 03:30 (7 days ago):
+BEFORE    NOW  CHANGE  NAME
+  182G   200G  +18.5G  /srv
+     -  19.4G  +19.4G  backup/daily/2026-12-14/ (new)
+  1.2G      -   -1.2G  cache/ (gone)
+ 44.1G  44.3G   +210M  git/
+  600M   640M  +40.0M  www/ (moved from site/)
+```
+
+Unlike `duxt grew`, this sees what was deleted, and a file restored with an old date counts where it is. The sizes are
+exact to the byte, as in the table of a folder.
+
+Scans are kept in `$XDG_STATE_HOME/duxt/saved`, or `~/.local/state/duxt/saved`, in a folder for each folder scanned.
+`-o file` writes one elsewhere. A saved scan is compressed, with about 18 bytes for each folder.
+
+| Option | What it does |
+|:---|:---|
+| `diff --since 7d` | compares with the newest scan saved 7 days ago or before; it takes the same times as `duxt grew` |
+| `diff --from file` | compares with a scan saved with `-o` |
+| `diff --from a --to b` | compares two saved scans, and scans nothing |
+
+The scan for `diff` counts what the saved one did: with its `-x`, `--exclude` and `-D`, unless the command line gives
+any of them. When the two scans counted differently, a line under the table says so.
+
+A folder that was moved or renamed is shown where it is now, with where it was. duxt knows it by its inode number and
+the time it was made, so it finds moves only on filesystems that record that time, as ext4, XFS, Btrfs and tmpfs do. On
+others a moved folder is gone from one place and new in the other.
+
+A saved scan that was damaged or cut short is refused before anything is shown.
+
 ## A limit for scripts
 
 ```sh
@@ -240,13 +281,19 @@ first lines of the table.
   when the kernel dropped events, and `gone` is how many older files were deleted. `complete` is false when `refused` or
   `lost` say part of it was missed.
 
+`duxt diff --json` writes one object for the comparison, with `before` and `after`, each with its `at` and `complete`,
+and the folders that changed. Each has `path`, `was` and `is` for whether it was there in each scan, `before` and
+`after` with the four sizes as ranges, and `grew`, the change of the space on disk. A moved folder has `from`, its path
+before.
+
 `schema` goes up when a field is removed or changes its meaning. New fields can be added at any time.
 
 ## CSV and Prometheus
 
 `--csv` writes the columns `path`, `path_base64`, `disk`, `apparent`, `freed`, `inodes` and `at_least_because`. The sizes
 are the least they can be when the last column names a reason. With `duxt grew` the columns are `path`, `path_base64`,
-`new`, `written`, `disk` and `at_least_because`.
+`new`, `written`, `disk` and `at_least_because`, and with `duxt diff` they are `path`, `path_base64`, `before`, `after`,
+`change`, `state` (`changed`, `new`, `gone` or `moved`), `from` and `at_least_because`.
 
 `--prom` writes metrics for node_exporter's textfile collector, for the folders given and with `-d` for those below:
 

@@ -20,6 +20,7 @@ The packages are in layers, and a package imports from its own layer and the one
 | | `i18n` | the words shown to people, in English and Korean |
 | engine | `scan` | reading a folder with everything below it, and the total of several |
 | | `now` | watching a disk: the files that grew, set against what the filesystem counts |
+| | `snap` | saved scans: the file, where they are kept, and the comparison of two |
 | machine | `files` | the names in a folder and their sizes |
 | | `procs` | the files that programs hold open |
 | | `fanwatch` | the files made, written, moved and deleted on a filesystem, with fanotify |
@@ -110,6 +111,22 @@ a file unpacked with an old time of writing changed it when it was made.
 A folder that could not be opened has its reason in the tree, and so does every folder above it. A scan that is stopped
 gives its readers half a second. After that the tree is closed: a reader that comes back later changes nothing, and
 every folder that was never read counts as interrupted.
+
+## Saved scans
+
+A saved scan is `duxtsnap`, a version byte, and a deflate stream. The stream has a header (the folder, the time, whether
+the scan was complete, and the options that change what is counted), then one record for each folder, and a CRC-32 of
+all of it. A record has the path, as the bytes it shares with the path before it and the rest; the four sizes, as a
+reason and the ends of a range; and the folder's inode number and the time it was made. Numbers are varints.
+
+The folders are written in one order: a folder, then what is in it, with the names in each folder sorted by their bytes.
+`snap.Compare` is that order. Comparing two scans is then one pass over both, side by side, which keeps only the folders
+that changed in memory. A folder in only the earlier scan, and one in only the later, with the same inode number and the
+same time of making, is one folder that moved. Without the time, an inode number can have been given to a new folder,
+so an inode number alone is not enough.
+
+The reader adds each record to the CRC as it reads it, and the comparison stops at the first error, before anything is
+shown.
 
 ## Watching
 

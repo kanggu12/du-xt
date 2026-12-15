@@ -16,6 +16,8 @@ that only fixes raises the patch number. Each release's section here is its rele
 - `duxt now` shows what fills a disk right now: how fast, the files that grew and the programs that wrote them, and
   the deleted files that programs still hold open. It reads no folders.
 - `duxt grew` shows what was made or written lately, from the times of the files, without an earlier scan.
+- `duxt save` keeps the size of every folder, and `duxt diff` shows what changed since, to the byte, with the folders
+  that were made, deleted or moved.
 - `--time-limit` and Ctrl-C end a scan with what was measured until then. Sizes that are not exact are marked.
 
 [Unreleased]: https://github.com/kanggu12/du-xt/commits/main
