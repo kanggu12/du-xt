@@ -122,6 +122,7 @@ func (m model) helpLines() []string {
 		{i18n.T("tui.written"), i18n.T("tui.help.written")},
 		{i18n.T("tui.freed"), i18n.T("tui.help.freed")},
 		{"≥", i18n.T("tui.help.least")},
+		{"~", i18n.T("tui.help.unknown")},
 		{i18n.T("tui.help.full-word"), i18n.T("tui.help.full")},
 	}
 	watch := [][2]string{

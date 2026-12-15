@@ -184,6 +184,10 @@ func nowRows(files []now.File) []nowRow {
 	byFolder := map[string][]now.File{}
 	for _, f := range files {
 		folder := path.Dir(f.Path)
+		// Nobody knows where those without a path are.
+		if f.Path == "" {
+			folder = ""
+		}
 		// A container's folder is not the one of the same name outside.
 		if f.Contained {
 			folder += "\x00"
@@ -229,7 +233,10 @@ func nowRows(files []now.File) []nowRow {
 				made++
 			}
 		}
-		folder := now.File{Path: strings.TrimSuffix(path.Dir(list[0].Path), "/") + "/", Contained: list[0].Contained}
+		folder := now.File{Contained: list[0].Contained}
+		if at := list[0].Path; at != "" {
+			folder.Path = strings.TrimSuffix(path.Dir(at), "/") + "/"
+		}
 		w.name, w.note = fileName(folder)
 		w.note += " " + i18n.T("now.files", Count(int64(len(list))), Count(int64(made)))
 		rows = append(rows, w)

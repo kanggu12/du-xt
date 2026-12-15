@@ -1027,3 +1027,18 @@ func TestGrowthOfAPartHasItsMark(t *testing.T) {
 		}
 	}
 }
+
+// TestNoHelpIsCutAt100Columns reads the help of both screens in both languages.
+func TestNoHelpIsCutAt100Columns(t *testing.T) {
+	defer i18n.Set(i18n.English)
+	for _, lang := range []i18n.Lang{i18n.English, i18n.Korean} {
+		i18n.Set(lang)
+		for _, keys := range [][]string{{"?"}, {"n", "?"}} {
+			for _, line := range strings.Split(ansi.Strip(frameOf(t, 100, 60, true, keys)), "\n") {
+				if strings.Contains(line, "…") {
+					t.Errorf("%v %v: cut: %s", lang, keys, line)
+				}
+			}
+		}
+	}
+}

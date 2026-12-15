@@ -299,3 +299,17 @@ func TestNowJSON(t *testing.T) {
 		t.Errorf("complete with a program not looked at: %s", b.String())
 	}
 }
+
+// TestFilesWithoutAPathAreNotInAFolder has more files with a path too long to tell than have
+// a line each. They are not in the folder one is in.
+func TestFilesWithoutAPathAreNotInAFolder(t *testing.T) {
+	r := &now.Result{}
+	for i := range 5 {
+		r.Files = append(r.Files, now.File{Grew: ledger.Exactly(1 << 20), Disk: 1 << 20, By: []now.Proc{{PID: 10 + i, Name: "app"}}})
+	}
+	r.After.Used = 5 << 20
+	out := table(r, 0)
+	if !strings.Contains(out, "(a path of over 4,096 bytes) (5 files, 0 new)") || strings.Contains(out, "./") {
+		t.Error(out)
+	}
+}
