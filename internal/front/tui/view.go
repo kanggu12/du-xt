@@ -521,6 +521,11 @@ func (m model) openName() string {
 func (m model) verdict(r row) (string, lipgloss.Style) {
 	t := m.th
 	if _, exact := r.sizes.Disk.Exact(); !exact {
+		// A scan stopped by Esc or the time limit left it unread, which is
+		// another thing than a refusal.
+		if r.sizes.Disk.Why()&ledger.Interrupted != 0 {
+			return i18n.T("tui.stopped"), Fg(t.Warn).Bold(true)
+		}
 		return i18n.T("tui.unread"), Fg(t.Warn).Bold(true)
 	}
 	// The day first, as the table's NEW column: what is under an hour old is
@@ -555,7 +560,11 @@ func (m model) statusLine() string {
 		s += "  ·  " + i18n.T("tui.by-name")
 	}
 	line := " " + Fg(t.Muted).Render(s)
-	if !report.Complete(m.res) {
+	switch {
+	// Folders left when the scan was stopped: that is why sizes are least.
+	case m.res.Left > 0:
+		line += Fg(t.Muted).Render("  ·  ") + Fg(t.Warn).Render(i18n.T("tui.cut-short"))
+	case !report.Complete(m.res):
 		line += Fg(t.Muted).Render("  ·  ") + Fg(t.Warn).Render(i18n.T("tui.incomplete"))
 	}
 	return line

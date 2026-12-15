@@ -28,6 +28,9 @@ type Backend interface {
 type Machine struct {
 	// Scan are the options of every scan, as the command line gave them.
 	Options scan.Options
+	// Limit ends each scan after this long, as --time-limit, with what it
+	// measured until then. 0 is no limit.
+	Limit time.Duration
 }
 
 // Scan measures a folder with the command line's options and the moments
@@ -37,6 +40,12 @@ func (m Machine) Scan(ctx context.Context, path string, o scan.Options, p *scan.
 	opts.Since = o.Since
 	// The table has a row for the files right in the open folder.
 	opts.Files = true
+	// A scan the limit ends shows what it measured, as Esc does.
+	if m.Limit > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, m.Limit)
+		defer cancel()
+	}
 	return scan.Run(ctx, path, opts, p)
 }
 

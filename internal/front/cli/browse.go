@@ -33,7 +33,10 @@ how fast it fills are that disk's.`,
 	o.flags(f)
 	f.BoolVar(&sf.cross, "cross-file-system", false, "go into the other filesystems mounted inside too, as du does")
 	// -x is what the screen does anyway; it stays for the habit of typing it.
-	_ = f.MarkHidden("one-file-system")
+	// --errors is for lines: the screen marks what could not be read itself.
+	for _, name := range []string{"one-file-system", "errors"} {
+		_ = f.MarkHidden(name)
+	}
 	f.StringVar(&sf.theme, "theme", "", "dark or light: the colors of the screen (default: what the terminal says)")
 	// For the tests and the README's pictures: one frame, written out.
 	f.StringVar(&sf.snapshot, "snapshot", "", "write one frame of `WxH` and end")
@@ -76,7 +79,7 @@ func browse(c *cobra.Command, s streams, top string, o scanOptions, sf screenFla
 	// The header's free space and rate are those of one disk, so the folders
 	// under it are too, unless asked otherwise.
 	o.OneFilesystem = !sf.cross
-	var b tui.Backend = tui.Machine{Options: o.Options}
+	var b tui.Backend = tui.Machine{Options: o.Options, Limit: o.limit}
 	if sf.demo {
 		b = tui.NewDemo()
 	}
