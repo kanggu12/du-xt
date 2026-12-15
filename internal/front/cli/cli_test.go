@@ -19,6 +19,7 @@ import (
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
 	"github.com/kanggu12/du-xt/internal/core/tree"
+	"github.com/kanggu12/du-xt/internal/core/units"
 	"github.com/kanggu12/du-xt/internal/engine/scan"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/testutil/fstree"
@@ -534,6 +535,29 @@ func TestATableInAPipeHasEveryRow(t *testing.T) {
 // TestDuxtAloneWritesLinesWithoutATerminal checks that duxt with no folder
 // opens the screen only on a terminal: into a file or a program it writes
 // the folder's lines, as before.
+// TestATableCountsTheFilesItLeavesOut shows a folder of more files than fit: the last
+// line has the rest of them, with their space, as if all had been kept.
+func TestATableCountsTheFilesItLeavesOut(t *testing.T) {
+	tr := fstree.New(t)
+	for i := range 60 {
+		tr.File(fmt.Sprintf("file%02d", i), 8192)
+	}
+	for i := range 5 {
+		tr.File(fmt.Sprintf("empty%d", i), 0)
+	}
+	tr.Dir("folder")
+	tr.Settle()
+	// The terminal has 24 rows, of which 18 are for entries.
+	if _, out, _ := call(t, tr.Path, 80, "."); !strings.Contains(out, "... and 48 more, ") || strings.Count(out, "file") != 18 {
+		t.Errorf("%s", out)
+	}
+	_, out, _ := call(t, tr.Path, 80, "grew", ".")
+	shown := strings.Count(out, "  file")
+	if !strings.Contains(out, fmt.Sprintf("... and %d more, %s", 61-shown, units.Show(int64(60-shown)*8192+4096))) {
+		t.Errorf("%d shown: %s", shown, out)
+	}
+}
+
 func TestDuxtAloneWritesLinesWithoutATerminal(t *testing.T) {
 	dir := folder(t)
 	code, out, errOut := call(t, dir, 0)

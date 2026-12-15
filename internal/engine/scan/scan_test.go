@@ -3,6 +3,7 @@
 package scan
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -461,5 +462,73 @@ func TestAScanLeavesNoFolderOpen(t *testing.T) {
 	<-closed
 	if after := open(); after != before {
 		t.Errorf("a stopped scan: %d files open, %d before", after, before)
+	}
+}
+
+// TestOnlyTheFirstFilesAreKept scans a folder of many files, some of them with several
+// links, with all of them kept and with a few: the first by rank are the same, and what
+// was left out is in the numbers of the folder.
+func TestOnlyTheFirstFilesAreKept(t *testing.T) {
+	tr := fstree.New(t)
+	for i := range 300 {
+		tr.File(fmt.Sprintf("f%03d", i), int64((i*37)%300)*1000)
+	}
+	tr.File("sub/in", 5000)
+	for i := range 20 {
+		tr.Link(fmt.Sprintf("f%03d", i*7), fmt.Sprintf("sub/l%d", i))
+	}
+	tr.Settle()
+	rank := func(e tree.Entry) int64 { return e.Disk }
+	all, err := Run(t.Context(), tr.Path, Options{FilesTo: 1, Files: true}, &Progress{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type file struct {
+		name string
+		disk int64
+	}
+	list := func(r *Result) (files []file) {
+		first, n := r.Tree.Children(tree.Top)
+		for i := range n {
+			if id := first + tree.ID(i); r.Tree.IsFile(id) {
+				disk, _ := r.Tree.Sizes(id).Disk.Exact()
+				files = append(files, file{string(r.Tree.Name(id)), disk})
+			}
+		}
+		slices.SortFunc(files, func(a, b file) int { return cmp.Or(cmp.Compare(b.disk, a.disk), strings.Compare(a.name, b.name)) })
+		return files
+	}
+	whole := list(all)
+	ranked := 0
+	for _, f := range whole {
+		if f.disk > 0 {
+			ranked++
+		}
+	}
+	for _, most := range []int{1, 7, 299, 1000} {
+		few, err := Run(t.Context(), tr.Path, Options{FilesTo: 1, FilesMost: most, Rank: rank, Files: true}, &Progress{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		kept := list(few)
+		if len(kept) != min(most, ranked) || few.Dropped != ranked-len(kept) {
+			t.Errorf("most %d: %d kept and %d dropped, of %d", most, len(kept), few.Dropped, ranked)
+		}
+		var sum int64
+		for i, f := range kept {
+			sum += f.disk
+			// Files of one size can stand for each other.
+			if f.disk != whole[i].disk {
+				t.Errorf("most %d: %v in place %d, want %v", most, f, i, whole[i])
+			}
+		}
+		rest, _ := few.Tree.Files(tree.Top).Disk.Minus(few.Tree.Own()).Exact()
+		var want int64
+		for _, f := range whole {
+			want += f.disk
+		}
+		if sum+rest != want || few.Tree.Sizes(tree.Top) != all.Tree.Sizes(tree.Top) {
+			t.Errorf("most %d: %d and %d left, want %d; %v", most, sum, rest, want, few.Tree.Sizes(tree.Top))
+		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/kanggu12/du-xt/internal/core/tree"
 	"github.com/kanggu12/du-xt/internal/engine/scan"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/front/report"
@@ -78,8 +79,23 @@ func newGrew(s streams) *cobra.Command {
 			add = func(r *scan.Result) { w.Add(r, choice, p) }
 		default:
 			// The files directly in a folder are lines of the table.
-			o.FilesTo = 1
 			w := report.GrewTable{W: out, Width: s.outWidth, Rows: s.rows(12), Period: p}
+			// As many as it shows, the new ones first and then those written to.
+			if o.FilesTo = 1; w.Rows > 0 {
+				o.FilesMost, o.Files = w.Rows+2, true
+				since := from.UnixNano()
+				o.Rank = func(e tree.Entry) int64 {
+					switch {
+					// Nothing grew with these.
+					case e.Disk <= 0:
+					case e.Born >= since:
+						return e.Disk + 1<<60
+					case e.Written >= since:
+						return e.Disk
+					}
+					return 0
+				}
+			}
 			first := true
 			add = func(r *scan.Result) {
 				if !first {

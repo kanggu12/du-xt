@@ -184,8 +184,11 @@ func (o *duOptions) run(c *cobra.Command, args []string, s streams) error {
 			end = func() { w.Total(scan.Total(results)) }
 		}
 	default:
-		o.FilesTo = 1
 		w := report.Table{W: out, Width: s.outWidth, Rows: s.rows(6)}
+		// The files right in the folder are lines of the table: as many as it
+		// shows, the largest of them.
+		o.FilesTo, o.FilesMost, o.Files = 1, w.Rows+2, true
+		o.Rank = func(e tree.Entry) int64 { return max(e.Disk, 0) + 1 }
 		first := true
 		add = func(r *scan.Result) {
 			if !first {

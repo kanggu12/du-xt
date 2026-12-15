@@ -77,14 +77,18 @@ func (t Table) Add(r *scan.Result) {
 		columns = without(freedColumn, columns, lines)
 	}
 	lay(t.W, t.Width, columns, lines)
-	if rest := ids[len(shown):]; len(rest) > 0 {
+	if rest := ids[len(shown):]; len(rest)+r.Dropped > 0 {
 		// Added up from the entries: two that share a file are counted as they
-		// are shown.
+		// are shown. The files that the scan did not keep are what is left of the
+		// folder besides them.
 		var sum ledger.Bytes
 		for _, id := range rest {
 			sum = sum.Plus(tr.Sizes(id).Disk)
 		}
-		fmt.Fprintln(t.W, i18n.T("table.more", Count(int64(len(rest))), Size(sum)))
+		if r.Dropped > 0 {
+			sum = sum.Plus(tr.Files(tree.Top).Disk.Minus(tr.Own()))
+		}
+		fmt.Fprintln(t.W, i18n.T("table.more", Count(int64(len(rest)+r.Dropped)), Size(sum)))
 	}
 	leastNotes(t.W, r)
 }

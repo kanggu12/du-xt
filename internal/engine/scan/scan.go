@@ -2,6 +2,7 @@
 package scan
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	pathpkg "path"
@@ -28,6 +29,11 @@ type Options struct {
 	// FilesTo keeps the files down to this depth on their own, for showing them:
 	// 1 for the files directly in the top. Others only count in their folder.
 	FilesTo int
+	// FilesMost limits that to the files of a folder that Rank puts first. The
+	// others count in their folder, and in Result.Dropped when their rank is above
+	// 0. A folder can have a million files, and a table shows a few. 0 is no limit.
+	FilesMost int
+	Rank      func(tree.Entry) int64
 	// Others are the other folders given, when they are to be added up. The
 	// result then says which of them are inside this one. It may have this one
 	// as well.
@@ -58,6 +64,8 @@ type Result struct {
 	// maxProblems of them. More counts the rest.
 	Problems []Problem
 	More     int
+	// Dropped is how many files Options.FilesMost left out.
+	Dropped int
 	// Left is how many known folders were not read because the scan was
 	// stopped.
 	Left int
@@ -186,6 +194,7 @@ func run(ctx context.Context, path string, src source, o Options, p *Progress) (
 		done = s.read(ctx, src)
 	}
 	res.Left = s.tree.Finish(ledger.Interrupted)
+	res.Dropped = int(s.dropped.Load())
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	res.Problems, res.More, res.Met = slices.Clone(s.problems), s.more, slices.Clone(s.met)
@@ -223,6 +232,8 @@ type scan struct {
 	tree     *tree.Tree
 	// stopped is set when the scan has to end early.
 	stopped atomic.Bool
+	// dropped counts the files that FilesMost left out.
+	dropped atomic.Int64
 
 	// mu guards what follows.
 	mu sync.Mutex
@@ -408,6 +419,52 @@ type worker struct {
 	places   []int
 	files    []tree.File
 	missed   Problem
+	first    []ranked
+}
+
+// ranked is a file that is kept so far, as one of the first by its rank.
+type ranked struct {
+	rank int64
+	e    tree.Entry
+}
+
+// keep counts a file, and keeps it on its own when it is one of the first by its rank.
+// The one that has to go for it is counted in the folder.
+func (w *worker) keep(e tree.Entry) {
+	rank := w.o.Rank(e)
+	if n := len(w.first); rank <= 0 || n == w.o.FilesMost && rank <= w.first[0].rank {
+		if rank > 0 {
+			w.dropped.Add(1)
+		}
+		w.contents.Add(e, false)
+		return
+	}
+	// The name is good only until the next one is read.
+	e.Name = bytes.Clone(e.Name)
+	// first is a heap with the last of them on top.
+	if len(w.first) < w.o.FilesMost {
+		w.first = append(w.first, ranked{rank, e})
+		for i := len(w.first) - 1; i > 0 && w.first[i].rank < w.first[(i-1)/2].rank; i = (i - 1) / 2 {
+			w.first[i], w.first[(i-1)/2] = w.first[(i-1)/2], w.first[i]
+		}
+		return
+	}
+	w.dropped.Add(1)
+	w.contents.Add(w.first[0].e, false)
+	w.first[0] = ranked{rank, e}
+	for i := 0; ; {
+		least := i
+		for _, kid := range []int{2*i + 1, 2*i + 2} {
+			if kid < len(w.first) && w.first[kid].rank < w.first[least].rank {
+				least = kid
+			}
+		}
+		if least == i {
+			return
+		}
+		w.first[i], w.first[least] = w.first[least], w.first[i]
+		i = least
+	}
 }
 
 // run reads until there is nothing left.
@@ -452,7 +509,11 @@ func (w *worker) folder(j job, found []job) []job {
 		if f := e.File(); w.o.Others != nil && w.o.Others[f] && f != w.top {
 			w.meet(f)
 		}
-		w.contents.Add(e, keep)
+		if keep && !e.Folder && w.o.FilesMost > 0 {
+			w.keep(e)
+		} else {
+			w.contents.Add(e, keep)
+		}
 		inodes++
 		disk += share(e)
 		if w.stopped.Load() {
@@ -465,6 +526,10 @@ func (w *worker) folder(j job, found []job) []job {
 		w.contents.Miss(ledger.Unreadable)
 		w.problem(Problem{Path: Join(w.path, path), Err: err})
 	}
+	for _, f := range w.first {
+		w.contents.Add(f.e, true)
+	}
+	w.first = w.first[:0]
 	if w.missed.Names > 0 {
 		w.missed.Path = Join(w.path, path)
 		w.problem(w.missed)

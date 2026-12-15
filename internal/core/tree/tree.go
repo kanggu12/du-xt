@@ -173,6 +173,10 @@ type Tree struct {
 	// are such a place, so a map takes less than a number for each folder.
 	files bool
 	meets map[ID]*meet
+	// top is the space of the top itself, without what is in it, and topAge when it
+	// was made and written.
+	top    int64
+	topAge age
 }
 
 // Owners says whether a tree adds up what each owner has, or each group.
@@ -244,10 +248,12 @@ func New(top Entry, o Options) *Tree {
 		t.owned = map[uint32]owned{}
 	}
 	t.ages.width = 2 * len(t.since)
+	t.top = max(top.Disk, 0)
 	c := t.Contents()
 	c.Add(top, true)
 	t.grow(c.children[0], c.names)
-	t.age(Top, c.children[0].ages)
+	t.topAge = c.children[0].ages
+	t.age(Top, t.topAge)
 	t.addOwned(&c)
 	// A file given in place of a folder can have other links as well.
 	for _, l := range c.links {
@@ -560,6 +566,17 @@ func (t *Tree) Files(id ID) Sizes {
 		Freed:    size(own.freed, overFreed, oddDisk),
 		Inodes:   size(own.inodes, overInodes, 0),
 	}
+}
+
+// Own is the space of the top itself, without what is in it.
+func (t *Tree) Own() ledger.Bytes { return ledger.Exactly(t.top) }
+
+// OwnNew is how much of Own is new since a moment, as Grew has it.
+func (t *Tree) OwnNew(i int) ledger.Bytes {
+	if int(t.topAge.born) > i {
+		return ledger.Exactly(t.topAge.disk)
+	}
+	return ledger.Exactly(0)
 }
 
 // Why lists what keeps a folder's sizes from being exact.
