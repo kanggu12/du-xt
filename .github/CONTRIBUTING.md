@@ -2,6 +2,7 @@
 
 - [Build and test](#build-and-test)
 - [Make a change](#make-a-change)
+- [Release](#release)
 - [Style](#style)
 - [Report a problem](#report-a-problem)
 
@@ -30,6 +31,15 @@ A change to how something is measured needs a case that fails without it.
 - **A new reason for a size that is not exact** goes into `ledger.Reason` with its name. The name is part of the JSON
   output and does not change after a release.
 
+## Release
+
+A release is a `## [X.Y.Z] - date` section in `CHANGELOG.md` that opens with a sentence on what the release is, its
+link at the bottom, `make badges` (the README's badges, and the release in its install command), `make notices` when the
+dependencies changed, a commit, and an annotated `vX.Y.Z` tag on it once CI is green. The section is the release's
+notes: `.github/workflows/release.yml` refuses a tag without one, and `internal/changelog_test.go` checks the file's
+shape. `make snapshot` builds the release's files in `dist/` as the release workflow does. Versions follow
+[semantic versioning](https://semver.org/).
+
 ## Style
 
 - Comment nearly every step, saying why it is there.
@@ -42,6 +52,6 @@ By contributing you agree that your contribution is licensed under the [MIT Lice
 
 ## Report a problem
 
-- **A wrong number:** open an issue with the command, its output, what `du` says for the same folder, and the
-  filesystem (`findmnt -T folder`).
+- **A wrong number:** open an [issue](https://github.com/kanggu12/du-xt/issues/new/choose) with the command, its output,
+  what `du` says for the same folder, and what `duxt doctor folder` says.
 - **A security problem:** see [SECURITY.md](SECURITY.md), not an issue.
