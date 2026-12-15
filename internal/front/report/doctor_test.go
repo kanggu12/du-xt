@@ -18,7 +18,7 @@ func examined() *doctor.Report {
 	r := &doctor.Report{
 		Path:    "/srv/data",
 		Disk:    mounts.Disk{Path: "/srv/data", Mount: "/srv", Type: "nfs4", Source: "nas:/export"},
-		Usage:   mounts.Usage{Used: 900 << 30, Free: 100 << 30},
+		Usage:   mounts.Usage{Used: 900 << 30, Free: 100 << 30, Size: 1050 << 30},
 		Events:  errors.New("operation not permitted"),
 		Refused: 3,
 		Store:   "/home/someone/.local/state/duxt/saved",
@@ -93,7 +93,7 @@ func TestDoctorJSON(t *testing.T) {
 	var got struct {
 		Path       string
 		Filesystem struct{ Mount, Type, Source string }
-		Space      struct{ Used, Free int64 }
+		Space      struct{ Size, Used, Free int64 }
 		Dated      *bool
 		Events     bool
 		EventsErr  string `json:"events_error"`
@@ -113,7 +113,7 @@ func TestDoctorJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(b.String()), &got); err != nil {
 		t.Fatalf("%v: %s", err, b.String())
 	}
-	if got.Path != "/srv/data" || got.Filesystem.Type != "nfs4" || got.Space.Free != 100<<30 || got.Dated == nil || *got.Dated ||
+	if got.Path != "/srv/data" || got.Filesystem.Type != "nfs4" || got.Space.Free != 100<<30 || got.Space.Size != 1050<<30 || got.Dated == nil || *got.Dated ||
 		got.Events || got.EventsErr != "operation not permitted" || got.Refused != 3 || len(got.Saved.At) != 2 ||
 		got.Answers.Names != 150 || got.Answers.ListNS != 2500000 || got.Answers.MiddleNS != 750000 || got.Answers.P99NS != 1490000 || got.Answers.SlowestNS != 1500000 {
 		t.Errorf("%+v from %s", got, b.String())

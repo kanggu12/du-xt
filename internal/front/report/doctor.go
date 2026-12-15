@@ -52,7 +52,7 @@ func space(r *doctor.Report) string {
 	if r.UsageErr != nil {
 		return unknown(r.UsageErr)
 	}
-	return i18n.T("doctor.space-is", units.Show(r.Usage.Used+r.Usage.Free), units.Show(r.Usage.Free))
+	return i18n.T("doctor.space-is", units.Show(r.Usage.Size), units.Show(r.Usage.Free))
 }
 
 // dated is whether `duxt grew` can tell new files from older ones.
@@ -148,7 +148,7 @@ func DoctorJSON(w io.Writer, r *doctor.Report) {
 	if r.UsageErr != nil {
 		fmt.Fprintf(w, `,"space":null,"space_error":%s`, value(r.UsageErr.Error()))
 	} else {
-		fmt.Fprintf(w, `,"space":{"used":%d,"free":%d}`, r.Usage.Used, r.Usage.Free)
+		fmt.Fprintf(w, `,"space":{"size":%d,"used":%d,"free":%d}`, r.Usage.Size, r.Usage.Used, r.Usage.Free)
 	}
 	if r.DatedErr != nil {
 		fmt.Fprintf(w, `,"dated":null,"dated_error":%s`, value(r.DatedErr.Error()))

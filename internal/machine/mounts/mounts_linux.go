@@ -66,7 +66,7 @@ func (d Disk) Usage() (Usage, error) {
 	}
 	// Free is what an ordinary user can still write. Space kept for root is in
 	// neither number.
-	return Usage{Used: int64(st.Blocks-st.Bfree) * block, Free: int64(st.Bavail) * block}, nil
+	return Usage{Used: int64(st.Blocks-st.Bfree) * block, Free: int64(st.Bavail) * block, Size: int64(st.Blocks) * block}, nil
 }
 
 // line is one line of the mount table.

@@ -45,4 +45,7 @@ func (d Disk) Overlay(dev uint64) (Overlay, bool) {
 type Usage struct {
 	// Used is the space in use, and Free what is left for an ordinary user.
 	Used, Free int64
+	// Size is the filesystem's size, as df has it. The space kept for root
+	// is in it, and in neither Used nor Free.
+	Size int64
 }
