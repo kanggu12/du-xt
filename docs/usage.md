@@ -178,7 +178,8 @@ so when the files grew by more than the disk.
 A file deleted while a program holds it open takes space until the program closes it, and no folder shows it, so du
 cannot find it. A program in a container, or a service with a `/tmp` of its own, sees its files at other paths. The
 table has the path here, or where there is none the path in the container, marked `(in a container)`. Containers that
-keep their changes on the disk, as Docker's overlay storage does, count as the disk.
+keep their changes on the disk, as Docker's overlay storage does, count as the disk. Of a path longer than 4,096 bytes
+the kernel tells nothing; the table says that in its place.
 
 `--for` takes `30s`, `2m` and the like, at least a second. Ctrl-C ends the watch early and shows what was seen.
 
@@ -390,7 +391,7 @@ first lines of the table.
 - `found` is how much the files grew together, as a range. `files` lists each file that grew, the most first, and `held`
   the deleted files still held open at the end, the largest first. A file has `path`, `contained`, `new`, `deleted`,
   `grew` (a range), `disk`, and `by`, the programs as `pid` and `name`. A program that ended before it was looked up has
-  an empty name.
+  an empty name, and a path of more than 4,096 bytes is empty.
 - `events` is false when fanotify did not watch, `refused` is how many programs could not be looked at, `lost` is true
   when the kernel dropped events, and `gone` is how many older files were deleted. `complete` is false when `refused` or
   `lost` say part of it was missed.

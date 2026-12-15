@@ -166,6 +166,10 @@ func (s *Scanner) link(dir int, fd string) (path string, ok bool) {
 		n, err := unix.Readlinkat(dir, fd, s.buf)
 		switch {
 		case err == unix.EINTR:
+		// A path of more than 4096 bytes cannot be told, and its file grows as any
+		// other.
+		case err == unix.ENAMETOOLONG:
+			return "", true
 		case err != nil || n == 0 || s.buf[0] != '/':
 			return "", false
 		default:
@@ -260,6 +264,7 @@ func open(dir int, fd, path string) (o Open, ok bool) {
 	}
 	// The kernel adds this to a path whose name was deleted. The file can still
 	// have another name. One that is called so and is there keeps it.
+	o.Unnamed = path == ""
 	if cut, marked := strings.CutSuffix(path, " (deleted)"); marked {
 		if o.Links == 0 || unix.Access(path, unix.F_OK) != nil {
 			o.Path, o.Unnamed = cut, true

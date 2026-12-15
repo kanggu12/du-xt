@@ -94,6 +94,10 @@ func save(s streams, r *scan.Result, h snap.Header, name string) error {
 	if err != nil {
 		return err
 	}
+	if r.Tree.IsFile(tree.Top) {
+		fmt.Fprintln(s.out, i18n.T("save.saved-file", visible.Text(r.Path), report.Size(r.Tree.Sizes(tree.Top).Disk), visible.Text(where)))
+		return nil
+	}
 	fmt.Fprintln(s.out, i18n.TN("save.saved", n, visible.Text(r.Path), report.Count(int64(n)), report.Size(r.Tree.Sizes(tree.Top).Disk), visible.Text(where)))
 	return nil
 }

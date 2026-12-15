@@ -335,3 +335,41 @@ func TestDuxtNowSeesTheWholeDiskFromAPartOfIt(t *testing.T) {
 		t.Errorf("%+v on %+v", r.Files, r.Disk)
 	}
 }
+
+// TestDuxtNowCountsAFileWithAPathTooLongToTell writes to a file further down than a path can
+// say. The kernel does not tell where it is, and it grows all the same.
+func TestDuxtNowCountsAFileWithAPathTooLongToTell(t *testing.T) {
+	dir, ok := onOwnDisk(t)
+	if !ok {
+		return
+	}
+	name := strings.Repeat("d", 200)
+	in, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 24 {
+		if err := in.Mkdir(name, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		next, err := in.OpenRoot(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.Close()
+		in = next
+	}
+	defer in.Close()
+	f, err := in.OpenFile("log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	log := growing{f}
+	log.add(t, 10_000)
+	r := watchWhile(t, dir, now.Options{OpenOnly: true}, func() { log.add(t, 200_000) })
+	explained(t, r, true)
+	if len(r.Files) != 1 || r.Files[0].Path != "" || len(r.Files[0].By) != 1 {
+		t.Errorf("%+v", r.Files)
+	}
+}

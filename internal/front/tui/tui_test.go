@@ -989,3 +989,41 @@ func TestOtherFilesystemsAreSaid(t *testing.T) {
 		t.Errorf("%s", frame)
 	}
 }
+
+// TestTheBarsOfThePaneHaveRoom measures them at the least width that has a pane, and looks
+// for the name of the scale and the share of the selected folder.
+func TestTheBarsOfThePaneHaveRoom(t *testing.T) {
+	for w, least := range map[int]int{100: 10, 120: 19, 160: 30} {
+		m := screen(t, w, 40)
+		lines := m.details(w-w*56/100-6, 36)
+		bars := 0
+		for _, l := range lines {
+			if n := strings.Count(ansi.Strip(l), "■"); n > 0 {
+				if bars++; n != least {
+					t.Errorf("%d wide: a bar of %d cells, want %d", w, n, least)
+				}
+			}
+		}
+		if text := ansi.Strip(strings.Join(lines, "\n")); bars != 6 || !strings.Contains(text, "Space · of 302G") || !strings.Contains(text, " 49%") {
+			t.Errorf("%d wide, %d bars:\n%s", w, bars, text)
+		}
+	}
+}
+
+// TestGrowthOfAPartHasItsMark draws what a folder grew that was not read whole: at least what
+// was made, and nobody knows how much of what was written to.
+func TestGrowthOfAPartHasItsMark(t *testing.T) {
+	m := screen(t, 120, 30)
+	for _, c := range []struct {
+		b             ledger.Bytes
+		made, written string
+	}{
+		{ledger.Exactly(5 << 20), "+5.0M", "≤5.0M"},
+		{ledger.AtLeast(5<<20, ledger.Unreadable), "≥5.0M", "~5.0M"},
+		{ledger.AtLeast(0, ledger.Unreadable), "-", "-"},
+	} {
+		if made, written := strings.TrimSpace(ansi.Strip(m.made(c.b, 8))), strings.TrimSpace(ansi.Strip(m.written(c.b, 8))); made != c.made || written != c.written {
+			t.Errorf("%v: %q and %q, want %q and %q", c.b, made, written, c.made, c.written)
+		}
+	}
+}

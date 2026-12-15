@@ -2,6 +2,9 @@ package cli
 
 import (
 	"errors"
+	"github.com/kanggu12/du-xt/internal/core/ledger"
+	"github.com/kanggu12/du-xt/internal/core/visible"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -100,6 +103,11 @@ func newDiff(s streams) *cobra.Command {
 			defer later.close()
 			cmp.After, after = later.Header(), later
 		} else {
+			// Version 0.1.0 measured a link that it was given, and not what the link
+			// leads to.
+			if i, err := os.Lstat(top); err == nil && i.Mode()&fs.ModeSymlink != 0 && !cmp.Before.Options.Follow && ofOneFile(name) {
+				return errors.New(i18n.T("error.link", visible.Text(top), quoted(top)))
+			}
 			o.sameAs(f, cmp.Before.Options)
 			if err := o.prepare(); err != nil {
 				return err
@@ -158,6 +166,20 @@ func savedScan(top string, at time.Time) (name string, passed snap.Saved, err er
 			at.Format("2006-01-02 15:04"), saved[0].At.Local().Format("2006-01-02 15:04")))
 	}
 	return found.Path, passed, nil
+}
+
+// ofOneFile reports whether a saved scan is of a file or a link, and not of a folder.
+func ofOneFile(name string) bool {
+	s, err := openScan(name)
+	if err != nil {
+		return false
+	}
+	defer s.close()
+	first, ok := s.Next()
+	n, _ := first.Inodes.Exact()
+	_, more := s.Next()
+	// An empty folder has its own space, and a link the length of what it says.
+	return ok && !more && n == 1 && first.Apparent != ledger.Exactly(0)
 }
 
 // openedScan is a saved scan being read, with its file.

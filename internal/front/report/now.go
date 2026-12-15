@@ -254,6 +254,9 @@ func fileName(f now.File) (name, note string) {
 	if f.Contained {
 		note = " " + i18n.T("now.contained")
 	}
+	if f.Path == "" {
+		return i18n.T("now.long-path"), note
+	}
 	return visible.Text(f.Path), note
 }
 

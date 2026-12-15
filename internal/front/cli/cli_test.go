@@ -647,3 +647,34 @@ func TestMetricsAreForTheFoldersGiven(t *testing.T) {
 		t.Errorf("%s", out)
 	}
 }
+
+// TestASavedLinkOfTheFirstVersionIsExplained compares a link with a scan that version 0.1.0
+// saved of the link itself: everything behind it would look new.
+func TestASavedLinkOfTheFirstVersionIsExplained(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	dir := folder(t)
+	top := filepath.Join(dir, "link")
+	r, err := scan.Run(t.Context(), top, scan.Options{Identity: true}, &scan.Progress{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := header(top, time.Now(), r, scanOptions{})
+	h.Options.Follow = false
+	if err := save(streams{out: io.Discard, err: io.Discard}, r, h, ""); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := call(t, dir, 0, "diff", "link"); code != exitIncomplete || out != "" || !strings.Contains(errOut, "is a link, and the saved scan is of the link itself") {
+		t.Errorf("exit %d: %s%s", code, out, errOut)
+	}
+	// One of this version is of the folder.
+	if code, out, _ := call(t, dir, 0, "save", "link"); code != exitDone || !strings.Contains(out, "1 folder") {
+		t.Errorf("exit %d: %s", code, out)
+	}
+	if code, out, errOut := call(t, dir, 0, "diff", "link"); code != exitDone || !strings.Contains(out, "Nothing in link changed.") {
+		t.Errorf("exit %d: %s%s", code, out, errOut)
+	}
+	// A file is called one.
+	if code, out, _ := call(t, dir, 0, "save", "b.txt"); code != exitDone || !strings.Contains(out, "Saved b.txt: a file, 4.0K, in ") {
+		t.Errorf("exit %d: %s", code, out)
+	}
+}

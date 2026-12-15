@@ -12,7 +12,8 @@ type Open struct {
 	// own are: the path can lead to another file here.
 	Path             string
 	Contained, Apart bool
-	// Unnamed is set when the name it was opened by was deleted.
+	// Unnamed is set when the name it was opened by was deleted, and when the path is
+	// too long for the kernel to tell. It is empty then.
 	Unnamed bool
 	// Mount is the mount it was opened on, as the program sees it.
 	Mount mounts.Mount

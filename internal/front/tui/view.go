@@ -315,7 +315,7 @@ func tableColumns(w int) columns {
 	case w < 50:
 		c.bar = 0
 	case w < 64:
-		c.bar = 6
+		c.bar = 8
 	}
 	c.name = max(w-2-2*(c.size+2)-c.bar-1, 4)
 	return c
@@ -384,11 +384,25 @@ func (m model) leftPane(w, h int) []string {
 	return lines
 }
 
-// made is the space of new files in w cells, or a quiet dash for none.
-func (m model) made(n int64, w int) string { return m.amount("+", n, m.th.Mark, w) }
+// made is the space of new files in w cells, or a quiet dash for none. Of a folder that was
+// not read whole it is the least it can be.
+func (m model) made(b ledger.Bytes, w int) string {
+	sign := "+"
+	if _, exact := b.Exact(); !exact {
+		sign = "≥"
+	}
+	return m.amount(sign, least(b), m.th.Mark, w)
+}
 
-// written is the space of older files that were written to. They grew by that at most.
-func (m model) written(n int64, w int) string { return m.amount("≤", n, m.th.Written, w) }
+// written is the space of older files that were written to. They grew by that at most, and
+// with a part that was not read nobody knows.
+func (m model) written(b ledger.Bytes, w int) string {
+	sign := "≤"
+	if _, exact := b.Exact(); !exact {
+		sign = "~"
+	}
+	return m.amount(sign, least(b), m.th.Written, w)
+}
 
 // amount is a size that grew, with a sign and in its color.
 func (m model) amount(sign string, n int64, c color.Color, w int) string {
@@ -452,7 +466,7 @@ func (m model) tableRow(r row, c columns, whole int64) string {
 		sizeStyle = Fg(t.Warn)
 	}
 	made := least(r.grew[day].New)
-	fresh := m.made(made, c.size)
+	fresh := m.made(r.grew[day].New, c.size)
 	bar := ""
 	if c.bar > 0 {
 		bar = t.Bar(c.bar, whole, Part{least(r.sizes.Disk) - min(made, least(r.sizes.Disk)), t.Muted}, Part{min(made, least(r.sizes.Disk)), t.Mark}) + " "
@@ -468,7 +482,7 @@ func (m model) tableRow(r row, c columns, whole int64) string {
 // grownRow is a folder that grew in the last day, as a path from the open one.
 type grownRow struct {
 	path          string
-	made, written int64
+	made, written ledger.Bytes
 }
 
 // grown lists where the open folder grew in the last day, up to n folders: the
@@ -502,12 +516,12 @@ func (m model) grown(dir tree.ID, n int) []grownRow {
 			list[i].path += string(t.Name(id)) + "/"
 		}
 		g := t.Grew(way[len(way)-1], at)
-		list[i].made, list[i].written = least(g.New), least(g.Written)
+		list[i].made, list[i].written = g.New, g.Written
 	}
 	// In the order of the numbers shown: the folder that one was followed down to
 	// can have less than the one it began with.
 	slices.SortStableFunc(list, func(a, b grownRow) int {
-		return cmp.Or(cmp.Compare(b.made, a.made), cmp.Compare(b.written, a.written))
+		return cmp.Or(cmp.Compare(least(b.made), least(a.made)), cmp.Compare(least(b.written), least(a.written)))
 	})
 	if m.cache != nil {
 		m.cache.grown[dir] = list
@@ -567,26 +581,28 @@ func (m model) details(w, h int) []string {
 	// Space.
 	dir := m.dir()
 	whole := least(m.res.Tree.Sizes(dir).Disk)
-	lines = append(lines, head.Render(i18n.T("tui.space")))
+	lines = append(lines, head.Render(fit(i18n.T("tui.space", units.Show(whole)), w)))
 	share := ""
 	if whole > 0 {
-		share = fmt.Sprintf("%3.0f%%", float64(least(r.sizes.Disk))/float64(whole)*100)
+		share = fmt.Sprintf("%.0f%%", float64(least(r.sizes.Disk))/float64(whole)*100)
 	}
 	// All bars of the pane start in one column and have one width. The one of the
-	// space is the share of the open folder, and its number is behind it.
-	barW := max(min(w-barAt-6, 30), 4)
+	// space is the share of the open folder, as the title says, and its number stands
+	// beside the label.
+	barW := max(min(w-barAt, 30), 4)
 	label := func(text string) string { return Fg(t.Muted).Render(fit(text, labelW)) }
 	// A number takes what is left before the bars: a million files is nine letters.
-	number := func(text string, known bool) string {
+	const room = barAt - 2 - labelW - 2
+	number := func(text string, known bool, cells int) string {
 		c := t.Ink
 		if !known {
 			c = t.Warn
 		}
-		return Fg(c).Render(fitRight(text, barAt-2-labelW-2)) + "  "
+		return Fg(c).Render(fitRight(text, cells)) + "  "
 	}
-	size := func(b ledger.Bytes) string {
+	size := func(b ledger.Bytes, cells int) string {
 		_, exact := b.Exact()
-		return number(report.Size(b), exact)
+		return number(report.Size(b), exact, cells)
 	}
 	items := report.Count(least(r.sizes.Inodes))
 	_, counted := r.sizes.Inodes.Exact()
@@ -594,10 +610,10 @@ func (m model) details(w, h int) []string {
 		items = "≥" + items
 	}
 	lines = append(lines,
-		"  "+label(i18n.T("tui.disk"))+size(r.sizes.Disk)+t.Bar(barW, whole, Part{least(r.sizes.Disk), t.Muted})+" "+Fg(t.Muted).Render(share),
-		"  "+label(i18n.T("tui.length"))+size(r.sizes.Apparent),
-		"  "+label(i18n.T("tui.freed"))+size(r.sizes.Freed),
-		"  "+label(i18n.T("tui.items"))+number(items, counted),
+		"  "+label(i18n.T("tui.disk"))+Fg(t.Muted).Render(fitRight(share, 4))+size(r.sizes.Disk, room-4)+t.Bar(barW, whole, Part{least(r.sizes.Disk), t.Muted}),
+		"  "+label(i18n.T("tui.length"))+size(r.sizes.Apparent, room),
+		"  "+label(i18n.T("tui.freed"))+size(r.sizes.Freed, room),
+		"  "+label(i18n.T("tui.items"))+number(items, counted, room),
 		"")
 	// Growth over time, all against the size now: one scale, as its title says. The
 	// heads stand over the numbers, in the line of the title.
@@ -609,7 +625,7 @@ func (m model) details(w, h int) []string {
 		g := r.grew[i]
 		made, written := least(g.New), least(g.Written)
 		lines = append(lines, "  "+Fg(t.Muted).Render(fit(report.Ago(p), periodW))+
-			m.made(made, 7)+" "+m.written(written, 8)+"  "+
+			m.made(g.New, 7)+" "+m.written(g.Written, 8)+"  "+
 			t.Bar(barW, now, Part{made, t.Mark}, Part{written, t.Written}))
 	}
 	lines = append(lines, "")
@@ -654,7 +670,7 @@ func (m model) inside(id tree.ID, w, n int) []string {
 		if _, exact := disk.Exact(); !exact {
 			c = m.th.Warn
 		}
-		lines = append(lines, "  "+Fg(c).Render(fitRight(report.Size(disk), 7))+"  "+m.made(least(t.Grew(k, sinceAt(day)).New), 7)+"  "+
+		lines = append(lines, "  "+Fg(c).Render(fitRight(report.Size(disk), 7))+"  "+m.made(t.Grew(k, sinceAt(day)).New, 7)+"  "+
 			Fg(m.th.Ink).Render(report.Middle(visible.Text(string(t.Name(k)))+"/", w-20)))
 	}
 	return lines
@@ -677,9 +693,9 @@ func (m model) largestFiles(id tree.ID, w, n int) []string {
 		if i == n-1 {
 			break
 		}
-		made := int64(0)
+		var made ledger.Bytes
 		if f.Born.After(since) {
-			made = f.Disk
+			made = ledger.Exactly(f.Disk)
 		}
 		lines = append(lines, "  "+Fg(t.Ink).Render(fitRight(units.Show(f.Disk), 7))+"  "+m.made(made, 7)+"  "+Fg(t.Ink).Render(report.Middle(visible.Text(f.Name), w-20)))
 	}
