@@ -96,15 +96,15 @@ func TestWhatCannotBeFoundIsSaid(t *testing.T) {
 	}
 }
 
-// TestSpread takes the middle, the one slower than 99 in 100 and the slowest
-// from a known list, in any order.
+// TestSpread takes the time half answered within, the time 99 in 100 did and
+// the slowest from a known list, in any order: of 200, the 100th and 198th.
 func TestSpread(t *testing.T) {
 	r := &Report{}
 	for i := 200; i >= 1; i-- {
 		r.Probe.Asks = append(r.Probe.Asks, time.Duration(i)*time.Microsecond)
 	}
 	middle, p99, slowest := r.Spread()
-	if middle != 101*time.Microsecond || p99 != 199*time.Microsecond || slowest != 200*time.Microsecond {
+	if middle != 100*time.Microsecond || p99 != 198*time.Microsecond || slowest != 200*time.Microsecond {
 		t.Errorf("%v %v %v", middle, p99, slowest)
 	}
 	if r.Probe.Asks[0] != 200*time.Microsecond {

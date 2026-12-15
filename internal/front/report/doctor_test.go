@@ -42,7 +42,7 @@ func TestDoctor(t *testing.T) {
   duxt now   fanotify cannot watch (operation not permitted): a file written and closed between two looks is missed.
              The open files of 3 programs of other users cannot be read.
   saved      2 scans of this folder, the latest 2 days ago, in /home/someone/.local/state/duxt/saved.
-  answers    150 names asked one at a time: half answered within 760µs, 99 in 100 within 1.5ms, the slowest in 1.5ms.
+  answers    150 names asked one at a time: half answered within 750µs, 99 in 100 within 1.5ms, the slowest in 1.5ms.
              Listing the folder took 2.5ms.
 `
 	if b.String() != want {
@@ -63,7 +63,7 @@ func TestDoctorSaysWhatIsNotKnown(t *testing.T) {
 	good := &doctor.Report{Path: "/x", Dated: true, Probe: files.Probe{Asks: []time.Duration{time.Microsecond, 3 * time.Microsecond}}}
 	b.Reset()
 	Doctor(&b, good, time.Now())
-	for _, s := range []string{"new files are told from older ones", "sees each file", "every program", "None of this folder", "2 names asked one at a time: half answered within 3µs, the slowest in 3µs."} {
+	for _, s := range []string{"new files are told from older ones", "sees each file", "every program", "None of this folder", "2 names asked one at a time: half answered within 1µs, the slowest in 3µs."} {
 		if !strings.Contains(b.String(), s) {
 			t.Errorf("no %q in\n%s", s, b.String())
 		}
@@ -115,7 +115,7 @@ func TestDoctorJSON(t *testing.T) {
 	}
 	if got.Path != "/srv/data" || got.Filesystem.Type != "nfs4" || got.Space.Free != 100<<30 || got.Dated == nil || *got.Dated ||
 		got.Events || got.EventsErr != "operation not permitted" || got.Refused != 3 || len(got.Saved.At) != 2 ||
-		got.Answers.Names != 150 || got.Answers.ListNS != 2500000 || got.Answers.MiddleNS != 760000 || got.Answers.P99NS != 1490000 || got.Answers.SlowestNS != 1500000 {
+		got.Answers.Names != 150 || got.Answers.ListNS != 2500000 || got.Answers.MiddleNS != 750000 || got.Answers.P99NS != 1490000 || got.Answers.SlowestNS != 1500000 {
 		t.Errorf("%+v from %s", got, b.String())
 	}
 	var missing map[string]any

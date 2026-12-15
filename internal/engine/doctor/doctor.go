@@ -4,6 +4,7 @@
 package doctor
 
 import (
+	"math"
 	"slices"
 	"time"
 
@@ -79,15 +80,18 @@ func Run(path string, store snap.Store, storeErr error) *Report {
 	return r
 }
 
-// Spread is the times of the questions: the middle one, the one slower than
-// 99 in 100, and the slowest. With fewer than a hundred, the second is the
-// slowest too.
+// Spread is the times of the questions: the time half of them answered
+// within, the time 99 in 100 did, and the slowest. With fewer than a hundred,
+// the second is the slowest too.
 func (r *Report) Spread() (middle, p99, slowest time.Duration) {
 	list := slices.Clone(r.Probe.Asks)
 	if len(list) == 0 {
 		return 0, 0, 0
 	}
 	slices.Sort(list)
-	at := func(q float64) time.Duration { return list[min(int(q*float64(len(list))), len(list)-1)] }
+	// The nearest rank: the first time that q of the questions are within.
+	at := func(q float64) time.Duration {
+		return list[min(max(int(math.Ceil(q*float64(len(list))))-1, 0), len(list)-1)]
+	}
 	return at(0.5), at(0.99), list[len(list)-1]
 }

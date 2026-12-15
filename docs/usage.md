@@ -274,7 +274,7 @@ $ duxt doctor /srv/data
   duxt now   fanotify cannot watch (operation not permitted): a file written and closed between two looks is missed.
              The open files of 3 programs of other users cannot be read.
   saved      2 scans of this folder, the latest 2 days ago, in /home/someone/.local/state/duxt/saved.
-  answers    150 names asked one at a time: half answered within 760µs, 99 in 100 within 1.5ms, the slowest in 1.5ms.
+  answers    150 names asked one at a time: half answered within 750µs, 99 in 100 within 1.5ms, the slowest in 1.5ms.
              Listing the folder took 2.5ms.
 ```
 
