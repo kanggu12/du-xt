@@ -232,7 +232,7 @@ Scans are kept in `$XDG_STATE_HOME/duxt/saved`, or `~/.local/state/duxt/saved`, 
 | Option | What it does |
 |:---|:---|
 | `diff --since 7d` | compares with the newest scan saved 7 days ago or before; it takes the same times as `duxt grew` |
-| `diff --from file` | compares with a scan saved with `-o` |
+| `diff --from file` | compares with a scan saved with `-o`, and without a folder, with the one that scan is of |
 | `diff --from a --to b` | compares two saved scans, and scans nothing |
 
 The scan for `diff` counts what the saved one did: with its `-x`, `--exclude` and `-D`, unless the command line gives
@@ -377,10 +377,11 @@ first lines of the table.
 `duxt by owner --json` and `duxt by group --json` write `by`, which is `owner` or `group`, and `owners`, the most
 space first, each with `id`, `name` (`null` without one), and `disk`, `apparent` and `inodes` as ranges.
 
-`duxt diff --json` writes one object for the comparison, with `before` and `after`, each with its `at` and `complete`,
-and the folders that changed. Each has `path`, `was` and `is` for whether it was there in each scan, `before` and
-`after` with the four sizes as ranges, and `grew`, the range that the change of the space on disk is in, with `null` for
-an end that is not known. A moved folder has `from`, its path before, and `from_base64` when that is not UTF-8.
+`duxt diff --json` writes one object for the comparison, with `before` and `after`, each with its `top`, `at` and
+`complete`, and the folders that changed. Each has `path`, `was` and `is` for whether it was there in each scan,
+`before` and `after` with the four sizes as ranges, and `grew`, the range that the change of the space on disk is in,
+with `null` for an end that is not known. A moved folder has `from`, its path before, and `from_base64` when that is not
+UTF-8.
 
 `schema` goes up when a field is removed or changes its meaning. New fields can be added at any time.
 

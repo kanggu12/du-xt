@@ -98,6 +98,10 @@ func (t DiffTable) Add(c *Compared) {
 
 // notes explain the table above them.
 func (t DiffTable) notes(c *Compared) {
+	// A folder that was mounted elsewhere, or another one by mistake.
+	if c.Before.Top != c.After.Top {
+		fmt.Fprintln(t.W, i18n.T("diff.tops", visible.Text(c.Before.Top), visible.Text(c.After.Top)))
+	}
 	if !c.Passed.IsZero() {
 		fmt.Fprintln(t.W, i18n.T("diff.passed", c.Passed.Local().Format("2006-01-02 15:04")))
 	}
@@ -258,8 +262,17 @@ func (k changeIndex) deepest(i int) (end int, name string) {
 func DiffJSON(w io.Writer, c *Compared) {
 	fmt.Fprintf(w, `{"schema":%d,`, schema)
 	named(w, "top", c.Path)
-	fmt.Fprintf(w, `,"complete":%v,"before":{"at":%q,"complete":%v},"after":{"at":%q,"complete":%v},"folders":[`,
-		DiffComplete(c), c.Before.At.Format(time.RFC3339Nano), c.Before.Complete, c.After.At.Format(time.RFC3339Nano), c.After.Complete)
+	fmt.Fprintf(w, `,"complete":%v`, DiffComplete(c))
+	for _, side := range []struct {
+		name string
+		h    snap.Header
+	}{{"before", c.Before}, {"after", c.After}} {
+		fmt.Fprintf(w, `,%q:{`, side.name)
+		// The two can be of different folders.
+		named(w, "top", side.h.Top)
+		fmt.Fprintf(w, `,"at":%q,"complete":%v}`, side.h.At.Format(time.RFC3339Nano), side.h.Complete)
+	}
+	io.WriteString(w, `,"folders":[`)
 	for i, ch := range c.Changes {
 		if i > 0 {
 			io.WriteString(w, ",")

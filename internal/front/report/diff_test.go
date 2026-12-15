@@ -145,6 +145,19 @@ func TestDiffTableOfTwoSavedScans(t *testing.T) {
 	}
 }
 
+// TestDiffNamesTheFoldersWhenTheyDiffer compares a scan of one folder with
+// another folder.
+func TestDiffNamesTheFoldersWhenTheyDiffer(t *testing.T) {
+	c := compared()
+	if got := diffTable(c, 0); strings.Contains(got, "The scans are of") {
+		t.Errorf("%s", got)
+	}
+	c.Before.Top = "/mnt/old"
+	if got := diffTable(c, 0); !strings.Contains(got, "The scans are of two folders: /mnt/old and /data.") {
+		t.Errorf("%s", got)
+	}
+}
+
 func TestDiffTableInKorean(t *testing.T) {
 	defer i18n.Set(i18n.English)
 	i18n.Set(i18n.Korean)
@@ -166,7 +179,11 @@ func TestDiffJSON(t *testing.T) {
 	}
 	var got struct {
 		Complete bool `json:"complete"`
-		Folders  []struct {
+		Before   struct {
+			Top string
+			At  time.Time
+		}
+		Folders []struct {
 			Path       string `json:"path"`
 			From       string `json:"from"`
 			FromBase64 []byte `json:"from_base64"`
@@ -179,6 +196,9 @@ func TestDiffJSON(t *testing.T) {
 		t.Fatalf("%v: %s", err, b.String())
 	}
 	f := got.Folders
+	if got.Before.Top != "/data" || !got.Before.At.Equal(c.Before.At) {
+		t.Errorf("before: %+v", got.Before)
+	}
 	if !got.Complete || len(f) != 8 || f[0].Path != "." || f[0].Grew.Min != 900<<10 || f[0].Grew.Max != 900<<10 {
 		t.Errorf("%+v", got)
 	}

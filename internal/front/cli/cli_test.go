@@ -127,6 +127,7 @@ func TestCommandLines(t *testing.T) {
 		{"diff --help", exitDone, "--since", ""},
 		{"diff a b.txt", exitUsage, "", "one folder"},
 		{"diff --to x a", exitUsage, "", "--from"},
+		{"diff --from x --to y a", exitUsage, "", "no folder"},
 		{"diff --from x --since 7d a", exitUsage, "", "--since"},
 		{"diff --since soon a", exitUsage, "", "not a time"},
 		{"diff --json --csv a", exitUsage, "", "--csv"},
@@ -409,6 +410,11 @@ func TestDiffComparesWithTheSavedScan(t *testing.T) {
 	// A filesystem that records when folders were made tells the move.
 	if !strings.Contains(out, "kept/ (moved from old/)") && !strings.Contains(out, "kept/ (new)") {
 		t.Errorf("the folder moved: %s", out)
+	}
+	// A scan given without a folder is compared with the folder it is of,
+	// wherever this runs.
+	if code, out, _ := call(t, filepath.Join(tr.Path, "a/new"), 0, "diff", "--from", "../../texts.duxt"); code != exitDone || !strings.Contains(out, "  new/ (new)") || strings.Contains(out, "(gone)") {
+		t.Errorf("from another folder: exit %d, %s", code, out)
 	}
 	_, out, _ = call(t, tr.Path, 0, "diff", "--from", "texts.duxt", "--to", "texts.duxt")
 	if !strings.Contains(out, "Nothing in "+filepath.Join(tr.Path, "a")+" changed.") {

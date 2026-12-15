@@ -31,6 +31,7 @@ folders were made. The scan now counts as the saved one did: with its -x,
 --exclude and -D, unless the command line gives any of them.`,
 		Example: `  duxt diff /data                      since the last saved scan
   duxt diff --since 7d /data           since the scan saved a week ago, or before
+  duxt diff --from root.duxt           the folder that scan is of, now
   duxt diff --from old.duxt --to new.duxt`,
 	}
 	f := c.Flags()
@@ -54,6 +55,10 @@ folders were made. The scan now counts as the saved one did: with its -x,
 		if to != "" && from == "" {
 			return usagef("--to needs --from")
 		}
+		// Two saved scans say themselves what they are of.
+		if to != "" && len(args) > 0 {
+			return usagef("--to compares two saved scans and takes no folder")
+		}
 		paths, err := given(args)
 		if err != nil {
 			return err
@@ -65,26 +70,29 @@ folders were made. The scan now counts as the saved one did: with its -x,
 		}
 		// The earlier scan: the file given, or one saved of the folder.
 		var passed snap.Saved
-		if from == "" {
+		name := from
+		if name == "" {
 			at := now
 			if since.set {
 				if at, err = parseSince(since.text, now); err != nil {
 					return usageError{err}
 				}
 			}
-			if from, passed, err = savedScan(top, at); err != nil {
+			if name, passed, err = savedScan(top, at); err != nil {
 				return err
 			}
 		}
-		before, err := openScan(from)
+		before, err := openScan(name)
 		if err != nil {
 			return err
 		}
 		defer before.close()
-		cmp := &report.Compared{Path: paths[0], Before: before.Header(), Passed: passed.At, Now: now}
-		if len(args) == 0 && to != "" {
-			cmp.Path = cmp.Before.Top
+		// A file given without a folder is compared with the folder it is of, and
+		// not with the one this runs in.
+		if h := before.Header(); from != "" && len(args) == 0 {
+			top, paths[0] = h.Top, h.Top
 		}
+		cmp := &report.Compared{Path: paths[0], Before: before.Header(), Passed: passed.At, Now: now}
 		// The later scan: the file given, or the folder now.
 		var after snap.Source
 		var whole error
