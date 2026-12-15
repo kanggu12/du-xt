@@ -13,7 +13,7 @@ func TestFindNamesTheFilesystem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Mount == "" || d.Type == "" || !d.Holds(d.Dev) {
+	if d.Mount == "" || d.Type == "" || len(d.Mounts) == 0 || !d.Holds(d.Mounts[0]) || d.Holds(Mount{FS: d.FS + 1}) {
 		t.Errorf("%+v", d)
 	}
 	u, err := d.Usage()
@@ -37,10 +37,68 @@ func TestTheTableIsRead(t *testing.T) {
 	if err != nil || len(lines) != 2 {
 		t.Fatalf("%+v, %v", lines, err)
 	}
-	if l := lines[0]; l.point != "/mnt two" || l.kind != "ext3" || l.source != "/dev/root" {
+	if l := lines[0]; l.ID != 36 || l.Root != "/mnt1" || l.Point != "/mnt two" || l.Type != "ext3" || l.Source != "/dev/root" {
 		t.Errorf("%+v", l)
 	}
 	if up, ok := lines[1].option("upperdir"); !ok || up != "/var/lib/docker/x/diff" {
 		t.Errorf("upperdir %q", up)
+	}
+}
+
+// TestSubvolumesAreOneDisk finds folders in the mount table of a Btrfs disk, where stat
+// gives the files of each subvolume a device that the table does not have.
+func TestSubvolumesAreOneDisk(t *testing.T) {
+	lines := []Mount{
+		{ID: 30, FS: 34, Root: "/root", Point: "/", Type: "btrfs"},
+		{ID: 31, FS: 34, Root: "/home", Point: "/home", Type: "btrfs"},
+		{ID: 32, FS: 50, Root: "/", Point: "/tmp", Type: "tmpfs"},
+		{ID: 33, FS: 50, Root: "/", Point: "/tmp", Type: "tmpfs", Source: "over it"},
+	}
+	for _, c := range []struct {
+		path string
+		dev  uint64
+		id   int
+		want int
+	}{
+		{"/home/me", 41, 31, 31},
+		{"/etc", 40, 30, 30},
+		// Without the mount's number, the device is all there is, and the later
+		// of two mounts on one point hides the other.
+		{"/tmp/x", 50, 0, 33},
+		{"/home/me", 41, 0, 0},
+	} {
+		if m, ok := holding(lines, c.path, c.dev, c.id); m.ID != c.want || ok != (c.want != 0) {
+			t.Errorf("%s on %d: %+v, %v", c.path, c.dev, m, ok)
+		}
+	}
+	d := Disk{FS: 34, Mounts: lines[:2]}
+	if !d.Holds(lines[0]) || !d.Holds(lines[1]) || d.Holds(lines[2]) {
+		t.Error("the subvolumes are not one disk")
+	}
+}
+
+// TestAFileOfAnotherProgramIsFoundHere turns paths that a program sees on mounts of its
+// own into those that this one sees.
+func TestAFileOfAnotherProgramIsFoundHere(t *testing.T) {
+	d := Disk{FS: 8, Mounts: []Mount{{FS: 8, Root: "/", Point: "/"}}}
+	data := Disk{FS: 9, Mounts: []Mount{{FS: 9, Root: "/vol", Point: "/srv"}, {FS: 9, Root: "/", Point: "/mnt/all"}}}
+	for _, c := range []struct {
+		disk Disk
+		m    Mount
+		path string
+		want string
+	}{
+		// A service with a /tmp of its own, and a container with a volume.
+		{d, Mount{FS: 8, Root: "/tmp/systemd-private-1/tmp", Point: "/tmp"}, "/tmp/x/log", "/tmp/systemd-private-1/tmp/x/log"},
+		{d, Mount{FS: 8, Root: "/srv/data", Point: "/data"}, "/data/db", "/srv/data/db"},
+		// One file can be mounted as well.
+		{d, Mount{FS: 8, Root: "/etc/hosts.1", Point: "/etc/hosts"}, "/etc/hosts", "/etc/hosts.1"},
+		{data, Mount{FS: 9, Root: "/vol/a", Point: "/data"}, "/data/db", "/srv/a/db"},
+		{data, Mount{FS: 9, Root: "/other", Point: "/data"}, "/data/db", "/mnt/all/other/db"},
+		{d, Mount{FS: 9, Root: "/", Point: "/data"}, "/data/db", ""},
+	} {
+		if got, ok := c.disk.Here(c.m, c.path); got != c.want || ok != (c.want != "") {
+			t.Errorf("%s on %+v: %q, %v, want %q", c.path, c.m, got, ok, c.want)
+		}
 	}
 }

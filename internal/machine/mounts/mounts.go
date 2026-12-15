@@ -1,15 +1,75 @@
 // Package mounts tells which filesystem holds a folder and how full it is.
 package mounts
 
+import "strings"
+
+// Mount is one line of a mount table: a folder of a filesystem, at a place in the tree
+// of files that a program sees.
+type Mount struct {
+	// ID is the mount's number, which every open file has as well.
+	ID int
+	// FS is the number of the filesystem. stat gives it for the files as well on
+	// most. On Btrfs each subvolume has another number there, and this one is the
+	// same for all of them.
+	FS uint64
+	// Root is the folder of the filesystem that is mounted, and Point where.
+	Root, Point string
+	// Source and Type are what the table says of the filesystem.
+	Source, Type string
+	options      string
+}
+
+// Inside is the path of a file from the top of its filesystem, for a path below Point.
+func (m Mount) Inside(path string) string { return join(m.Root, below(path, m.Point)) }
+
+// Outside is where the mount shows a file, from its path in the filesystem. ok is false
+// when the file is not in the folder that is mounted.
+func (m Mount) Outside(inside string) (path string, ok bool) {
+	if !within(inside, m.Root) {
+		return "", false
+	}
+	return join(m.Point, below(inside, m.Root)), true
+}
+
+// option is the value of one of the filesystem's options.
+func (m Mount) option(name string) (string, bool) {
+	for o := range strings.SplitSeq(m.options, ",") {
+		if v, ok := strings.CutPrefix(o, name+"="); ok {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+// within reports whether path is point or below it.
+func within(path, point string) bool {
+	return point == "/" || path == point || strings.HasPrefix(path, point+"/")
+}
+
+// below is the rest of a path that is within point, without a slash in front.
+func below(path, point string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(path, strings.TrimSuffix(point, "/")), "/")
+}
+
+// join puts the rest of a path behind a folder.
+func join(dir, rest string) string {
+	if rest == "" {
+		return dir
+	}
+	return strings.TrimSuffix(dir, "/") + "/" + rest
+}
+
 // Disk is one filesystem.
 type Disk struct {
 	// Path is the folder it was found from.
 	Path string
-	// Dev is its device number, as stat gives it for every file on it.
-	Dev uint64
+	// FS is its number in the mount table.
+	FS uint64
 	// Mount is where it is mounted, and Source and Type are what the mount
 	// table says of it. They are empty when the table cannot be read.
 	Mount, Source, Type string
+	// Mounts are all the places where this program sees a folder of it.
+	Mounts []Mount
 	// Overlays are the overlay filesystems that keep their changes on this
 	// one, as containers do. Their files take its space.
 	Overlays []Overlay
@@ -17,28 +77,43 @@ type Disk struct {
 
 // Overlay is an overlay filesystem whose changes are on another one.
 type Overlay struct {
-	// Dev is its device number.
-	Dev uint64
+	// FS is its number in the mount table.
+	FS uint64
 	// Merged is where it is mounted, and Upper the folder that holds what was
 	// written to it. A file written in Merged is the same file in Upper.
 	Merged, Upper string
 }
 
-// Holds reports whether a file on device dev takes this filesystem's space.
-func (d Disk) Holds(dev uint64) bool {
-	_, ok := d.Overlay(dev)
-	return dev == d.Dev || ok
+// Holds reports whether the files on a mount, of any program, take this filesystem's
+// space.
+func (d Disk) Holds(m Mount) bool {
+	_, ok := d.Overlay(m)
+	return m.FS == d.FS || ok
 }
 
-// Overlay is the overlay filesystem with device dev, if its changes are on this
-// one.
-func (d Disk) Overlay(dev uint64) (Overlay, bool) {
+// Overlay is the overlay filesystem of a mount, if its changes are on this one.
+func (d Disk) Overlay(m Mount) (Overlay, bool) {
 	for _, o := range d.Overlays {
-		if o.Dev == dev {
+		if o.FS == m.FS {
 			return o, true
 		}
 	}
 	return Overlay{}, false
+}
+
+// Here is the path by which this program sees a file that another one sees at path, on
+// a mount of its own. ok is false when no folder that is mounted here has it.
+func (d Disk) Here(m Mount, path string) (here string, ok bool) {
+	if m.FS != d.FS {
+		return "", false
+	}
+	inside := m.Inside(path)
+	for _, own := range d.Mounts {
+		if here, ok := own.Outside(inside); ok {
+			return here, true
+		}
+	}
+	return "", false
 }
 
 // Usage is how full a filesystem is.

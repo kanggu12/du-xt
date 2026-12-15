@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
+	"github.com/kanggu12/du-xt/internal/machine/fanwatch"
 )
 
 // space is the space an open file takes now.
@@ -191,5 +192,42 @@ func TestEventsFindWhatWasNotHeldOpen(t *testing.T) {
 	high, _ := older.Grew.Max()
 	if !ok || older.New || low > 64<<10 || high < 64<<10 {
 		t.Errorf("older: %+v", older)
+	}
+}
+
+// TestWhatTheLooksKnowIsKept puts looks and events together for files that are not where
+// their path says at the end: one that is open on a mount of its own, one that was
+// renamed, and one that was closed and is gone. A file that was only read did not grow.
+func TestWhatTheLooksKnowIsKept(t *testing.T) {
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	if err := os.WriteFile(at("app.log.1"), make([]byte, 80_000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Another file has the name by now.
+	if err := os.WriteFile(at("app.log"), make([]byte, 10), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rotated, _ := stat(at("app.log.1"))
+	writer, reader := []Proc{{PID: 1, Name: "app"}}, []Proc{{PID: 2, Name: "true"}}
+	files := map[key]*seen{
+		{1, 10}:     {path: at("private"), atStart: true, first: 100, last: 900, links: 1, present: true, placed: true, writers: writer},
+		rotated.key: {path: at("app.log"), atStart: true, first: 4096, last: 50_000, links: 1, placed: true, writers: writer},
+		{1, 11}:     {path: at("gone"), atStart: true, first: 100, last: 900, links: 1, placed: true, writers: writer},
+		{1, 12}:     {path: at("libc.so.6"), first: 2_000_000, last: 2_000_000, born: 5, links: 1, present: true, placed: true, readers: reader},
+	}
+	var r Result
+	r.add(files, map[string]*fanwatch.Change{at("app.log.1"): {Moved: true, PID: 3, Name: "mv"}}, time.Now().Add(time.Hour).UnixNano())
+	if len(r.Files) != 2 {
+		t.Errorf("%d files grew: %+v", len(r.Files), r.Files)
+	}
+	if f, ok := find(r.Files, at("private")); !ok || f.Grew != ledger.Exactly(800) {
+		t.Errorf("a file open on a mount of its own: %+v", f)
+	}
+	// It is measured once more where it is, and the one that renamed it did not
+	// write it.
+	f, ok := find(r.Files, at("app.log.1"))
+	if !ok || f.Grew != ledger.Exactly(rotated.disk-4096) || len(f.By) != 1 || f.By[0].Name != "app" {
+		t.Errorf("a file that was renamed: %+v", f)
 	}
 }

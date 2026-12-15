@@ -215,3 +215,51 @@ func TestDuxtNowExplainsWhatTheDiskGrew(t *testing.T) {
 		t.Errorf("%d files grew, want 2", len(r.Files))
 	}
 }
+
+// TestDuxtNowFindsTheFilesOfAProgramWithMountsOfItsOwn watches a program that sees
+// another folder at the path it writes to, as a service with a /tmp of its own does. The
+// file is named by the path that leads to it here.
+func TestDuxtNowFindsTheFilesOfAProgramWithMountsOfItsOwn(t *testing.T) {
+	dir, ok := onOwnDisk(t)
+	if !ok {
+		return
+	}
+	for _, d := range []string{"private", "tmp"} {
+		if err := os.Mkdir(filepath.Join(dir, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// It writes once it has its mount, and again for each line it reads.
+	c := exec.Command("unshare", "--mount", "--propagation", "private", "sh", "-c",
+		`mount --bind private tmp && exec 3>>tmp/log && while :; do head -c 100000 /dev/zero >&3; echo; read -r go || exit 0; done`)
+	c.Dir = dir
+	in, err := c.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := c.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// The end of its input ends it.
+	t.Cleanup(func() { in.Close(); c.Wait() })
+	wrote := func() {
+		if _, err := out.Read(make([]byte, 1)); err != nil {
+			t.Error(err)
+		}
+	}
+	wrote()
+	for _, o := range []now.Options{{}, {OpenOnly: true}} {
+		r := watchWhile(t, dir, o, func() {
+			fmt.Fprintln(in)
+			wrote()
+		})
+		explained(t, r, true)
+		if len(r.Files) != 1 || r.Files[0].Path != filepath.Join(dir, "private/log") || r.Files[0].Contained {
+			t.Errorf("%+v", r.Files)
+		}
+	}
+}

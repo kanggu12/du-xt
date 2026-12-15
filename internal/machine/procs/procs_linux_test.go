@@ -2,19 +2,23 @@ package procs
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
-	"syscall"
+	"strconv"
 	"testing"
+	"time"
+
+	"github.com/kanggu12/du-xt/internal/machine/mounts"
 )
 
 // mine finds the files this test holds open below dir.
 func mine(t *testing.T, dir string) map[string]Open {
 	t.Helper()
-	var st syscall.Stat_t
-	if err := syscall.Stat(dir, &st); err != nil {
+	disk, err := mounts.Find(dir)
+	if err != nil {
 		t.Fatal(err)
 	}
-	opens, _, err := Scan(func(dev uint64) bool { return dev == st.Dev })
+	opens, _, err := NewScanner(disk.Holds).Scan()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,8 +77,35 @@ func TestScanLeavesOtherFilesystemsOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	opens, _, err := Scan(func(uint64) bool { return false })
+	opens, _, err := NewScanner(func(mounts.Mount) bool { return false }).Scan()
 	if err != nil || len(opens) != 0 {
 		t.Errorf("%d files, %v", len(opens), err)
+	}
+}
+
+// TestAnEndedProgramHoldsNothing looks at a program that has ended and whose parent has
+// not asked how. Without root the kernel refuses its folder, whoever it belongs to, and
+// it would count as one of another user.
+func TestAnEndedProgramHoldsNothing(t *testing.T) {
+	ended := exec.Command("true")
+	if err := ended.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ended.Wait() })
+	proc := "/proc/" + strconv.Itoa(ended.Process.Pid)
+	for wait := 0; !holdsNothing(proc); wait++ {
+		if wait > 5000 {
+			t.Fatal("an ended program may hold files")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if _, err := os.Stat(proc); err != nil {
+		t.Fatalf("the program is gone, and not only ended: %v", err)
+	}
+	if holdsNothing("/proc/self") {
+		t.Error("this program holds nothing")
+	}
+	if !holdsNothing("/proc/no-such-program") {
+		t.Error("a program that is gone may hold files")
 	}
 }

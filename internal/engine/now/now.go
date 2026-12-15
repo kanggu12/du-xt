@@ -57,8 +57,8 @@ type File struct {
 	// Grew is how much it grew during the watch, and Disk its space at the end.
 	Grew ledger.Bytes
 	Disk int64
-	// By are the programs that wrote to it, or when none is known, those that
-	// hold it open.
+	// By are the programs that wrote to it or hold it open for that. For a file
+	// in Held they are all that hold it.
 	By []Proc
 }
 
@@ -120,6 +120,13 @@ type seen struct {
 	// born is when it was made, or 0 where that is not recorded.
 	born  int64
 	links uint64
+	// unnamed is set when the name it was opened by is gone.
+	unnamed bool
+	// placed is set when path is where this program finds the file, and not only
+	// where the one that has it open does.
+	placed bool
+	// event is set when the kernel told of it.
+	event bool
 	// upper is where a file written through an overlay filesystem is on the
 	// disk itself, or "".
 	upper string
@@ -137,6 +144,12 @@ func (s *seen) grew(start int64) ledger.Bytes {
 	}
 	// An older file first seen later grew by at least what came after that,
 	// and at most by all of it.
+	//
+	// One that only readers had open did not grow at all. Every program starts
+	// with reading its libraries.
+	if len(s.writers) == 0 && !s.event && s.last == s.first {
+		return ledger.Exactly(0)
+	}
 	why := ledger.Rewritten
 	if s.born == 0 {
 		why |= ledger.Undated
@@ -155,15 +168,22 @@ func (s *seen) add(p Proc, writing bool) {
 	}
 }
 
-// by are the programs to name for it.
-func (s *seen) by() []Proc {
-	by := s.writers
-	if len(by) == 0 {
-		by = s.readers
-	}
+// sorted are programs in the order of their numbers.
+func sorted(by []Proc) []Proc {
 	by = slices.Clone(by)
 	slices.SortFunc(by, func(a, b Proc) int { return cmp.Compare(a.PID, b.PID) })
 	return by
+}
+
+// holders are all programs that have it open.
+func (s *seen) holders() []Proc {
+	by := slices.Clone(s.writers)
+	for _, p := range s.readers {
+		if !slices.ContainsFunc(by, func(q Proc) bool { return q.PID == p.PID }) {
+			by = append(by, p)
+		}
+	}
+	return sorted(by)
 }
 
 // Run watches the disk that holds path.
@@ -193,8 +213,9 @@ func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, err
 	// folders, by the key of the overlay. A file is looked up there once: one
 	// deleted later is no longer there, and is still the same file.
 	uppers := map[key]upper{}
+	programs := procs.NewScanner(disk.Holds)
 	look := func(first bool) error {
-		opens, refused, err := procs.Scan(disk.Holds)
+		opens, refused, err := programs.Scan()
 		if err != nil {
 			return err
 		}
@@ -219,7 +240,8 @@ func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, err
 				s = &seen{first: op.Disk, atStart: first, born: op.Born, upper: up.path}
 				files[k] = s
 			}
-			s.path, s.contained, s.last, s.links, s.present = op.Path, op.Contained, op.Disk, op.Links, true
+			s.last, s.links, s.present = op.Disk, op.Links, true
+			s.place(disk, k, op)
 			// A program's name is read once: it can change, and end.
 			name, ok := names[op.PID]
 			if !ok {
@@ -284,8 +306,34 @@ func watchFor(ctx context.Context, o Options, look func() error) error {
 	}
 }
 
+// place keeps the path of a file that is open. A program with mounts of its own sees the
+// file at a path that is another file here, or none, so the path here is looked for, and
+// taken once it leads to the same file.
+func (s *seen) place(disk mounts.Disk, k key, op procs.Open) {
+	if s.unnamed = op.Unnamed; s.placed && !op.Unnamed {
+		return
+	}
+	s.path, s.contained, s.placed = op.Path, op.Contained, !op.Apart
+	if !op.Apart || op.Unnamed {
+		return
+	}
+	if here, ok := disk.Here(op.Mount, op.Path); ok {
+		if st, ok := stat(here); ok && st.key == k {
+			s.path, s.contained, s.placed = here, false, true
+		}
+	}
+}
+
 // add puts together what the looks and the events found.
 func (r *Result) add(files map[key]*seen, changes map[string]*fanwatch.Change, start int64) {
+	// Where each file that the events tell of is now.
+	at := make(map[string]found, len(changes))
+	path := map[key]string{}
+	for p := range changes {
+		if st, ok := stat(p); ok {
+			at[p], path[st.key] = st, p
+		}
+	}
 	// Every file is looked at by its path once more. One that was closed in
 	// the meantime was not in the last look, and one that a program saves by
 	// writing a new file over it has passed its path on.
@@ -296,9 +344,14 @@ func (r *Result) add(files map[key]*seen, changes map[string]*fanwatch.Change, s
 		}
 		if st, ok := statPath(s); ok && st.key == k {
 			s.last, s.links = st.disk, st.links
-		} else {
+		} else if p, ok := path[k]; ok {
+			// It was renamed, as a log is when it is full, and is the same
+			// file, with what is known of it.
+			s.path, s.contained, s.unnamed, s.last, s.links = p, false, false, at[p].disk, at[p].links
+		} else if !s.present {
 			// Deleted, or moved where its path does not say: what it freed
-			// or where it went is not known.
+			// or where it went is not known. One that is still open was
+			// measured by the last look, wherever it is.
 			delete(files, k)
 		}
 	}
@@ -306,7 +359,7 @@ func (r *Result) add(files map[key]*seen, changes map[string]*fanwatch.Change, s
 		if c.Deleted {
 			r.Gone++
 		}
-		st, ok := stat(path)
+		st, ok := at[path]
 		if !ok || !(c.Made || c.Written || c.Moved) {
 			continue
 		}
@@ -324,14 +377,19 @@ func (r *Result) add(files map[key]*seen, changes map[string]*fanwatch.Change, s
 			}
 			files[st.key] = s
 		}
-		if c.PID > 0 {
+		// A rename writes nothing. For a file that nobody is known to have
+		// written, as one that was made under another name, it was most likely
+		// the same program.
+		if s.event = s.event || c.Made || c.Written; c.PID > 0 && (c.Made || c.Written || len(s.writers) == 0) {
 			s.add(Proc{c.PID, c.Name}, true)
 		}
 	}
 	for _, s := range files {
-		f := File{Path: s.path, Contained: s.contained, New: s.made || (s.born != 0 && s.born >= start), Deleted: s.links == 0, Grew: s.grew(start), Disk: s.last, By: s.by()}
+		f := File{Path: s.path, Contained: s.contained, New: s.made || (s.born != 0 && s.born >= start), Deleted: s.links == 0, Grew: s.grew(start), Disk: s.last, By: sorted(s.writers)}
 		if f.Deleted && s.present {
-			r.Held = append(r.Held, f)
+			held := f
+			held.By = s.holders()
+			r.Held = append(r.Held, held)
 		}
 		// Open and not written to says nothing.
 		if f.Grew != ledger.Exactly(0) {
@@ -358,7 +416,7 @@ type upper struct {
 // empty for a file of the disk itself, and for one that the upper folder does not
 // have, which was only read.
 func inUpper(disk mounts.Disk, op procs.Open) upper {
-	o, ok := disk.Overlay(op.Dev)
+	o, ok := disk.Overlay(op.Mount)
 	if !ok {
 		return upper{}
 	}
@@ -385,11 +443,11 @@ func statPath(s *seen) (found, bool) {
 	if s.upper != "" {
 		return stat(s.upper)
 	}
-	if !s.contained {
+	if s.placed {
 		return stat(s.path)
 	}
-	// From outside, a container's files are below the root of one of its
-	// programs that is still there.
+	// From outside, the files that a program sees on mounts of its own are below
+	// its root in /proc, while one of those that had it open is still there.
 	for _, p := range append(slices.Clone(s.writers), s.readers...) {
 		if f, ok := stat(filepath.Join("/proc", strconv.Itoa(p.PID), "root", s.path)); ok {
 			return f, true

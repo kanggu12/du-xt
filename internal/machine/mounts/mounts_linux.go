@@ -13,11 +13,11 @@ import (
 
 // Find tells which filesystem holds path.
 func Find(path string) (Disk, error) {
-	var st unix.Stat_t
-	if err := unix.Stat(path, &st); err != nil {
+	fs, id, err := identify(path)
+	if err != nil {
 		return Disk{}, fmt.Errorf("%s: %w", path, err)
 	}
-	d := Disk{Path: path, Dev: st.Dev}
+	d := Disk{Path: path, FS: fs}
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return Disk{}, err
@@ -25,31 +25,70 @@ func Find(path string) (Disk, error) {
 	if real, err = filepath.Abs(real); err != nil {
 		return Disk{}, err
 	}
-	lines, err := table("/proc/self/mountinfo")
+	table, err := Table("self")
 	if err != nil {
 		// Without the table the numbers are still right, only unnamed.
 		return d, nil
 	}
-	best := -1
-	for _, m := range lines {
-		if m.dev == d.Dev && within(real, m.point) && len(m.point) >= best {
-			// A later mount on the same point hides the earlier one.
-			best = len(m.point)
-			d.Mount, d.Source, d.Type = m.point, m.source, m.kind
+	here, ok := holding(table, real, fs, id)
+	if !ok {
+		return d, nil
+	}
+	d.FS, d.Mount, d.Source, d.Type = here.FS, here.Point, here.Source, here.Type
+	// The one that path is on comes first: it is the one that people know the
+	// files by.
+	d.Mounts = []Mount{here}
+	for _, m := range table {
+		if m.FS == d.FS && m != here {
+			d.Mounts = append(d.Mounts, m)
 		}
 	}
-	for _, m := range lines {
+	for _, m := range table {
 		upper, ok := m.option("upperdir")
-		if m.kind != "overlay" || !ok {
+		if m.Type != "overlay" || !ok {
 			continue
 		}
 		// A container writes its changes into the upper folder.
-		var up unix.Stat_t
-		if unix.Stat(unescape(upper), &up) == nil && up.Dev == d.Dev {
-			d.Overlays = append(d.Overlays, Overlay{Dev: m.dev, Merged: m.point, Upper: unescape(upper)})
+		upper = unescape(upper)
+		if fs, id, err := identify(upper); err == nil {
+			if on, ok := holding(table, upper, fs, id); ok && on.FS == d.FS {
+				d.Overlays = append(d.Overlays, Overlay{FS: m.FS, Merged: m.Point, Upper: upper})
+			}
 		}
 	}
 	return d, nil
+}
+
+// identify asks for the device of a file, and for the mount it is on. id is 0 where the
+// kernel does not tell, before Linux 5.8.
+func identify(path string) (dev uint64, id int, err error) {
+	var st unix.Statx_t
+	if err := unix.Statx(unix.AT_FDCWD, path, 0, unix.STATX_INO|unix.STATX_MNT_ID, &st); err != nil {
+		// There is no statx before Linux 4.11, nor in some containers.
+		var old unix.Stat_t
+		if err := unix.Stat(path, &old); err != nil {
+			return 0, 0, err
+		}
+		return uint64(old.Dev), 0, nil
+	}
+	if st.Mask&unix.STATX_MNT_ID != 0 {
+		id = int(st.Mnt_id)
+	}
+	return unix.Mkdev(st.Dev_major, st.Dev_minor), id, nil
+}
+
+// holding finds the mount that has a path: by its number, or by the path and the device.
+func holding(table []Mount, path string, dev uint64, id int) (found Mount, ok bool) {
+	for _, m := range table {
+		if id != 0 && m.ID == id {
+			return m, true
+		}
+		// A later mount on the same point hides the earlier one.
+		if m.FS == dev && within(path, m.Point) && (!ok || len(m.Point) >= len(found.Point)) {
+			found, ok = m, true
+		}
+	}
+	return found, ok
 }
 
 // Usage is how full the filesystem is now.
@@ -69,32 +108,19 @@ func (d Disk) Usage() (Usage, error) {
 	return Usage{Used: int64(st.Blocks-st.Bfree) * block, Free: int64(st.Bavail) * block, Size: int64(st.Blocks) * block}, nil
 }
 
-// line is one line of the mount table.
-type line struct {
-	dev                 uint64
-	point, source, kind string
-	options             string
-}
+// Table reads the mounts that a program sees, given by its number in /proc or "self".
+// The points are below its own root.
+func Table(pid string) ([]Mount, error) { return table("/proc/" + pid + "/mountinfo") }
 
-// option is the value of one of the filesystem's options.
-func (l line) option(name string) (string, bool) {
-	for o := range strings.SplitSeq(l.options, ",") {
-		if v, ok := strings.CutPrefix(o, name+"="); ok {
-			return v, true
-		}
-	}
-	return "", false
-}
-
-// table reads /proc/self/mountinfo: "36 35 98:0 /mnt1 /mnt2 rw,noatime master:1 -
-// ext3 /dev/root rw,errors=continue".
-func table(path string) ([]line, error) {
+// table reads a mountinfo file: "36 35 98:0 /mnt1 /mnt2 rw,noatime master:1 - ext3
+// /dev/root rw,errors=continue".
+func table(path string) ([]Mount, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	var lines []line
+	var lines []Mount
 	s := bufio.NewScanner(f)
 	s.Buffer(nil, 1<<20)
 	for s.Scan() {
@@ -103,15 +129,17 @@ func table(path string) ([]line, error) {
 		if !ok || len(fields) < 5 || len(rest) < 3 {
 			continue
 		}
+		id, err := strconv.Atoi(fields[0])
 		major, minor, ok := strings.Cut(fields[2], ":")
 		ma, err1 := strconv.ParseUint(major, 10, 32)
 		mi, err2 := strconv.ParseUint(minor, 10, 32)
-		if !ok || err1 != nil || err2 != nil {
+		if !ok || err != nil || err1 != nil || err2 != nil {
 			continue
 		}
-		lines = append(lines, line{
-			dev:   unix.Mkdev(uint32(ma), uint32(mi)),
-			point: unescape(fields[4]), kind: rest[0], source: unescape(rest[1]), options: rest[2],
+		lines = append(lines, Mount{
+			ID: id, FS: unix.Mkdev(uint32(ma), uint32(mi)),
+			Root: unescape(fields[3]), Point: unescape(fields[4]),
+			Type: rest[0], Source: unescape(rest[1]), options: rest[2],
 		})
 	}
 	return lines, s.Err()
@@ -135,9 +163,4 @@ func unescape(s string) string {
 		b.WriteByte(s[i])
 	}
 	return b.String()
-}
-
-// within reports whether path is point or below it.
-func within(path, point string) bool {
-	return point == "/" || path == point || strings.HasPrefix(path, point+"/")
 }

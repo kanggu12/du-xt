@@ -164,7 +164,13 @@ shown.
 `duxt now` reads no folders. It looks at the open files of every program in `/proc` once a second, and keeps for each
 file the space it took when it was first seen and when it was last seen. A file open at the first look grew by the
 difference. One made during the watch grew by all of it. An older one first seen later grew by at least the difference
-and at most all of it.
+and at most all of it, unless only programs that read it had it open.
+
+The mount of an open file is in `/proc/PID/fdinfo`, and what is mounted there in the program's `mountinfo`. Files on
+other disks are passed over by that alone, so a server that does not answer cannot hold the watch. A program in a
+container, or a service with a `/tmp` of its own, sees files at paths that lead elsewhere here. The folder of the
+filesystem that its mount shows gives the path here, which is taken when it leads to the same file. Subvolumes of Btrfs
+have one number in the mount table, and count as one disk.
 
 With root, fanotify watches the whole filesystem for files made, closed after writing, moved in, and deleted. The kernel
 keeps the events and duxt reads them every tenth of a second: a program that made 20,000 small files took 3% longer
@@ -173,9 +179,13 @@ first event is read. Events about one name that wait together are merged into on
 was made, written and deleted, and whether it is there when the event is read tells the order. Writes without a close
 are not asked for: a busy program sends one for each write, and the open files show them.
 
+An event names a folder by its handle, which stays the same when the folder, or one above it, gets another name. The
+paths are asked for when the watch ends, so what was unpacked into a folder is shown where it is in the end.
+
 At the end every file is looked up by its path once more. A file closed since the last look is measured there, and a
-file that a program saved by moving a new one over it gives its path to the new one. A deleted file still held open has
-no path and keeps what the last look saw.
+file that a program saved by moving a new one over it gives its path to the new one. A file that the events know under
+another path was renamed, as a full log is, and keeps what is known of it. One that is open and not found by any path
+keeps what the last look saw, as a deleted one does.
 
 A file written through an overlay filesystem, as in a Docker container, is open on the overlay and made on the disk in
 the overlay's upper folder, where the events name it. duxt counts it as the file in the upper folder, so it is one file.

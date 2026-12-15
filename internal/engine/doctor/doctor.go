@@ -64,7 +64,7 @@ func Run(path string, store snap.Store, storeErr error) *Report {
 			w.Stop()
 		}
 		r.Events = err
-		_, r.Refused, r.ProcsErr = procs.Scan(r.Disk.Holds)
+		_, r.Refused, r.ProcsErr = procs.NewScanner(r.Disk.Holds).Scan()
 	} else {
 		r.UsageErr, r.Events, r.ProcsErr = r.DiskErr, r.DiskErr, r.DiskErr
 	}
