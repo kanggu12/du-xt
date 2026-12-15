@@ -89,6 +89,17 @@ at each folder that holds a name. Where the ways up from two of them meet, it is
 Every folder then has the size once. The space that a folder frees is the same sum, taken only at the places below
 which all links of the file were found. The result does not depend on the order of reading.
 
+### Growth
+
+For `duxt grew` the readers also ask when each file was made and last written. The moments of the table's first lines and
+`--since` split time into periods. A folder keeps two numbers for each: the space made in it, and the space made or written
+in it. Only folders with something newer than the oldest moment take room for them, which on most disks is a small part.
+They add up from the folders below, and files with several names are placed as their sizes are.
+
+The growth since a moment is then a sum over the periods after it, for any of the moments without a new scan. Where a
+filesystem does not record when files were made, the last change of a file's information stands in for its last write:
+a file unpacked with an old time of writing changed it when it was made.
+
 ### What is missing
 
 A folder that could not be opened has its reason in the tree, and so does every folder above it. A scan that is stopped
@@ -106,6 +117,9 @@ cutting, linking, moving and deleting files. Each is measured by:
 2. **The reference** (`testutil/reference`), which lists every file and computes each folder from the whole list. Its
    sizes have to match GNU du's to the byte. It also computes `freed`.
 3. **duxt**, read from its JSON and its exit code. Its lines are also compared with du's own for some 60 command lines.
+
+For `duxt grew`, random trees are changed after a moment, with files unpacked with old times and files that only had
+their permissions changed, and the growth of every folder is compared with the reference's.
 
 Each case lists the faults it has to notice, such as a linked file counted twice, a mount crossed, or a name cut at a
 line break. The reference can make each of these mistakes, and the suite fails when a case does not notice one it lists.

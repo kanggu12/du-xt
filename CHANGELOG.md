@@ -13,6 +13,7 @@ that only fixes raises the patch number. Each release's section here is its rele
 - du's lines and its common options, for scripts and pipes.
 - `--json`, `--csv` and `--prom`.
 - `duxt check --max=SIZE` compares folders with a limit and ends with the exit code 3 when one is over it.
+- `duxt grew` shows what was made or written lately, from the times of the files, without an earlier scan.
 - `--time-limit` and Ctrl-C end a scan with what was measured until then. Sizes that are not exact are marked.
 
 [Unreleased]: https://github.com/kanggu12/du-xt/commits/main

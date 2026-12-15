@@ -19,8 +19,8 @@ $ duxt /srv
 
 ## Status
 
-In development, with no release yet. Measuring folders works on Linux. What is growing (`duxt now`) and what grew
-(`duxt grew`) are next.
+In development, with no release yet. Measuring folders and what grew lately work on Linux. What is growing right now
+(`duxt now`) is next.
 
 ## Build and use
 
@@ -30,6 +30,7 @@ Go (the version in `go.mod`), on Linux:
 make build                            # dist/duxt
 dist/duxt -x /                        # the root disk, without other disks mounted in it
 dist/duxt -sh /srv/*                  # as du -sh
+dist/duxt grew --since 7d /srv        # what was made or written in the last 7 days
 dist/duxt check --max=500G /srv       # exit code 3 when it is over the limit
 dist/duxt --json /srv                 # every folder, for a program; also --csv and --prom
 ```
