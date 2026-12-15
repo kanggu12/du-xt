@@ -217,25 +217,34 @@ func (m made) Read(at files.Place, skip files.Skip, each files.Each) (*files.Fol
 	return nil, nil
 }
 
+// TestTheFirstLevelsAreReadFirst takes folders from the list as one reader does. Below the
+// first levels the newest comes first, or the next one by its number when there is one reader.
 func TestTheFirstLevelsAreReadFirst(t *testing.T) {
-	m := made{folders: map[string][]string{
-		"":      {"a/", "b/"},
-		"a":     {"1/", "2/"},
-		"b":     {"3/"},
-		"a/1":   {"x/", "y/"},
-		"a/2":   {"z/"},
-		"b/3":   {"w/"},
-		"b/3/w": {"deep/"},
-	}}
-	var order []string
-	m.before = func(p string) error {
-		order = append(order, p)
-		return nil
+	folders := map[string][]job{}
+	for _, f := range []struct {
+		path   string
+		number uint64
+	}{
+		{"a", 9}, {"b", 8}, {"a/1", 7}, {"a/2", 6}, {"b/3", 5},
+		{"a/1/x", 40}, {"a/1/y", 20}, {"a/2/z", 30}, {"b/3/w", 10}, {"b/3/w/deep", 25},
+	} {
+		dir, name := path.Split(f.path)
+		dir = strings.TrimSuffix(dir, "/")
+		folders[dir] = append(folders[dir], job{depth: 1 + strings.Count(f.path, "/"), dir: dir, name: name, file: tree.File{Ino: f.number}})
 	}
-	run(t.Context(), "top", m.source(), Options{Readers: 1}, &Progress{})
-	want := []string{"", "a", "b", "a/1", "a/2", "b/3", "b/3/w", "b/3/w/deep", "a/2/z", "a/1/y", "a/1/x"}
-	if !slices.Equal(order, want) {
-		t.Errorf("read in the order %q, want %q", order, want)
+	for most, want := range map[int][]string{
+		0: {"", "a", "b", "a/1", "a/2", "b/3", "b/3/w", "b/3/w/deep", "a/2/z", "a/1/y", "a/1/x"},
+		1: {"", "a", "b", "a/1", "a/2", "b/3", "b/3/w", "a/1/y", "b/3/w/deep", "a/2/z", "a/1/x"},
+	} {
+		s := &scan{most: most}
+		s.ready.L = &s.mu
+		var order []string
+		for j, ok := s.next([]job{{}}, true); ok; j, ok = s.next(folders[j.path()], false) {
+			order = append(order, j.path())
+		}
+		if !slices.Equal(order, want) {
+			t.Errorf("at most %d: read in the order %q, want %q", most, order, want)
+		}
 	}
 }
 
@@ -666,5 +675,28 @@ func TestASlowDiskIsReadTheFasterWay(t *testing.T) {
 			// Nothing of the pace is left when the scan is over.
 			synctest.Wait()
 		})
+	}
+}
+
+// TestASweepGoesOneWay takes folders by their numbers from where the last one was, and starts
+// again at the lowest. Those that are found on the way join it where they belong.
+func TestASweepGoesOneWay(t *testing.T) {
+	var s sweep
+	add := func(numbers ...uint64) {
+		for _, n := range numbers {
+			s.add([]job{{file: tree.File{Ino: n}}})
+		}
+	}
+	add(50, 20, 90, 70)
+	var got []uint64
+	for len(s.ahead)+len(s.behind) > 0 {
+		n := s.next().file.Ino
+		got = append(got, n)
+		if len(got) == 2 {
+			add(60, 10, 50)
+		}
+	}
+	if want := []uint64{20, 50, 50, 60, 70, 90, 10}; !slices.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
 	}
 }

@@ -1,14 +1,16 @@
 package scan
 
 import (
+	"container/heap"
 	"slices"
 	"time"
 )
 
 // How a scan finds out that its disk is faster with one reader. A hard disk has one arm,
-// which many readers send back and forth: on a made-up one 16 readers took 63 s for what one
-// took 47 s for. Nothing says which disks are like that. Those of most virtual machines say
-// that they turn, and are far away from any arm. So a scan that is slow tries it.
+// which many readers send back and forth: on a made-up one 16 readers took 175 s for what one
+// took 33 s for, in the order of sweep. Nothing says which disks are like that. Those of most
+// virtual machines say that they turn, and are far away from any arm. So a scan that is slow
+// tries it.
 const (
 	// slow is the number of names a second below which a scan tries. An SSD with
 	// nothing in the cache gives a hundred times as many.
@@ -49,6 +51,14 @@ func (s *scan) pace(all <-chan struct{}, most func(int)) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.most = n
+		// The folders that wait change their order.
+		if n == 1 {
+			s.sweep.add(s.deep)
+			s.deep = nil
+		} else {
+			s.deep = append(append(s.deep, s.sweep.ahead...), s.sweep.behind...)
+			s.sweep = sweep{}
+		}
 		s.ready.Broadcast()
 	}
 	// try looks at many readers, at one, and at many again: a scan gets faster as it goes
@@ -96,3 +106,48 @@ func (s *scan) pace(all <-chan struct{}, most func(int)) {
 
 // many stands for all readers.
 const many = 2
+
+// sweep is the folders that wait for a single reader, taken by their inode numbers as an arm
+// passes over them. Filesystems put a folder near the place that its number stands for. ahead
+// are those from the last one on, and behind those for the next pass.
+type sweep struct {
+	ahead, behind byNumber
+	at            uint64
+}
+
+// add puts folders into the sweep.
+func (s *sweep) add(list []job) {
+	for _, j := range list {
+		if j.file.Ino >= s.at {
+			heap.Push(&s.ahead, j)
+		} else {
+			heap.Push(&s.behind, j)
+		}
+	}
+}
+
+// next takes the folder that comes next. There has to be one.
+func (s *sweep) next() job {
+	if len(s.ahead) == 0 {
+		s.ahead, s.behind = s.behind, s.ahead
+	}
+	j := heap.Pop(&s.ahead).(job)
+	s.at = j.file.Ino
+	return j
+}
+
+// byNumber is a heap of folders with the lowest inode number first.
+type byNumber []job
+
+func (h byNumber) Len() int           { return len(h) }
+func (h byNumber) Less(a, b int) bool { return h[a].file.Ino < h[b].file.Ino }
+func (h byNumber) Swap(a, b int)      { h[a], h[b] = h[b], h[a] }
+func (h *byNumber) Push(x any)        { *h = append(*h, x.(job)) }
+func (h *byNumber) Pop() any {
+	last := len(*h) - 1
+	j := (*h)[last]
+	// Nothing of it has to stay in memory.
+	(*h)[last] = job{}
+	*h = (*h)[:last]
+	return j
+}

@@ -267,6 +267,8 @@ type scan struct {
 	// that is stopped early has seen every large folder. Below them the newest
 	// comes first, which keeps the list short.
 	shallow, deep []job
+	// With one reader those below wait in sweep.
+	sweep sweep
 	// busy is how many readers are reading, and can still find folders.
 	// waiting is how many have nothing to do, running how many there are, and
 	// unused how many can still be started.
@@ -332,12 +334,12 @@ func (s *scan) read(ctx context.Context, src source) (done bool) {
 			// The last one ends the scan. Only a running reader starts another.
 			if s.running--; s.running == 0 {
 				// A scan that was stopped leaves folders that nobody reads.
-				for _, list := range [][]job{s.shallow, s.deep} {
+				for _, list := range [][]job{s.shallow, s.deep, s.sweep.ahead, s.sweep.behind} {
 					for _, j := range list {
 						j.in.Leave()
 					}
 				}
-				s.shallow, s.deep = nil, nil
+				s.shallow, s.deep, s.sweep = nil, nil, sweep{}
 				src.close()
 				close(all)
 			}
@@ -347,6 +349,10 @@ func (s *scan) read(ctx context.Context, src source) (done bool) {
 	// many folders given on a command line have none.
 	s.unused = n
 	s.mu.Lock()
+	// The only reader goes over the disk as one that is left alone does.
+	if n == 1 {
+		s.most = 1
+	}
 	s.start()
 	s.mu.Unlock()
 	if n > 1 && s.o.paced {
@@ -384,31 +390,37 @@ func (s *scan) next(found []job, first bool) (j job, ok bool) {
 		s.busy--
 	}
 	if len(found) > 0 {
-		if found[0].depth <= shallowTo {
+		switch {
+		case found[0].depth <= shallowTo:
 			s.shallow = append(s.shallow, found...)
-		} else {
+		case s.most == 1:
+			s.sweep.add(found)
+		default:
 			s.deep = append(s.deep, found...)
 		}
 	}
-	for !s.stopped.Load() && s.busy > 0 && (len(s.shallow) == 0 && len(s.deep) == 0 || s.most > 0 && s.busy >= s.most) {
+	for !s.stopped.Load() && s.busy > 0 && (s.pending() == 0 || s.most > 0 && s.busy >= s.most) {
 		s.waiting++
 		s.ready.Wait()
 		s.waiting--
 	}
-	if s.stopped.Load() || len(s.shallow)+len(s.deep) == 0 {
+	if s.stopped.Load() || s.pending() == 0 {
 		// The others can go home as well.
 		s.ready.Broadcast()
 		return job{}, false
 	}
-	if len(s.shallow) > 0 {
+	switch {
+	case len(s.shallow) > 0:
 		j, s.shallow = s.shallow[0], s.shallow[1:]
-	} else {
+	case s.most == 1:
+		j = s.sweep.next()
+	default:
 		last := len(s.deep) - 1
 		j, s.deep = s.deep[last], s.deep[:last]
 	}
 	s.busy++
 	// One more folder is for one more reader, which does the same for the next.
-	if len(s.shallow)+len(s.deep) > 0 && (s.most == 0 || s.busy < s.most) {
+	if s.pending() > 0 && (s.most == 0 || s.busy < s.most) {
 		if s.waiting > 0 {
 			s.ready.Signal()
 		} else if s.unused > 0 {
@@ -416,6 +428,11 @@ func (s *scan) next(found []job, first bool) (j job, ok bool) {
 		}
 	}
 	return j, true
+}
+
+// pending is how many folders wait to be read.
+func (s *scan) pending() int {
+	return len(s.shallow) + len(s.deep) + len(s.sweep.ahead) + len(s.sweep.behind)
 }
 
 // problem records what could not be measured.
