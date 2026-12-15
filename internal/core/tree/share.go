@@ -98,7 +98,7 @@ func (t *Tree) share() {
 
 // place adds one file at the spots where its names meet.
 func (t *Tree) place(spots []spot, f sharedFile) {
-	for _, s := range spots {
+	for i, s := range spots {
 		add := amount{disk: f.disk, apparent: f.length, inodes: 1}
 		if uint64(s.names) >= f.links {
 			add.freed = f.disk
@@ -114,7 +114,7 @@ func (t *Tree) place(spots []spot, f sharedFile) {
 			t.age(spots[s.up].node, f.ages.negated())
 		}
 		if t.files {
-			t.meetAt(spots, s, f)
+			t.meetAt(spots, i, f, add.freed)
 		}
 	}
 }
@@ -133,8 +133,15 @@ type meet struct {
 // folder's sum less the subfolders' is short by the file for each way but
 // one. At a spot with a name of the file right in it, the file is one of its
 // own files, and one way more is added back.
-func (t *Tree) meetAt(spots []spot, s spot, f sharedFile) {
-	// What the file is in a sum. The freed space is not in Files.
+//
+// freed is the space that the file gives back with the folder of the spot. It gives
+// that back with the folder's own files only when all of its names are among them.
+func (t *Tree) meetAt(spots []spot, i int, f sharedFile, freed int64) {
+	s := spots[i]
+	if freed > 0 && (!s.here || slices.ContainsFunc(spots, func(below spot) bool { return below.up == i })) {
+		t.meetAdd(s.node, amount{freed: -freed}, age{})
+	}
+	// What the file is in a sum.
 	one := amount{disk: f.disk, apparent: f.length, inodes: 1}
 	if s.up >= 0 {
 		// The way from this spot is one that arrives at the spot above.

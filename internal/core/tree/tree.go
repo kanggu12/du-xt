@@ -518,8 +518,8 @@ func (t *Tree) Sizes(id ID) Sizes {
 // Files is what the files right in a folder measure, its subfolders left out.
 // The folder's own blocks are in Disk, as in its sum, and it is not one of
 // the Inodes. A file with several links counts here when one of its names is
-// here. Freed is not told. Call it after Finish, on a tree made with
-// Options.Files.
+// here, and in Freed when all of them are. Call it after Finish, on a tree made
+// with Options.Files.
 //
 // A sum less a part is exact for the part only when nothing overflowed. Where
 // something in the folder could not be read, the files are at least what was.
@@ -531,6 +531,7 @@ func (t *Tree) Files(id ID) Sizes {
 	for c := range ID(n.count) {
 		kid := t.at(n.first + c)
 		own.disk -= kid.sum.disk
+		own.freed -= kid.sum.freed
 		own.apparent -= kid.sum.apparent
 		own.inodes -= kid.sum.inodes
 		over |= kid.over
@@ -538,6 +539,7 @@ func (t *Tree) Files(id ID) Sizes {
 	// Add back the files with several links that the subfolders took twice.
 	if m := t.meets[id]; m != nil {
 		own.disk += m.sum.disk
+		own.freed += m.sum.freed
 		own.apparent += m.sum.apparent
 		own.inodes += m.sum.inodes
 		over |= m.over
@@ -555,6 +557,7 @@ func (t *Tree) Files(id ID) Sizes {
 	return Sizes{
 		Disk:     size(own.disk, overDisk, oddDisk),
 		Apparent: size(own.apparent, overApparent, oddApparent),
+		Freed:    size(own.freed, overFreed, oddDisk),
 		Inodes:   size(own.inodes, overInodes, 0),
 	}
 }

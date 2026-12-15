@@ -225,9 +225,18 @@ func (m *model) own() (sum amount, made, written []int64) {
 	}
 	add(m.born, m.written, m.disk)
 	seen := map[[2]uint64]bool{}
+	names := map[[2]uint64]uint64{}
+	for _, e := range m.files {
+		names[[2]uint64{e.Dev, e.Ino}]++
+	}
+	sum.freed = m.disk
 	for _, e := range m.files {
 		if key := [2]uint64{e.Dev, e.Ino}; !seen[key] {
 			seen[key] = true
+			// It comes back when every name it has anywhere is here.
+			if names[key] >= e.Links {
+				sum.freed += e.Disk
+			}
 			sum.disk += e.Disk
 			sum.apparent += e.Length
 			sum.inodes++
@@ -249,8 +258,8 @@ func TestTheFilesOfEveryFolderAreItsOwn(t *testing.T) {
 		check = func(m *model) {
 			want, made, written := m.own()
 			got := tr.Files(m.id)
-			if got.Disk != ledger.Exactly(want.disk) || got.Apparent != ledger.Exactly(want.apparent) || got.Inodes != ledger.Exactly(want.inodes) {
-				t.Errorf("seed %d, folder %d: %v %v %v, want %d %d %d", seed, m.id, got.Disk, got.Apparent, got.Inodes, want.disk, want.apparent, want.inodes)
+			if got.Disk != ledger.Exactly(want.disk) || got.Apparent != ledger.Exactly(want.apparent) || got.Freed != ledger.Exactly(want.freed) || got.Inodes != ledger.Exactly(want.inodes) {
+				t.Errorf("seed %d, folder %d: %v %v %v %v, want %d %d %d %d", seed, m.id, got.Disk, got.Apparent, got.Freed, got.Inodes, want.disk, want.apparent, want.freed, want.inodes)
 			}
 			for i := range since {
 				g := tr.FilesGrew(m.id, i)
