@@ -129,6 +129,9 @@ At the end every file is looked up by its path once more. A file closed since th
 file that a program saved by moving a new one over it gives its path to the new one. A deleted file still held open has
 no path and keeps what the last look saw.
 
+A file written through an overlay filesystem, as in a Docker container, is open on the overlay and made on the disk in
+the overlay's upper folder, where the events name it. duxt counts it as the file in the upper folder, so it is one file.
+
 The filesystem's used space is read before the first look and after the last, so what is written in between can only go
 unexplained, and nothing counts twice.
 
@@ -151,8 +154,9 @@ Each case lists the faults it has to notice, such as a linked file counted twice
 line break. The reference can make each of these mistakes, and the suite fails when a case does not notice one it lists.
 
 For `duxt now`, a tmpfs in a mount namespace of its own, which nothing else writes to, is watched while files are
-written, held after they are deleted, made, moved into place and written again. The files have to explain what the
-filesystem grew: to the byte with the open files alone, and within their ranges with fanotify as well.
+written, held after they are deleted, made, moved into place, written again, and written through an overlay mounted on
+it. The files have to explain what the filesystem grew: to the byte with the open files alone, and within their ranges
+with fanotify as well.
 
 Cases with a mount run in a mount namespace of their own. The case with a closed folder runs as a user without root's
 rights. With `COMPARE_ALL=1`, as in CI, a case that cannot run is a failure.

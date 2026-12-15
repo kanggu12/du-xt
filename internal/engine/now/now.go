@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -119,6 +120,9 @@ type seen struct {
 	// born is when it was made, or 0 where that is not recorded.
 	born  int64
 	links uint64
+	// upper is where a file written through an overlay filesystem is on the
+	// disk itself, or "".
+	upper string
 	// writers wrote to it or hold it open for that, and readers only read.
 	writers, readers []Proc
 }
@@ -185,6 +189,10 @@ func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, err
 	}
 	files := map[key]*seen{}
 	names := map[int]string{}
+	// uppers are the files of overlay filesystems found in their upper
+	// folders, by the key of the overlay. A file is looked up there once: one
+	// deleted later is no longer there, and is still the same file.
+	uppers := map[key]upper{}
 	look := func(first bool) error {
 		opens, refused, err := procs.Scan(disk.Holds)
 		if err != nil {
@@ -196,9 +204,19 @@ func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, err
 		}
 		for _, op := range opens {
 			k := key{op.Dev, op.Ino}
+			// The events name a file written through an overlay by its
+			// place on the disk, so it is counted as that file.
+			up, ok := uppers[k]
+			if !ok {
+				up = inUpper(disk, op)
+				uppers[k] = up
+			}
+			if up.path != "" {
+				k = up.key
+			}
 			s := files[k]
 			if s == nil {
-				s = &seen{first: op.Disk, atStart: first, born: op.Born}
+				s = &seen{first: op.Disk, atStart: first, born: op.Born, upper: up.path}
 				files[k] = s
 			}
 			s.path, s.contained, s.last, s.links, s.present = op.Path, op.Contained, op.Disk, op.Links, true
@@ -330,8 +348,43 @@ func (r *Result) add(files map[key]*seen, changes map[string]*fanwatch.Change, s
 	slices.SortFunc(r.Held, func(a, b File) int { return cmp.Or(cmp.Compare(b.Disk, a.Disk), cmp.Compare(a.Path, b.Path)) })
 }
 
-// statPath looks a file up by the path its program sees.
+// upper is a file of an overlay filesystem in its upper folder.
+type upper struct {
+	path string
+	key  key
+}
+
+// inUpper finds a file of an overlay filesystem in its upper folder. The path is
+// empty for a file of the disk itself, and for one that the upper folder does not
+// have, which was only read.
+func inUpper(disk mounts.Disk, op procs.Open) upper {
+	o, ok := disk.Overlay(op.Dev)
+	if !ok {
+		return upper{}
+	}
+	var rel string
+	switch {
+	// Docker's containers have the overlay as their root.
+	case op.Contained:
+		rel = op.Path
+	case strings.HasPrefix(op.Path, o.Merged+"/"):
+		rel = strings.TrimPrefix(op.Path, o.Merged)
+	default:
+		return upper{}
+	}
+	f, ok := stat(o.Upper + rel)
+	if !ok {
+		return upper{}
+	}
+	return upper{o.Upper + rel, f.key}
+}
+
+// statPath looks a file up by the path its program sees, or the one in the upper
+// folder of its overlay.
 func statPath(s *seen) (found, bool) {
+	if s.upper != "" {
+		return stat(s.upper)
+	}
 	if !s.contained {
 		return stat(s.path)
 	}

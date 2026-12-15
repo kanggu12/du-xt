@@ -45,8 +45,8 @@ func Find(path string) (Disk, error) {
 		}
 		// A container writes its changes into the upper folder.
 		var up unix.Stat_t
-		if unix.Stat(upper, &up) == nil && up.Dev == d.Dev {
-			d.Overlays = append(d.Overlays, m.dev)
+		if unix.Stat(unescape(upper), &up) == nil && up.Dev == d.Dev {
+			d.Overlays = append(d.Overlays, Overlay{Dev: m.dev, Merged: m.point, Upper: unescape(upper)})
 		}
 	}
 	return d, nil

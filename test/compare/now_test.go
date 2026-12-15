@@ -188,4 +188,30 @@ func TestDuxtNowExplainsWhatTheDiskGrew(t *testing.T) {
 	if n := len(r.Files); n != 45 || r.Gone != 1 {
 		t.Errorf("%d files grew, want 45; %d deleted, want 1", n, r.Gone)
 	}
+
+	// A file written through an overlay, as in a container, is seen open on
+	// the overlay and made in its upper folder on the disk, and is one file.
+	for _, d := range []string{"lower", "upper", "work", "merged"} {
+		if err := os.Mkdir(filepath.Join(dir, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	merged := filepath.Join(dir, "merged")
+	options := fmt.Sprintf("lowerdir=%s/lower,upperdir=%s/upper,workdir=%s/work", dir, dir, dir)
+	if err := syscall.Mount("overlay", merged, "overlay", 0, options); err != nil {
+		t.Skipf("no overlay: %v", err)
+	}
+	t.Cleanup(func() { syscall.Unmount(merged, 0) })
+	inside := openToWrite(t, filepath.Join(merged, "inside"))
+	inside.add(t, 10_000)
+	r = watchWhile(t, dir, now.Options{}, func() {
+		inside.add(t, 100_000)
+		if err := os.WriteFile(filepath.Join(merged, "closed"), make([]byte, 50_000), 0o600); err != nil {
+			t.Error(err)
+		}
+	})
+	explained(t, r, true)
+	if len(r.Files) != 2 {
+		t.Errorf("%d files grew, want 2", len(r.Files))
+	}
 }

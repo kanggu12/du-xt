@@ -10,22 +10,35 @@ type Disk struct {
 	// Mount is where it is mounted, and Source and Type are what the mount
 	// table says of it. They are empty when the table cannot be read.
 	Mount, Source, Type string
-	// Overlays are the devices of overlay filesystems that keep their changes
-	// on this one, as containers do. Their files take its space.
-	Overlays []uint64
+	// Overlays are the overlay filesystems that keep their changes on this
+	// one, as containers do. Their files take its space.
+	Overlays []Overlay
+}
+
+// Overlay is an overlay filesystem whose changes are on another one.
+type Overlay struct {
+	// Dev is its device number.
+	Dev uint64
+	// Merged is where it is mounted, and Upper the folder that holds what was
+	// written to it. A file written in Merged is the same file in Upper.
+	Merged, Upper string
 }
 
 // Holds reports whether a file on device dev takes this filesystem's space.
 func (d Disk) Holds(dev uint64) bool {
-	if dev == d.Dev {
-		return true
-	}
+	_, ok := d.Overlay(dev)
+	return dev == d.Dev || ok
+}
+
+// Overlay is the overlay filesystem with device dev, if its changes are on this
+// one.
+func (d Disk) Overlay(dev uint64) (Overlay, bool) {
 	for _, o := range d.Overlays {
-		if dev == o {
-			return true
+		if o.Dev == dev {
+			return o, true
 		}
 	}
-	return false
+	return Overlay{}, false
 }
 
 // Usage is how full a filesystem is.
