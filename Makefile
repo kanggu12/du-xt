@@ -12,7 +12,7 @@ PKGS := ./cmd/... ./internal/... ./test/...
 build:
 	CGO_ENABLED=0 go build -trimpath -o dist/duxt ./cmd/duxt
 
-## check: everything CI checks
+## check: the checks CI runs first; it then runs compare, fuzz and vuln
 check: fmt vet lint test
 
 fmt:
@@ -56,8 +56,12 @@ badges:
 	sh scripts/badges.sh
 
 ## snapshot: a local release build in dist/, as the release workflow makes it
+# goreleaser needs a newer Go than duxt. Run with go run, it would pass that Go
+# on to the build of duxt, so it is installed on its own first and duxt is
+# built with the Go this repository asks for, as in CI.
 snapshot:
-	go run github.com/goreleaser/goreleaser/v2@v2.19.0 release --snapshot --clean --config .github/goreleaser.yaml
+	GOBIN=$(CURDIR)/build/tools go install github.com/goreleaser/goreleaser/v2@v2.19.0
+	build/tools/goreleaser release --snapshot --clean --config .github/goreleaser.yaml
 
 clean:
 	rm -rf dist build
