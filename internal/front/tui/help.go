@@ -18,12 +18,13 @@ import (
 // wider than tall to look round.
 const logoW, logoH = 13, 12
 
-// bigLogo is the chip drawn large: a disk three quarters full. The free
-// quarter is a quiet color: at this size a filled quarter reads better than
-// the chip's outline.
+// bigLogo is the chip drawn large: a disk three quarters full, in the colors
+// of the bars. The half is what was there, the quarter in the color of new
+// space what is new, and the quiet quarter what is free: at this size a filled
+// one reads better than an outline.
 func (t Theme) bigLogo() []string {
-	// Each pixel is 0 for nothing, 1 for the free quarter, 2 for the full
-	// part.
+	// Each pixel is 0 for nothing, 1 for the free quarter, 2 for the new one,
+	// and 3 for the half that was there.
 	px := make([][]int, logoH)
 	rx, ry := float64(logoW)/2, float64(logoH)/2
 	for y := range px {
@@ -32,14 +33,16 @@ func (t Theme) bigLogo() []string {
 			dx, dy := float64(x)+0.5-rx, float64(y)+0.5-ry
 			switch {
 			case math.Hypot(dx/rx, dy/ry) > 1:
-			case dx >= 0 || dy >= 0:
+			case dx >= 0:
+				px[y][x] = 3
+			case dy >= 0:
 				px[y][x] = 2
 			default:
 				px[y][x] = 1
 			}
 		}
 	}
-	colors := []color.Color{nil, t.Rule, t.Mark}
+	colors := []color.Color{nil, t.Rule, t.Mark, t.Ink}
 	lines := make([]string, logoH/2)
 	for row := range lines {
 		var b strings.Builder
