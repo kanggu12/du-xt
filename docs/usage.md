@@ -7,6 +7,7 @@
 - [What grows now](#what-grows-now)
 - [What grew](#what-grew)
 - [Saved scans](#saved-scans)
+- [Owners](#owners)
 - [A limit for scripts](#a-limit-for-scripts)
 - [Exit codes](#exit-codes)
 - [JSON](#json)
@@ -204,6 +205,23 @@ others a moved folder is gone from one place and new in the other.
 
 A saved scan that was damaged or cut short is refused before anything is shown.
 
+## Owners
+
+`duxt by owner folder` adds up what each user has in it, and `duxt by group folder` what each group has:
+
+```
+$ duxt by owner /srv
+ DISK  LENGTH   ITEMS                         OWNER
+ 182G    181G  92,228                         /srv
+ 120G    119G   1,204  ███████████░░░░░  66%  backup
+44.1G   43.9G  91,022  ████░░░░░░░░░░░░  24%  git
+18.0G   18.0G       2  ██░░░░░░░░░░░░░░  10%  1003
+```
+
+A file with several names counts once, so the owners together have what the folder has. The names come from
+`/etc/passwd` and `/etc/group`, and then from `getent`, which knows the users of a directory such as LDAP. An owner
+without a name, as 1003 here, is shown by its number. The scan takes the same options as `duxt folder`.
+
 ## A limit for scripts
 
 ```sh
@@ -281,6 +299,9 @@ first lines of the table.
   when the kernel dropped events, and `gone` is how many older files were deleted. `complete` is false when `refused` or
   `lost` say part of it was missed.
 
+`duxt by owner --json` and `duxt by group --json` write `by`, which is `owner` or `group`, and `owners`, the most
+space first, each with `id`, `name` (`null` without one), and `disk`, `apparent` and `inodes` as ranges.
+
 `duxt diff --json` writes one object for the comparison, with `before` and `after`, each with its `at` and `complete`,
 and the folders that changed. Each has `path`, `was` and `is` for whether it was there in each scan, `before` and
 `after` with the four sizes as ranges, and `grew`, the change of the space on disk. A moved folder has `from`, its path
@@ -293,7 +314,8 @@ before.
 `--csv` writes the columns `path`, `path_base64`, `disk`, `apparent`, `freed`, `inodes` and `at_least_because`. The sizes
 are the least they can be when the last column names a reason. With `duxt grew` the columns are `path`, `path_base64`,
 `new`, `written`, `disk` and `at_least_because`, and with `duxt diff` they are `path`, `path_base64`, `before`, `after`,
-`change`, `state` (`changed`, `new`, `gone` or `moved`), `from` and `at_least_because`.
+`change`, `state` (`changed`, `new`, `gone` or `moved`), `from` and `at_least_because`. With `duxt by` they are `path`,
+`path_base64`, `id`, `name`, `disk`, `apparent`, `inodes` and `at_least_because`.
 
 `--prom` writes metrics for node_exporter's textfile collector, for the folders given and with `-d` for those below:
 

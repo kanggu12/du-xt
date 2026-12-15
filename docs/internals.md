@@ -25,6 +25,7 @@ The packages are in layers, and a package imports from its own layer and the one
 | | `procs` | the files that programs hold open |
 | | `fanwatch` | the files made, written, moved and deleted on a filesystem, with fanotify |
 | | `mounts` | the filesystem that holds a folder, and how full it is |
+| | `accounts` | the names of users and groups |
 | core | `tree` | the folders of a scan and their sums; no I/O, like all of core |
 | | `ledger` | sizes as ranges, and the comparison with what the filesystem reports |
 | | `pattern` | `--exclude` |
@@ -105,6 +106,12 @@ They add up from the folders below, and files with several names are placed as t
 The growth since a moment is then a sum over the periods after it, for any of the moments without a new scan. Where a
 filesystem does not record when files were made, the last change of a file's information stands in for its last write:
 a file unpacked with an old time of writing changed it when it was made.
+
+### Owners
+
+For `duxt by` the tree also adds up what each owner or group has in the whole scan. Sums for each folder would take
+memory for every folder and owner. A reader collects the owners of one folder in a short list, and adds it to the tree's
+sums when it fills the folder. A file with several names is added once, for its owner, when the names are counted.
 
 ### What is missing
 

@@ -18,6 +18,7 @@ that only fixes raises the patch number. Each release's section here is its rele
 - `duxt grew` shows what was made or written lately, from the times of the files, without an earlier scan.
 - `duxt save` keeps the size of every folder, and `duxt diff` shows what changed since, to the byte, with the folders
   that were made, deleted or moved.
+- `duxt by owner` and `duxt by group` show what each user or group has, with the names from the system's directory.
 - `--time-limit` and Ctrl-C end a scan with what was measured until then. Sizes that are not exact are marked.
 
 [Unreleased]: https://github.com/kanggu12/du-xt/commits/main
