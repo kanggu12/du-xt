@@ -6,7 +6,7 @@ GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.9.0
 # The project's own packages, without the ones in ignored folders.
 PKGS := ./cmd/... ./internal/... ./test/...
 
-.PHONY: build check fmt vet lint test compare vuln fuzz notices badges snapshot clean
+.PHONY: build check fmt vet lint test throwaway compare vuln fuzz notices badges snapshot clean
 
 ## build: the binary, in dist/
 build:
@@ -22,6 +22,7 @@ fmt:
 # name or a build tag.
 vet:
 	go vet $(PKGS)
+	go vet -tags throwaway $(PKGS)
 	GOOS=darwin go vet $(PKGS)
 	GOOS=windows go vet $(PKGS)
 	# A 32-bit machine has no release, but go install builds there too.
@@ -29,10 +30,15 @@ vet:
 
 lint:
 	go run $(STATICCHECK) $(PKGS)
+	go run $(STATICCHECK) -tags throwaway $(PKGS)
 	shellcheck scripts/*.sh
 
 test:
 	go test -race -count=1 $(PKGS)
+
+## throwaway: the tests that delete files, on a copy in a container that is gone after. `make test` leaves them out
+throwaway:
+	sh scripts/throwaway.sh
 
 ## compare: duxt with GNU du and the reference, on folders that tools have measured wrong
 compare: build

@@ -1,0 +1,28 @@
+#!/bin/sh
+# Run a command on a copy of this repository, in a container that is gone after. For
+# everything that deletes files: a fault then reaches the copy and nothing else.
+#
+#   scripts/throwaway.sh                         the tests that delete
+#   scripts/throwaway.sh go test ./internal/...  any other command
+#   scripts/throwaway.sh python3 _work/tools/mutate.py   changes that a test has to notice
+#
+# The container gets no folder of this machine, not even to read, and no more rights than
+# Docker gives by itself. So the tests that mount something are skipped in it; CI runs them.
+# What Go fetched stays in the volumes duxt-go-mod and duxt-go-cache.
+set -eu
+cd "$(dirname "$0")/.."
+[ $# -gt 0 ] || set -- go test -race -count=1 -tags throwaway ./internal/machine/files
+version=$(sed -n 's/^toolchain go//p' go.mod)
+files=$(mktemp)
+trap 'rm -f "$files"' EXIT
+# The files as they are now, also those not yet added, and the local tools. What was deleted
+# and not yet committed is left out.
+{
+  git ls-files -co --exclude-standard
+  for d in _work/tools _work/mut; do if [ -d $d ]; then find $d -type f; fi; done
+} | while IFS= read -r f; do if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\n' "$f"; fi; done > "$files"
+tar -c -T "$files" | docker run --rm -i \
+  --security-opt no-new-privileges --memory 8g --pids-limit 4096 \
+  -v duxt-go-mod:/go/pkg/mod -v duxt-go-cache:/root/.cache -e DUXT_THROWAWAY=1 \
+  "golang:$version-bookworm" \
+  sh -c 'mkdir /src && cd /src && tar -x && git init -q . && exec "$@"' sh "$@"
