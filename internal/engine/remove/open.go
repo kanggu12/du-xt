@@ -13,10 +13,11 @@ import (
 
 // Program has files open.
 type Program struct {
+	// PID is 0 for a disk such as loop0, whose content is a file. The kernel holds it.
 	PID int
 	// Name is empty when it ended before it was looked up.
 	Name string
-	// Files is how many it has open.
+	// Files is how many it has open, or runs from.
 	Files int
 }
 
@@ -47,13 +48,25 @@ func (p *Plan) opens(each func(it *Item, path string, o procs.Open)) (unseen int
 	if len(going) == 0 {
 		return 0
 	}
-	list, unseen, err := procs.NewScanner(func(m mounts.Mount) bool {
+	programs := procs.NewScanner(func(m mounts.Mount) bool {
 		return slices.ContainsFunc(p.Disks, func(d *Disk) bool { return d.Holds(m) })
-	}).Scan()
+	})
+	list, unseen, err := programs.Scan()
 	if err != nil {
 		return 0
 	}
-	for _, o := range list {
+	// One that a program has open and in its memory is one file.
+	type use struct {
+		pid  int
+		file openFile
+	}
+	told := map[use]bool{}
+	for _, o := range append(list, programs.Mapped()...) {
+		u := use{o.PID, openFile{tree.File{Dev: o.Dev, Ino: o.Ino}, o.Born}}
+		if told[u] {
+			continue
+		}
+		told[u] = true
 		for _, path := range p.places(o) {
 			if in := within(path, going); in != "" {
 				each(items[in], path, o)
@@ -108,6 +121,13 @@ func (p *Plan) programs() {
 	for u, n := range count {
 		u.it.Programs = append(u.it.Programs, Program{u.pid, procs.Name(u.pid), n})
 	}
+	for name, path := range procs.Loops() {
+		for _, it := range p.Items {
+			if it.Goes() && within(path, map[string]bool{it.Path: true}) != "" {
+				it.Programs = append(it.Programs, Program{Name: name, Files: 1})
+			}
+		}
+	}
 	for _, it := range p.Items {
 		sortPrograms(it.Programs)
 	}
@@ -115,7 +135,9 @@ func (p *Plan) programs() {
 
 // sortPrograms puts those with the most files first.
 func sortPrograms(list []Program) {
-	slices.SortFunc(list, func(a, b Program) int { return cmp.Or(cmp.Compare(b.Files, a.Files), cmp.Compare(a.PID, b.PID)) })
+	slices.SortFunc(list, func(a, b Program) int {
+		return cmp.Or(cmp.Compare(b.Files, a.Files), cmp.Compare(a.PID, b.PID), cmp.Compare(a.Name, b.Name))
+	})
 }
 
 // held finds the files that this deletion deleted and that are still open.
@@ -131,11 +153,7 @@ func (p *Plan) held() []Held {
 			h = &Held{Path: path, Disk: o.Disk}
 			found[f] = h
 		}
-		if i := slices.IndexFunc(h.By, func(q Program) bool { return q.PID == o.PID }); i >= 0 {
-			h.By[i].Files++
-		} else {
-			h.By = append(h.By, Program{o.PID, procs.Name(o.PID), 1})
-		}
+		h.By = append(h.By, Program{o.PID, procs.Name(o.PID), 1})
 	})
 	list := make([]Held, 0, len(found))
 	for h := range maps.Values(found) {

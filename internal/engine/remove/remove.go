@@ -46,7 +46,11 @@ type Item struct {
 	// Unread is how many folders in it could not be read, or not whole. They stay, as far as
 	// they have something in them.
 	Unread int
-	// Programs have files in it open, the most first.
+	// Fixed is how many files and folders in it this user cannot delete, and FixedAt where the
+	// first of them is, or the folder that has it. They stay, and the folders they are in.
+	Fixed   int
+	FixedAt string
+	// Programs have files in it open, or run from it, the most first.
 	Programs []Program
 	// Err is why it stays, and Where the place that is the reason, if that is in it. Err is
 	// nil for one that will be deleted.
@@ -64,6 +68,9 @@ type Item struct {
 // Goes reports whether Delete deletes it by itself.
 func (i *Item) Goes() bool { return i.Err == nil && i.In == "" }
 
+// Part reports whether something in it is known to stay when it is deleted.
+func (i *Item) Part() bool { return i.Goes() && i.Unread+i.Fixed > 0 }
+
 // Disk is a filesystem that something is deleted from.
 type Disk struct {
 	mounts.Disk
@@ -72,6 +79,20 @@ type Disk struct {
 	// Freed is what comes back, all that goes taken together: a file with two names in two
 	// folders gives its space back when both go.
 	Freed ledger.Bytes
+	// part is set when something in what goes is known to stay.
+	part bool
+}
+
+// Back is what comes back on the disk, as far as that is known. most is set when it can be less:
+// something in a folder stays, or files share their space with a copy or a snapshot.
+func (d *Disk) Back() (size ledger.Bytes, most bool) {
+	if d.part {
+		// What was not read stays, and does not come back.
+		n, _ := d.Freed.Min()
+		return ledger.Exactly(max(n, 0)), true
+	}
+	_, exact := d.Freed.Exact()
+	return d.Freed, exact && d.Shares()
 }
 
 // Plan is what will be deleted.
@@ -91,6 +112,10 @@ type Plan struct {
 
 // Options say how to look.
 type Options struct {
+	// Top is a folder that all paths are in, as that of the screen. Below it no link is
+	// followed then: a folder on the way to a path can have been replaced by one since the path
+	// was found.
+	Top string
 	// Readers is how many folders are read at once, or 0 for as many as a scan takes.
 	Readers int
 }
@@ -106,7 +131,7 @@ func Look(ctx context.Context, paths []string, o Options, p *scan.Progress) (*Pl
 	plan := &Plan{At: time.Now()}
 	needed := needed()
 	for _, path := range paths {
-		plan.Items = append(plan.Items, aim(path, needed))
+		plan.Items = append(plan.Items, aim(path, o.Top, needed))
 	}
 	// What is above comes first, so that it is known whether it goes when one in it is
 	// looked at.
@@ -121,7 +146,7 @@ func Look(ctx context.Context, paths []string, o Options, p *scan.Progress) (*Pl
 		if it.In = within(it.Path, going); it.In != "" {
 			continue
 		}
-		if it.measure(ctx, table, o, p); ctx.Err() != nil {
+		if it.measure(ctx, table, needed, o, p); ctx.Err() != nil {
 			plan.Close()
 			return nil, ctx.Err()
 		}
@@ -138,10 +163,19 @@ func Look(ctx context.Context, paths []string, o Options, p *scan.Progress) (*Pl
 }
 
 // aim finds one that was asked for.
-func aim(path string, needed map[tree.File]error) *Item {
+func aim(path, top string, needed map[tree.File]error) *Item {
 	it := &Item{Given: path, Path: path}
+	// The root has no name at all.
+	if path != "" && strings.Trim(path, "/") == "" {
+		it.Err = ErrSystem
+		return it
+	}
 	dir, name := split(path)
-	if it.target, it.Err = files.Aim(dir, []string{name}); it.Err != nil {
+	names := []string{name}
+	if rest, ok := strings.CutPrefix(path, strings.TrimSuffix(top, "/")+"/"); ok && top != "" && rest != "" {
+		dir, names = top, strings.Split(rest, "/")
+	}
+	if it.target, it.Err = files.Aim(dir, names); it.Err != nil {
 		return it
 	}
 	e := it.target.Entry
@@ -159,7 +193,10 @@ func aim(path string, needed map[tree.File]error) *Item {
 		it.Path, it.Err = path, files.ErrMoved
 		return it
 	}
-	it.Err = needed[e.File()]
+	if it.Err = needed[e.File()]; it.Err == nil {
+		// The list shows the path, and the path has to be that of what goes.
+		it.Err = it.target.Seen()
+	}
 	return it
 }
 
@@ -192,7 +229,7 @@ func within(path string, others map[string]bool) string {
 }
 
 // measure finds out what is in it, and whether it can go as a whole.
-func (it *Item) measure(ctx context.Context, table []mounts.Mount, o Options, p *scan.Progress) {
+func (it *Item) measure(ctx context.Context, table []mounts.Mount, needed map[tree.File]error, o Options, p *scan.Progress) {
 	e := it.target.Entry
 	if points := mounts.Shown(table, it.target.Mount(), it.Path); len(points) > 0 {
 		it.Err, it.Where = ErrShown, points[0]
@@ -214,7 +251,7 @@ func (it *Item) measure(ctx context.Context, table []mounts.Mount, o Options, p 
 		return
 	}
 	// Everything counts, whatever the screen or a command leaves out.
-	r, err := scan.Run(ctx, it.Path, scan.Options{Options: files.Options{OneFilesystem: true, Times: true}, Readers: o.Readers, Linked: true}, p)
+	r, err := scan.Run(ctx, it.Path, scan.Options{Options: files.Options{OneFilesystem: true, Times: true, Rights: true}, Readers: o.Readers, Linked: true, Others: met(needed)}, p)
 	switch {
 	case err != nil:
 		it.Err = err
@@ -236,6 +273,13 @@ func (it *Item) measure(ctx context.Context, table []mounts.Mount, o Options, p 
 		it.Err, it.Where = files.ErrMounted, scan.Join(it.Path, pathOf(r.Tree, slices.Min(slices.Collect(maps.Keys(r.Elsewhere)))))
 		return
 	}
+	// The table of mounts told of those that are shown elsewhere. This is by what they are,
+	// whatever the table says.
+	if len(r.Met) > 0 {
+		it.Err = needed[r.Met[0]]
+		return
+	}
+	it.Fixed, it.FixedAt = r.Fixed, r.FixedAt
 	it.Sizes, it.linked, it.Written = r.Tree.Sizes(tree.Top), r.Tree.Linked(), moment(r.Tree.Newest())
 	it.Unread = r.More
 	for _, at := range r.Problems {
@@ -244,6 +288,15 @@ func (it *Item) measure(ctx context.Context, table []mounts.Mount, o Options, p 
 			it.Unread++
 		}
 	}
+}
+
+// met are the folders a scan has to look out for.
+func met(needed map[tree.File]error) map[tree.File]bool {
+	others := make(map[tree.File]bool, len(needed))
+	for f := range needed {
+		others[f] = true
+	}
+	return others
 }
 
 // pathOf is the path of a folder from the top of a tree.
@@ -289,16 +342,23 @@ func (p *Plan) diskOf(dir string, known map[string]*Disk) (*Disk, error) {
 }
 
 // Drop takes an item out of the plan, with those that are in it: they were looked at as a
-// part of it only. It stays where it is.
-func (p *Plan) Drop(it *Item) {
+// part of it only. One that is in another takes that one out as well, as it would be deleted with
+// it. What is taken out stays where it is, and is returned.
+func (p *Plan) Drop(it *Item) (out []*Item) {
+	over := it.Path
+	if it.In != "" {
+		over = it.In
+	}
 	p.Items = slices.DeleteFunc(p.Items, func(other *Item) bool {
-		if other != it && (other.In == "" || other.In != it.Path) {
+		if other != it && (other.Err != nil || other.Path != over && other.In != over) {
 			return false
 		}
 		other.close()
+		out = append(out, other)
 		return true
 	})
 	p.sum()
+	return out
 }
 
 // MadeUp is a plan to look at, as of a computer that is not there. It has nothing that could
@@ -316,7 +376,7 @@ func MadeUp(items []*Item, d mounts.Disk, before mounts.Usage, at time.Time) *Pl
 // sum adds up what comes back on each disk.
 func (p *Plan) sum() {
 	for _, d := range p.Disks {
-		d.Freed = ledger.Bytes{}
+		d.Freed, d.part = ledger.Bytes{}, false
 	}
 	// names counts those that go of each file with several.
 	names := map[tree.File]uint64{}
@@ -325,6 +385,7 @@ func (p *Plan) sum() {
 			continue
 		}
 		it.disk.Freed = it.disk.Freed.Plus(it.Sizes.Freed)
+		it.disk.part = it.disk.part || it.Part()
 		for _, l := range it.linked {
 			// Alone in here with all of its names, it is in the sum already.
 			if l.Names >= l.Links {

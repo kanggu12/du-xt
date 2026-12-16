@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -16,8 +18,10 @@ import (
 	"time"
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
+	"github.com/kanggu12/du-xt/internal/core/tree"
 	"github.com/kanggu12/du-xt/internal/engine/scan"
 	"github.com/kanggu12/du-xt/internal/machine/files"
+	"github.com/kanggu12/du-xt/internal/machine/mounts"
 	"github.com/kanggu12/du-xt/internal/testutil/apart"
 	"github.com/kanggu12/du-xt/internal/testutil/fstree"
 )
@@ -167,10 +171,15 @@ func TestOneCanBeTakenOut(t *testing.T) {
 	p := look(t, tr, "a", "b", "a/in", "c")
 	want := p.Items[1].Sizes.Freed.Plus(p.Items[3].Sizes.Freed)
 	all := p.Freed()
-	p.Drop(p.Items[0])
+	out := p.Drop(p.Items[0])
 	// What was in it goes with it, and the file that both had has a name left.
-	if len(p.Items) != 2 || p.Freed() != want || all == want {
+	if len(p.Items) != 2 || len(out) != 2 || p.Freed() != want || all == want {
 		t.Fatalf("%d items, %v of %v comes back, want %v", len(p.Items), p.Freed(), all, want)
+	}
+	// One that would go with another is out only when that one is too.
+	q := look(t, tr, "a", "b", "a/in", "a/one")
+	if out := q.Drop(q.Items[2]); len(out) != 3 || len(q.Items) != 1 || q.Items[0].Path != filepath.Join(tr.Path, "b") {
+		t.Fatalf("took %d out, and %d are left", len(out), len(q.Items))
 	}
 	if r := p.Delete(t.Context(), &Progress{}); !r.Whole() || len(r.Gone) != 2 {
 		t.Errorf("%+v", r)
@@ -211,7 +220,7 @@ func TestWhatTheSystemNeedsIsRefused(t *testing.T) {
 	t.Setenv("HOME", filepath.Join(tr.Path, "home/me"))
 	for path, want := range map[string]error{
 		"/usr": ErrSystem, "/usr/": ErrSystem, "/etc": ErrSystem, "/bin": ErrSystem, "/var/lib": ErrSystem, "/home": ErrSystem, "/usr/bin/../lib": ErrSystem,
-		"/": files.ErrNoName, ".": files.ErrNoName, "..": files.ErrNoName, "/usr/..": files.ErrNoName, "": files.ErrNoName, "//": files.ErrNoName,
+		"/": ErrSystem, "//": ErrSystem, ".": files.ErrNoName, "..": files.ErrNoName, "/usr/..": files.ErrNoName, "": files.ErrNoName,
 		// The kernel has these as mounts.
 		"/proc": files.ErrMounted, "/sys": files.ErrMounted,
 		filepath.Join(tr.Path, "home"):        ErrHome,
@@ -427,13 +436,13 @@ func TestAnotherOneIsNotDeleted(t *testing.T) {
 func TestOnlyTheOneThatWasFoundIsMeasured(t *testing.T) {
 	tr := fstree.New(t)
 	tr.File("a/old", 1)
-	it := aim(filepath.Join(tr.Path, "a"), nil)
+	it := aim(filepath.Join(tr.Path, "a"), "", nil)
 	defer it.close()
 	if err := os.Rename(filepath.Join(tr.Path, "a"), filepath.Join(tr.Path, "moved")); err != nil {
 		t.Fatal(err)
 	}
 	tr.File("a/new", 1)
-	if it.measure(t.Context(), nil, Options{}, &scan.Progress{}); it.Err != files.ErrAnother {
+	if it.measure(t.Context(), nil, nil, Options{}, &scan.Progress{}); it.Err != files.ErrAnother {
 		t.Errorf("%v, %+v", it.Err, it.Sizes)
 	}
 }
@@ -446,6 +455,24 @@ func TestProgramsAreSeen(t *testing.T) {
 	tr.File("it/other", 10)
 	tr.File("it/before", 100_000)
 	tr.File("beside", 10)
+	// A program that runs from it has it open no more.
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(sleep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := filepath.Join(tr.Path, "it/runs")
+	if err := os.WriteFile(runs, b, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	program := exec.Command(runs, "600")
+	if err := program.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { program.Process.Kill(); program.Wait() }()
 	open := func(name string) *os.File {
 		f, err := os.Open(filepath.Join(tr.Path, name))
 		if err != nil {
@@ -463,12 +490,15 @@ func TestProgramsAreSeen(t *testing.T) {
 	}
 	p := look(t, tr, "it")
 	by := p.Items[0].Programs
-	if len(by) != 1 || by[0].PID != os.Getpid() || by[0].Files != 2 || by[0].Name == "" {
+	if len(by) != 2 || by[0].PID != os.Getpid() || by[0].Files != 2 || by[0].Name == "" || by[1].PID != program.Process.Pid || by[1].Files != 1 || by[1].Name != "runs" {
 		t.Errorf("open in it: %+v", by)
 	}
 	r := p.Delete(t.Context(), &Progress{})
-	if !r.Whole() || len(r.Held) != 2 {
+	if !r.Whole() || len(r.Held) != 3 {
 		t.Fatalf("%+v", r)
+	}
+	if i := slices.IndexFunc(r.Held, func(h Held) bool { return h.Path == runs }); i < 0 || r.Held[i].Disk < int64(len(b)) || len(r.Held[i].By) != 1 || r.Held[i].By[0].PID != program.Process.Pid {
+		t.Errorf("the program: %+v", r.Held)
 	}
 	if h := r.Held[0]; h.Path != filepath.Join(tr.Path, "it/log") || h.Disk < 200_000 || len(h.By) != 1 || h.By[0].PID != os.Getpid() {
 		t.Errorf("held: %+v", h)
@@ -477,7 +507,7 @@ func TestProgramsAreSeen(t *testing.T) {
 	// A file that is made there later is open, and not deleted.
 	tr.File("it/new", 10)
 	open("it/new")
-	if held := p.held(); len(held) != 1 || filepath.Base(held[0].Path) != "other" {
+	if held := p.held(); len(held) != 2 || held[0].Path != runs || filepath.Base(held[1].Path) != "other" {
 		t.Errorf("after one was closed: %+v", held)
 	}
 }
@@ -503,8 +533,12 @@ func TestWhatCannotGoIsTold(t *testing.T) {
 		}
 	}()
 	p := look(t, tr, "a", "shut", "closed/in")
-	if it := p.Items[0]; it.Unread != 1 || !it.Goes() || it.Sizes.Disk.Why() != ledger.Unreadable {
+	if it := p.Items[0]; it.Unread != 1 || !it.Goes() || it.Sizes.Disk.Why() != ledger.Unreadable || it.Fixed != 1 || it.FixedAt != filepath.Join(tr.Path, "a/fixed") || !it.Part() {
 		t.Errorf("a: %+v", it)
+	}
+	// So less can come back than what was measured, and never more.
+	if size, most := p.Disks[0].Back(); size != ledger.Exactly(least(p.Freed())) || !most {
+		t.Errorf("%v comes back, at most %v", size, most)
 	}
 	// Nothing in these would go, or they would stay empty.
 	for _, it := range p.Items[1:] {
@@ -549,5 +583,109 @@ func TestAStopIsTold(t *testing.T) {
 	}
 	if n := r.Items; n < 200 || n >= 3008 {
 		t.Errorf("%d were gone", n)
+	}
+}
+
+// least is the smallest size it can be.
+func least(b ledger.Bytes) int64 {
+	n, _ := b.Min()
+	return n
+}
+
+// TestNoLinkIsFollowedBelowTheTop puts a link in the place of a folder on the way to one. The
+// screen found the path when a folder was there, and with the link it leads to another one.
+func TestNoLinkIsFollowedBelowTheTop(t *testing.T) {
+	tr := fstree.New(t)
+	tr.File("top/way/it/file", 1)
+	tr.File("precious/it/file", 1)
+	tr.Symlink("top", "link")
+	it := filepath.Join(tr.Path, "top/way/it")
+	for _, c := range []struct {
+		top, path, real string
+		err             error
+	}{
+		{filepath.Join(tr.Path, "top"), it, it, nil},
+		// The top itself is as it was given.
+		{filepath.Join(tr.Path, "link"), filepath.Join(tr.Path, "link/way/it"), it, nil},
+		{filepath.Join(tr.Path, "link") + "/", filepath.Join(tr.Path, "link/way/it"), it, nil},
+		{"/", it, it, nil},
+		{"", it, it, nil},
+	} {
+		p, err := Look(t.Context(), []string{c.path}, Options{Top: c.top}, &scan.Progress{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i := p.Items[0]; i.Err != c.err || i.Path != c.real {
+			t.Errorf("%s in %q: %s, %v", c.path, c.top, i.Path, i.Err)
+		}
+		p.Close()
+	}
+	if err := os.Rename(filepath.Join(tr.Path, "top/way"), filepath.Join(tr.Path, "top/was")); err != nil {
+		t.Fatal(err)
+	}
+	tr.Symlink("../precious", "top/way")
+	for top, want := range map[string]error{filepath.Join(tr.Path, "top"): files.ErrAnother, "": nil} {
+		p, err := Look(t.Context(), []string{it}, Options{Top: top}, &scan.Progress{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i := p.Items[0]; i.Err != want || want == nil && i.Path != filepath.Join(tr.Path, "precious/it") {
+			t.Errorf("in %q: %s, %v", top, i.Path, i.Err)
+		}
+		p.Close()
+	}
+}
+
+// TestWhatIsNeededIsMetInside has a folder that the system needs deep in another one, where no
+// path and no table of mounts told of it.
+func TestWhatIsNeededIsMetInside(t *testing.T) {
+	tr := fstree.New(t)
+	tr.File("a/deep/in/file", 1)
+	tr.File("b/file", 1)
+	var st syscall.Stat_t
+	if err := syscall.Stat(filepath.Join(tr.Path, "a/deep/in"), &st); err != nil {
+		t.Fatal(err)
+	}
+	needed := map[tree.File]error{{Dev: st.Dev, Ino: st.Ino}: ErrHome}
+	for name, want := range map[string]error{"a": ErrHome, "b": nil} {
+		it := aim(filepath.Join(tr.Path, name), "", needed)
+		if it.measure(t.Context(), nil, needed, Options{}, &scan.Progress{}); it.Err != want {
+			t.Errorf("%s: %v, want %v", name, it.Err, want)
+		}
+		it.close()
+	}
+}
+
+// TestWhatIsLockedIsTold locks one file in a folder, and a folder with all that is in it.
+func TestWhatIsLockedIsTold(t *testing.T) {
+	tr := fstree.At(t, apart.Memory(t))
+	for _, name := range []string{"a/one", "a/shut/file", "a/shut/other", "a/shut/sub/goes", "b/file", "b/open"} {
+		tr.File(name, 10)
+	}
+	for _, name := range []string{"a/shut", "b/file"} {
+		apart.Lock(t, filepath.Join(tr.Path, name), apart.Unchangeable)
+	}
+	p := look(t, tr, "a", "b", "a/one")
+	// The folder itself and the three names in it, and the first of them.
+	if it := p.Items[0]; it.Fixed != 4 || it.FixedAt != filepath.Join(tr.Path, "a/shut") || !it.Part() {
+		t.Errorf("a: %d at %s", it.Fixed, it.FixedAt)
+	}
+	if it := p.Items[1]; it.Fixed != 1 || it.FixedAt != filepath.Join(tr.Path, "b/file") || !it.Part() {
+		t.Errorf("b: %d at %s", it.Fixed, it.FixedAt)
+	}
+	// As many stay as were told.
+	r := p.Delete(t.Context(), &Progress{})
+	if len(r.Left) != 4 || r.Items != 3 || len(r.Gone) != 0 {
+		t.Errorf("%d gone, left %+v", r.Items, r.Left)
+	}
+}
+
+// TestSharedSpaceComesBackAtMost has a disk on which two files can have the same space.
+func TestSharedSpaceComesBackAtMost(t *testing.T) {
+	for kind, want := range map[string]bool{"btrfs": true, "xfs": true, "ext4": false} {
+		p := MadeUp([]*Item{{Path: "/a", Sizes: tree.Sizes{Freed: ledger.Exactly(10)}}}, mounts.Disk{Type: kind}, mounts.Usage{}, time.Now())
+		if size, most := p.Disks[0].Back(); size != ledger.Exactly(10) || most != want {
+			t.Errorf("%s: %v, at most %v", kind, size, most)
+		}
 	}
 }
