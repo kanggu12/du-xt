@@ -386,6 +386,15 @@ func TestAFolderWithAMountStaysWhole(t *testing.T) {
 	if it := p.Items[1]; !it.Goes() {
 		t.Errorf("a folder in it: %v, in %q", it.Err, it.In)
 	}
+	// One that the table does not have, as a subvolume, is met by the scan, which says where.
+	known := mounted
+	set(t, &mounted, func() ([]mounts.Mount, error) {
+		table, err := known()
+		return slices.DeleteFunc(table, func(m mounts.Mount) bool { return m.Point == mount }), err
+	})
+	if it := look(t, tr, "has").Items[0]; it.Err != files.ErrMounted || it.Where != mount {
+		t.Errorf("not in the table: %v at %q", it.Err, it.Where)
+	}
 	r := p.Delete(t.Context(), &Progress{})
 	if len(r.Gone) != 2 || !there(filepath.Join(tr.Path, "has/file")) || there(filepath.Join(tr.Path, "has/not")) || there(filepath.Join(tr.Path, "other")) {
 		t.Errorf("%+v", r)

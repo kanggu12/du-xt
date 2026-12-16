@@ -49,7 +49,7 @@ func (*Folder) Leave() {}
 func (*Folder) Fixed() bool { return false }
 
 // Elsewhere is none.
-func (*Folder) Elsewhere() int { return 0 }
+func (*Folder) Elsewhere() (int, string) { return 0, "" }
 
 // Close does nothing.
 func (*Reader) Close() {}

@@ -613,6 +613,10 @@ func TestPlacesOfOtherFilesystemsAreCounted(t *testing.T) {
 	if err != nil || res.Elsewhere[tree.Top] == 0 {
 		t.Errorf("/dev: %v, %v", res.Elsewhere, err)
 	}
+	// The first by name, and one that is mounted.
+	if at, err := os.Stat(res.ElsewhereAt); err != nil || filepath.Dir(res.ElsewhereAt) != "/dev" || at.Sys().(*syscall.Stat_t).Dev == res.File.Dev {
+		t.Errorf("at %q, %v", res.ElsewhereAt, err)
+	}
 }
 
 // TestASlowDiskIsReadTheFasterWay scans made-up disks. One has an arm: it answers one

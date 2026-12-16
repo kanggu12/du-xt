@@ -71,8 +71,10 @@ type Result struct {
 	Problems []Problem
 	More     int
 	// Elsewhere is how many names in a folder are left out with OneFilesystem, as
-	// another filesystem is mounted there. Folders with none are not in it.
-	Elsewhere map[tree.ID]int
+	// another filesystem is mounted there. Folders with none are not in it. ElsewhereAt is the
+	// path of the first.
+	Elsewhere   map[tree.ID]int
+	ElsewhereAt string
 	// Fixed is how many files and folders this user cannot delete, with Options.Rights: they
 	// are locked, in a folder that is closed to changes, or somebody else's in one such as /tmp.
 	// FixedAt is the path of the first.
@@ -227,7 +229,7 @@ func run(ctx context.Context, path string, src source, o Options, p *Progress) (
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	res.Problems, res.More, res.Met = slices.Clone(s.problems), s.more, slices.Clone(s.met)
-	res.Elsewhere = maps.Clone(s.elsewhere)
+	res.Elsewhere, res.ElsewhereAt = maps.Clone(s.elsewhere), s.elsewhereAt
 	res.Fixed, res.FixedAt = s.fixed, s.fixedAt
 	slices.SortFunc(res.Problems, func(a, b Problem) int {
 		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Names, b.Names))
@@ -290,8 +292,10 @@ type scan struct {
 	more      int
 	met       []tree.File
 	elsewhere map[tree.ID]int
-	fixed     int
-	fixedAt   string
+	// elsewhereAt and fixedAt are the paths of the first ones.
+	elsewhereAt string
+	fixed       int
+	fixedAt     string
 }
 
 // shallowTo is the depth down to which folders are read level by level. The top is
@@ -456,14 +460,16 @@ func (s *scan) problem(p Problem) {
 	}
 }
 
-// mounted records that n names in a folder are on other filesystems.
-func (s *scan) mounted(id tree.ID, n int) {
+// mounted records that n names in a folder are on other filesystems, the first of them at a path.
+func (s *scan) mounted(id tree.ID, n int, path string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.elsewhere == nil {
 		s.elsewhere = map[tree.ID]int{}
 	}
-	s.elsewhere[id] = n
+	if s.elsewhere[id] = n; s.elsewhereAt == "" || path < s.elsewhereAt {
+		s.elsewhereAt = path
+	}
 }
 
 // stay records that n names cannot be deleted, all of them right in or at a path.
@@ -647,8 +653,8 @@ func (w *worker) folder(j job, found []job) []job {
 		return found
 	}
 	here.Keep(len(w.ends))
-	if n := here.Elsewhere(); n > 0 {
-		w.mounted(j.id, n)
+	if n, first := here.Elsewhere(); n > 0 {
+		w.mounted(j.id, n, Join(Join(w.path, path), first))
 	}
 	w.progress.Inodes.Add(inodes)
 	w.progress.Disk.Add(disk)

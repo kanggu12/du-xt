@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -321,7 +320,7 @@ func (it *Item) measure(ctx context.Context, table []mounts.Mount, apart []procs
 	}
 	// A subvolume is in no table of mounts.
 	if len(r.Elsewhere) > 0 {
-		it.Err, it.Where = files.ErrMounted, scan.Join(it.Path, pathOf(r.Tree, slices.Min(slices.Collect(maps.Keys(r.Elsewhere)))))
+		it.Err, it.Where = files.ErrMounted, r.ElsewhereAt
 		return
 	}
 	// The table of mounts told of those that are shown elsewhere. This is by what they are,
@@ -348,16 +347,6 @@ func met(needed map[tree.File]error) map[tree.File]bool {
 		others[f] = true
 	}
 	return others
-}
-
-// pathOf is the path of a folder from the top of a tree.
-func pathOf(t *tree.Tree, id tree.ID) string {
-	var names []string
-	for ; id != tree.Top; id = t.Parent(id) {
-		names = append(names, string(t.Name(id)))
-	}
-	slices.Reverse(names)
-	return strings.Join(names, "/")
 }
 
 // moment is a time in nanoseconds since 1970, and the zero time for one that is not known.
