@@ -60,6 +60,14 @@ jobs:
           go test -c -o "$RUNNER_TEMP/compare.test" ./test/compare
           sudo DUXT_BTRFS=/mnt/disk:/mnt/home "$RUNNER_TEMP/compare.test" -test.v -test.run Subvolumes | tee "$RUNNER_TEMP/btrfs.txt"
           grep -q -- '--- PASS: TestDuxtTakesSubvolumesForOneDisk' "$RUNNER_TEMP/btrfs.txt"
+          # A subvolume that is mounted nowhere stays when a folder around it is deleted.
+          sudo mkdir /mnt/disk/given
+          sudo btrfs subvolume create /mnt/disk/given/in
+          for p in machine/files engine/remove; do
+            go test -c -tags throwaway -o "$RUNNER_TEMP/delete.test" "./internal/$p"
+            sudo GITHUB_ACTIONS=true DUXT_THROWAWAY=1 DUXT_BTRFS_FOLDER=/mnt/disk/given "$RUNNER_TEMP/delete.test" -test.v -test.run Subvolume | tee "$RUNNER_TEMP/btrfs.txt"
+            grep -q -- '--- PASS: .*Subvolume' "$RUNNER_TEMP/btrfs.txt"
+          done
       - name: fuzzing, 10s per target
         run: make fuzz FUZZTIME=10s
       - name: known vulnerabilities in the code the program reaches

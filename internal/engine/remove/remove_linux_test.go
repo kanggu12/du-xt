@@ -265,6 +265,25 @@ func TestAFolderWithAMountStaysWhole(t *testing.T) {
 	}
 }
 
+// TestAFolderWithASubvolumeStaysWhole has one of a Btrfs disk in the folder, which is mounted
+// nowhere. CI makes it and gives the folder that has the subvolume "in".
+func TestAFolderWithASubvolumeStaysWhole(t *testing.T) {
+	disk := os.Getenv("DUXT_BTRFS_FOLDER")
+	if disk == "" {
+		t.Skip("DUXT_BTRFS_FOLDER has no folder with a subvolume")
+	}
+	for path, where := range map[string]string{disk: filepath.Join(disk, "in"), filepath.Join(disk, "in"): ""} {
+		p, err := Look(t.Context(), []string{path}, Options{}, &scan.Progress{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if it := p.Items[0]; it.Err != files.ErrMounted || it.Where != where || len(p.Going()) != 0 {
+			t.Errorf("%s: %v at %q", path, it.Err, it.Where)
+		}
+		p.Close()
+	}
+}
+
 // TestAnotherOneIsNotDeleted puts something else in the place of what was looked at.
 func TestAnotherOneIsNotDeleted(t *testing.T) {
 	tr := fstree.New(t)
