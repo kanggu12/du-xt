@@ -685,13 +685,17 @@ func TestKeysWithNoEffectAreNotNamed(t *testing.T) {
 	for _, c := range []struct {
 		keys       string
 		mark, open bool
-	}{{"home", true, true}, {"end up up", false, true}, {"right", true, false}} {
+	}{{"home", true, true}, {"end up up", false, true}, {"right", true, false}, {"left home d", false, true}, {"right", false, true}} {
 		m = run(t, m, strings.Fields(c.keys)...)
 		lines := strings.Split(strings.TrimRight(text(m), "\n "), "\n")
 		last := lines[len(lines)-1]
 		if strings.Contains(last, " mark") != c.mark || strings.Contains(last, " open") != c.open {
 			t.Errorf("after %q: %s", c.keys, last)
 		}
+	}
+	// A mark is taken off by the same key.
+	if s := text(run(t, m, "left")); !strings.Contains(s, " unmark") {
+		t.Errorf("%s", s)
 	}
 }
 

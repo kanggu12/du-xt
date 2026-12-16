@@ -994,9 +994,16 @@ func (m model) keys() string {
 			{"s", i18n.T("tui.key.sort")}, {"n", i18n.T("tui.key.now")}, {"r", i18n.T("tui.key.again")},
 			{"?", i18n.T("tui.key.help")}, {"q", i18n.T("tui.key.quit")}}
 		// Files are marked one by one, in their list, and there is nothing in one to open.
-		r, _ := m.selected()
-		if !m.readOnly && !r.files {
-			keys = slices.Insert(keys, 3, [2]string{"d", i18n.T("tui.key.mark")})
+		// Before anything is measured there is nothing to mark.
+		if r, ok := m.selected(); ok && !m.readOnly && !r.files {
+			at := m.rowPath(r)
+			switch one, marked := m.markOf(at); {
+			case !marked:
+				keys = slices.Insert(keys, 3, [2]string{"d", i18n.T("tui.key.mark")})
+			// What is in a marked folder has no mark of its own to take off.
+			case one.path == at:
+				keys = slices.Insert(keys, 3, [2]string{"d", i18n.T("tui.key.no-mark")})
+			}
 		}
 		if m.inFiles {
 			keys = slices.Delete(keys, 1, 2)
