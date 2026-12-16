@@ -372,6 +372,32 @@ func aDeletionCanBeStopped(t *testing.T, k string) {
 	}
 }
 
+// TestAScreenThatEndsInADeletionSaysSo ends the program in the middle of one, as a signal does.
+func TestAScreenThatEndsInADeletionSaysSo(t *testing.T) {
+	m := run(t, screenOf(t, slow{NewDemo()}, 120, 32), "d", "c")
+	if err := m.cut(); err != nil {
+		t.Errorf("before it: %v", err)
+	}
+	m, cmd := press(t, m, "y", "e", "s", "enter")
+	done := make(chan tea.Msg, 1)
+	go func() { done <- cmd() }()
+	for m.del.progress.Items.Load() == 0 {
+	}
+	if err := m.cut(); err == nil || err.Error() != "the deletion was stopped: 100 files and folders are gone, and the rest is still there" {
+		t.Errorf("%v", err)
+	}
+	// It has ended by then, and was told to.
+	select {
+	case <-m.del.ended:
+	default:
+		t.Error("the deletion goes on")
+	}
+	next, _ := m.Update(<-done)
+	if err := next.(model).cut(); err != nil {
+		t.Errorf("after it: %v", err)
+	}
+}
+
 // TestReadOnlyHasNoKeyThatDeletes presses them all.
 func TestReadOnlyHasNoKeyThatDeletes(t *testing.T) {
 	w := &watched{Demo: NewDemo()}
@@ -399,6 +425,33 @@ func TestAReviewThatFailsSaysWhy(t *testing.T) {
 	}
 	if m = run(t, m, "esc"); m.mode != modeMain || marked(m) != "backup" {
 		t.Errorf("mode %v, marks %q", m.mode, marked(m))
+	}
+}
+
+// vanished is the demo with a folder that can be measured once, and is gone then.
+type vanished struct {
+	*watched
+	scans *int
+}
+
+func (v vanished) Scan(ctx context.Context, top string, o scan.Options, p *scan.Progress) (*scan.Result, error) {
+	if *v.scans++; *v.scans > 1 {
+		return nil, errors.New("no such folder")
+	}
+	return v.watched.Scan(ctx, top, o, p)
+}
+
+// TestAFolderThatIsGoneHasNothingToDelete marks something in a folder that cannot be measured
+// again.
+func TestAFolderThatIsGoneHasNothingToDelete(t *testing.T) {
+	w := &watched{Demo: NewDemo()}
+	m := run(t, screenOf(t, vanished{w, new(int)}, 120, 32), "d", "right", "r")
+	if m.res != nil || len(m.marks) == 0 {
+		t.Fatalf("a result %v, marks %q", m.res != nil, marked(m))
+	}
+	m = run(t, m, "c", "y", "e", "s", "enter", "d", "left", "right", "down", "s")
+	if s := text(m); m.mode != modeMain || len(w.looked)+len(w.deleted) > 0 || !strings.Contains(s, "no such folder") || strings.Contains(s, "marked to delete") {
+		t.Errorf("mode %v, looked at %v\n%s", m.mode, w.looked, s)
 	}
 }
 

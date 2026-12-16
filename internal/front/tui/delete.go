@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"context"
+	"errors"
 	"path"
 	"strings"
 	"time"
@@ -51,8 +52,9 @@ type deletion struct {
 	// letter of it.
 	typed string
 	wrong bool
-	// stopping is set once the deletion was told to end.
+	// stopping is set once the deletion was told to end, and ended closes when it has.
 	stopping bool
+	ended    chan struct{}
 	// progress is how far the deletion is, since when, and result how it went.
 	progress *remove.Progress
 	since    time.Time
@@ -323,12 +325,30 @@ func (m *model) carryOut() tea.Cmd {
 	p := &remove.Progress{}
 	m.mode = modeDelete
 	m.del.progress, m.del.stop, m.del.since = p, cancel, m.b.Now()
-	b, plan := m.b, m.del.plan
+	b, plan, ended := m.b, m.del.plan, make(chan struct{})
+	m.del.ended = ended
 	return func() tea.Msg {
+		defer close(ended)
 		r := b.Delete(ctx, plan, p)
 		cancel()
 		return deletedMsg{r}
 	}
+}
+
+// cut ends a deletion that the screen was closed in, by a signal or the second Ctrl-C, and
+// returns an error that tells how far it was. It is nil when there was none.
+func (m model) cut() error {
+	if m.mode != modeDelete {
+		return nil
+	}
+	m.del.stop()
+	// It ends between two names. Where the disk does not answer, nobody waits for it.
+	select {
+	case <-m.del.ended:
+	case <-time.After(time.Second):
+	}
+	n := m.del.progress.Items.Load()
+	return errors.New(i18n.TN("delete.cut", int(n), report.Count(n)))
 }
 
 // deleted takes the end of a deletion: what is gone leaves the table at once.

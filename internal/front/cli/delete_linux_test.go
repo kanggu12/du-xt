@@ -360,3 +360,26 @@ func TestPathsAreWhole(t *testing.T) {
 		}
 	}
 }
+
+// full is an output that takes so many writes, as a file on a disk that fills up does.
+type full struct{ room int }
+
+func (f *full) Write(b []byte) (int, error) {
+	if f.room--; f.room < 0 {
+		return 0, syscall.ENOSPC
+	}
+	return len(b), nil
+}
+
+// TestNothingGoesBeforeTheListIsWritten has an output that is full before the list, and after it.
+func TestNothingGoesBeforeTheListIsWritten(t *testing.T) {
+	for room, rest := range map[int]string{0: "a b.txt link", 1: "b.txt link"} {
+		dir := folder(t)
+		t.Chdir(dir)
+		var e bytes.Buffer
+		code := run([]string{"delete", "--yes", "a"}, streams{out: &full{room: room}, err: &e, in: strings.NewReader("")})
+		if code == exitDone || left(t, dir) != rest || !strings.Contains(e.String(), "no space left") || strings.Contains(e.String(), "nothing was deleted") != (room == 0) {
+			t.Errorf("room for %d: exit %d, left %q: %s", room, code, left(t, dir), e.String())
+		}
+	}
+}

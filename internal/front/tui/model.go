@@ -185,11 +185,15 @@ func Run(ctx context.Context, b Backend, top string, o Options) (complete bool, 
 		m.th, m.themeFixed = NewTheme(o.Theme == "dark"), true
 	}
 	end, err := tea.NewProgram(m).Run()
+	last, ok := end.(model)
+	// Nobody saw how far it was.
+	if cut := last.cut(); ok && cut != nil {
+		return false, cut
+	}
 	if err != nil {
 		return false, err
 	}
 	// A scan that failed, or never ended, measured nothing whole.
-	last, ok := end.(model)
 	return ok && last.err == nil && last.res != nil && report.Complete(last.res), nil
 }
 
@@ -522,7 +526,8 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 	case "d":
 		m.toggle()
 	case "c":
-		if len(m.marks) > 0 && !m.readOnly {
+		// The folder can be gone since the marks were made.
+		if len(m.marks) > 0 && !m.readOnly && m.res != nil {
 			// The command changes m, so it is made before m is returned.
 			cmd := m.review()
 			return m, cmd

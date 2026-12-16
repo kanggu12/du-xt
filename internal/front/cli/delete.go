@@ -70,7 +70,8 @@ func newDelete(s streams) *cobra.Command {
 			return err
 		}
 		defer p.Close()
-		t := report.RemoveTable{W: s.out, Width: s.outWidth, Few: few}
+		out, flush := buffered(s)
+		t := report.RemoveTable{W: out, Width: s.outWidth, Few: few}
 		if all {
 			t.Few = 0
 		}
@@ -80,49 +81,48 @@ func newDelete(s streams) *cobra.Command {
 		if !asJSON {
 			t.Plan(p)
 		}
-		switch {
-		// Looking was all.
-		case dry:
+		// Nothing goes before the list is written: the disk that is full can be the one that
+		// the output goes to.
+		if err := flush(); err != nil {
+			fmt.Fprintln(s.err, "duxt:", i18n.T("delete.nothing"))
+			return err
+		}
+		// end writes the object for programs, and gives what the command ends with.
+		end := func(r *remove.Result, whole bool) error {
 			if asJSON {
-				report.RemoveJSON(s.out, p, true, nil)
+				report.RemoveJSON(out, p, dry, r)
 			}
-			if refused || part {
+			if err := flush(); err != nil {
+				return err
+			}
+			if !whole {
 				return exitError(exitIncomplete)
 			}
 			return nil
+		}
+		switch {
+		// Looking was all.
+		case dry:
+			return end(nil, !refused && !part)
 		case len(p.Going()) > 0 && yes && (refused || part):
 			// Nobody reads what stays before the others go, so none of them does.
-			if asJSON {
-				report.RemoveJSON(s.out, p, false, nil)
-			}
 			fmt.Fprintln(s.err, "duxt:", i18n.T("delete.nothing-yes"))
-			return exitError(exitIncomplete)
-		case len(p.Going()) == 0:
-			if asJSON {
-				report.RemoveJSON(s.out, p, false, nil)
-			}
+			return end(nil, false)
+		case len(p.Going()) == 0, !yes && !confirmed(c.Context(), s, p):
 			fmt.Fprintln(s.err, "duxt:", i18n.T("delete.nothing"))
-			return exitError(exitIncomplete)
-		case !yes && !confirmed(c.Context(), s, p):
-			fmt.Fprintln(s.err, "duxt:", i18n.T("delete.nothing"))
-			return exitError(exitIncomplete)
+			return end(nil, false)
 		}
 		var now remove.Progress
 		hide = showDelete(s, &now)
 		r := p.Delete(c.Context(), &now)
 		hide()
-		if asJSON {
-			report.RemoveJSON(s.out, p, false, r)
-		} else {
+		if !asJSON {
 			if !yes {
-				fmt.Fprintln(s.out)
+				fmt.Fprintln(out)
 			}
 			t.Result(p, r)
 		}
-		if refused || !r.Whole() {
-			return exitError(exitIncomplete)
-		}
-		return nil
+		return end(r, !refused && r.Whole())
 	}
 	return c
 }
