@@ -217,13 +217,13 @@ the reason:
 | `kind` | `folder`, `file` or `link` |
 | `written` | when anything in it was last written to; left out where that is not known |
 | `unread` | how many folders in it could not be read; they stay, unless they are empty |
-| `fixed` | how many files and folders in it this user cannot delete; `fixed_at` is the path of the first |
+| `fixed` | how many files and folders in it this user cannot delete, which stay with the folders they are in; `fixed_at` is the path of the first, or of the folder that has it when that is closed to changes |
 | `programs` | the programs with files open in it, or that run from it; one with `pid` 0 is a disk such as `loop0` whose content is a file in it |
 | `in` | the other one given that this one is in, and goes with |
 | `error` | why it cannot be deleted; `where` is the place that is the reason, as a mount, and `programs` are the containers and services that have it mounted |
 | `freed` | the space that comes back, all taken together; `at_most` is `true` where less can come back |
 | `unseen` | how many programs of other users could not be asked for their open files |
-| `disks` | the same for each filesystem, with the space free before and after |
+| `disks` | the same for each filesystem, with the space free before and, when something was deleted, after |
 | `deleted` | how it went, or `null` when nothing was deleted: with `--dry-run`, or when something cannot be |
 | `left`, `left_more` | what could not be deleted all the same, each with its `error`, up to 10,000, and how many more |
 | `held` | the deleted files that programs hold open, the largest first |

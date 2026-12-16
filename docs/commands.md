@@ -352,8 +352,9 @@ when both go. It says "up to" where less can come back: when something in a fold
 and OCFS2, where files can share their space with a copy or a snapshot, and in a container, where a file can be one of
 the image.
 
-Files and folders that you cannot delete are counted under the table, with the path of the first: those locked with
-`chattr +i`, those in a folder you may not write to, and those of other users in a folder such as `/tmp`.
+Files and folders that you cannot delete are counted under the table: those locked with `chattr +i` and those of other
+users in a folder such as `/tmp`, with the path of the first, and those in a folder you may not write to, with the path
+of that folder.
 
 **Nothing is deleted before the word.** Any other answer, Ctrl-C, and what was typed before the question delete
 nothing. Ctrl-C while it deletes stops it, and what was deleted until then stays deleted.

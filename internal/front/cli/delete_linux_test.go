@@ -209,7 +209,7 @@ func TestWhatStaysIsSaid(t *testing.T) {
 		tr.File("a/fine", 1)
 		tr.Mode("a/shut", 0o555)
 		defer tr.Mode("a/shut", 0o755)
-		said := "20 files and folders cannot be deleted, and stay: " + tr.Path + "/a/shut\n"
+		said := "20 files and folders cannot be deleted, and stay with the folders they are in: " + tr.Path + "/a/shut\n"
 		for _, how := range []string{"--yes", "-n"} {
 			code, out, errOut := call(t, tr.Path, 0, "delete", how, "a")
 			if code != exitIncomplete || !strings.Contains(out, said) || !strings.Contains(out, "free, and up to ") || strings.Contains(errOut, "--yes deletes only when all of it can go") != (how == "--yes") || left(t, filepath.Join(tr.Path, "a")) != "fine shut" {
