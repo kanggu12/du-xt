@@ -30,15 +30,24 @@ func TestTheTableIsRead(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "mountinfo")
 	text := "36 35 98:0 /mnt1 /mnt\\040two rw,noatime master:1 - ext3 /dev/root rw,errors=continue\n" +
 		"604 844 0:77 / /var/lib/docker/x/merged rw shared:329 - overlay overlay rw,lowerdir=/l,upperdir=/var/lib/docker/x/diff,workdir=/w\n" +
+		"700 35 98:0 /data /home rw - ext3  rw\n" +
+		"701 35 98:0 /data /a\u00a0b\rc rw - ext3 /dev/root rw\n" +
 		"broken line\n"
 	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	lines, err := table(p)
-	if err != nil || len(lines) != 2 {
+	if err != nil || len(lines) != 4 {
 		t.Fatalf("%+v, %v", lines, err)
 	}
 	if l := lines[0]; l.ID != 36 || l.Root != "/mnt1" || l.Point != "/mnt two" || l.Type != "ext3" || l.Source != "/dev/root" {
+		t.Errorf("%+v", l)
+	}
+	// Mounted with an empty name, and at a point with a space that is none to the kernel.
+	if l := lines[2]; l.ID != 700 || l.Root != "/data" || l.Point != "/home" || l.Type != "ext3" || l.Source != "" {
+		t.Errorf("%+v", l)
+	}
+	if l := lines[3]; l.ID != 701 || l.Point != "/a\u00a0b\rc" {
 		t.Errorf("%+v", l)
 	}
 	if up, ok := lines[1].option("upperdir"); !ok || up != "/var/lib/docker/x/diff" {

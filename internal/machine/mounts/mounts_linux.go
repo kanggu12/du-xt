@@ -153,7 +153,9 @@ func table(path string) ([]Mount, error) {
 	s.Buffer(nil, 1<<20)
 	for s.Scan() {
 		before, after, ok := strings.Cut(s.Text(), " - ")
-		fields, rest := strings.Fields(before), strings.Fields(after)
+		// One space is between two fields, and one can be empty: a filesystem can be mounted
+		// with no name for what it is on. Other kinds of spaces are part of a name.
+		fields, rest := strings.Split(before, " "), strings.SplitN(after, " ", 3)
 		if !ok || len(fields) < 5 || len(rest) < 3 {
 			continue
 		}
