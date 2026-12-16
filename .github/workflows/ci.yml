@@ -65,7 +65,7 @@ jobs:
           sudo btrfs subvolume create /mnt/disk/given/in
           for p in machine/files engine/remove; do
             go test -c -tags throwaway -o "$RUNNER_TEMP/delete.test" "./internal/$p"
-            sudo GITHUB_ACTIONS=true DUXT_THROWAWAY=1 DUXT_BTRFS_FOLDER=/mnt/disk/given "$RUNNER_TEMP/delete.test" -test.v -test.run Subvolume | tee "$RUNNER_TEMP/btrfs.txt"
+            sudo GITHUB_ACTIONS=true RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" DUXT_THROWAWAY=1 DUXT_BTRFS_FOLDER=/mnt/disk/given "$RUNNER_TEMP/delete.test" -test.v -test.run Subvolume | tee "$RUNNER_TEMP/btrfs.txt"
             grep -q -- '--- PASS: .*Subvolume' "$RUNNER_TEMP/btrfs.txt"
           done
       - name: fuzzing, 10s per target

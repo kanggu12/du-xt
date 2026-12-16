@@ -32,8 +32,11 @@ func here() error {
 	if os.Getenv("DUXT_THROWAWAY") == "" {
 		return fmt.Errorf("DUXT_THROWAWAY is not set")
 	}
-	// A CI machine is made for one run.
+	// A CI machine of GitHub's own is made for one run. One that somebody lends it is not.
 	if os.Getenv("GITHUB_ACTIONS") == "true" {
+		if os.Getenv("RUNNER_ENVIRONMENT") != "github-hosted" {
+			return fmt.Errorf("this CI machine is not one of GitHub's own")
+		}
 		return nil
 	}
 	_, docker := os.Lstat("/.dockerenv")
@@ -63,10 +66,11 @@ func lent(in io.Reader) error {
 		// What every container has, and nothing on a disk.
 		case "proc", "sysfs", "devpts", "mqueue", "cgroup", "cgroup2":
 			continue
-		// One of its own, or an empty file put over something in /proc. Any other comes
-		// from the machine, such as the socket that Docker is given orders by.
+		// Its own devices and shared memory, and what is put over something in /proc. Any
+		// other can be the machine's, such as its /tmp, or the socket that Docker is given
+		// orders by.
 		case "tmpfs", "devtmpfs":
-			if f[3] == "/" || strings.HasPrefix(at, "/proc/") || strings.HasPrefix(at, "/sys/") {
+			if f[3] == "/" && (at == "/dev" || at == "/dev/shm") || strings.HasPrefix(at, "/proc/") || strings.HasPrefix(at, "/sys/") {
 				continue
 			}
 		}

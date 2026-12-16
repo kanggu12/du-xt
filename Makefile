@@ -38,7 +38,7 @@ test:
 
 ## throwaway: the tests that delete files, on a copy in a container that is gone after. `make test` leaves them out
 throwaway:
-	sh scripts/throwaway.sh
+	sh scripts/throwaway.sh --mounts
 
 ## compare: duxt with GNU du and the reference, on folders that tools have measured wrong
 compare: build

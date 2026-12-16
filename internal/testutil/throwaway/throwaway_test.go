@@ -23,6 +23,9 @@ func TestAFolderOfTheMachineIsSeen(t *testing.T) {
 		"640 621 0:90 / /mnt/c rw,noatime - 9p C:\\134 rw,dirsync\n":                     false,
 		"640 621 8:48 /root/rose /src rw,relatime shared:1 - ext4 /dev/sdd ro\n":         false,
 		"640 621 0:24 /docker.sock /run/docker.sock rw,nosuid - tmpfs tmpfs rw,size=1\n": false,
+		// The /tmp of the machine is a filesystem of its own there.
+		"640 621 0:40 / /tmp rw,nosuid - tmpfs tmpfs rw,size=1\n":        false,
+		"640 621 0:90 / /dev/shm rw,nosuid - tmpfs shm rw,size=65536k\n": true,
 		"640 621 8:48\n": false,
 	} {
 		if err := lent(strings.NewReader(plain + add)); (err == nil) != fine {

@@ -10,12 +10,14 @@
 #
 # The container gets no folder of this machine, not even to read, and no more rights than
 # Docker gives by itself. With --mounts it may also make namespaces, in which a test mounts
-# what only the test sees. Without, those tests are skipped.
+# what only the test sees, and lock its own files as chattr +i does. Without, those tests are
+# skipped.
 # What Go fetched stays in the volumes duxt-go-mod and duxt-go-cache.
 set -eu
 cd "$(dirname "$0")/.."
 calls=builtin
-if [ "${1-}" = --mounts ]; then calls=unconfined; shift; fi
+locks=
+if [ "${1-}" = --mounts ]; then calls=unconfined; locks=--cap-add=LINUX_IMMUTABLE; shift; fi
 [ $# -gt 0 ] || set -- go test -race -count=1 -tags throwaway ./internal/machine/files ./internal/engine/remove ./internal/front/...
 version=$(sed -n 's/^toolchain go//p' go.mod)
 files=$(mktemp)
@@ -27,7 +29,7 @@ trap 'rm -f "$files"' EXIT
   for d in ${ALSO-}; do find "$d" -type f; done
 } | while IFS= read -r f; do if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\n' "$f"; fi; done > "$files"
 tar -c -T "$files" | docker run --rm -i \
-  --security-opt no-new-privileges --security-opt "seccomp=$calls" --memory 8g --pids-limit 4096 \
+  --security-opt no-new-privileges --security-opt "seccomp=$calls" ${locks:+"$locks"} --memory 8g --pids-limit 4096 \
   -v duxt-go-mod:/go/pkg/mod -v duxt-go-cache:/root/.cache -e DUXT_THROWAWAY=1 \
   "golang:$version-bookworm" \
   sh -c 'mkdir /src && cd /src && tar -x && git init -q . && exec "$@"' sh "$@"
