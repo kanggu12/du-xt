@@ -29,6 +29,8 @@ type Entry struct {
 	// Name is valid only until the next entry is read.
 	Name   []byte
 	Folder bool
+	// Link is set for a symbolic link. It counts as any other file.
+	Link bool
 	// Dev and Ino say which file it is: two names with the same pair are links
 	// to one file.
 	Dev, Ino uint64
@@ -194,6 +196,9 @@ type Tree struct {
 	// was made and written.
 	top    int64
 	topAge age
+	// newest is when the last of all files and folders was written to, or 0 where the
+	// entries have no times.
+	newest int64
 }
 
 // Owners says whether a tree adds up what each owner has, or each group.
@@ -257,6 +262,8 @@ type File struct{ Dev, Ino uint64 }
 type Linked struct {
 	File
 	Disk, Length int64
+	// Names is how many of its names are in the tree, and Links how many it has anywhere.
+	Names, Links uint64
 }
 
 // New starts a tree with the folder or file asked about.
@@ -273,7 +280,7 @@ func New(top Entry, o Options) *Tree {
 	c := t.Contents()
 	c.Add(top, true)
 	t.grow(c.children[0], c.names)
-	t.topAge = c.children[0].ages
+	t.topAge, t.newest = c.children[0].ages, c.newest
 	t.age(Top, t.topAge)
 	t.addOwned(&c)
 	// A file given in place of a folder can have other links as well.
@@ -366,6 +373,7 @@ func (t *Tree) Fill(id ID, c *Contents) (first ID, ok bool) {
 	n.why |= c.why
 	n.own |= uint8(c.why)
 	n.over |= c.over | n.sum.add(c.sum)
+	t.newest = max(t.newest, c.newest)
 	t.addAges(id, &c.ages)
 	t.addOwned(c)
 	for i, child := range c.children {
@@ -399,6 +407,8 @@ type Contents struct {
 	// add to sum.
 	since []int64
 	ages  counts
+	// newest is when the last of them was written to.
+	newest int64
 	// owners is the tree's Options.Owners, and owned what each owner has here,
 	// files with several names left out. A folder has few owners, so a list is
 	// quicker than a map.
@@ -493,6 +503,7 @@ func (c *Contents) Add(e Entry, keep bool) {
 		size.apparent, over = 0, over|oddApparent
 	}
 	a := c.age(e, size.disk)
+	c.newest = max(c.newest, e.Written)
 	// A folder's link count is about its subfolders.
 	linked := !e.Folder && e.Links > 1
 	if linked {
@@ -641,6 +652,10 @@ func (t *Tree) Files(id ID) Sizes {
 		Inodes:   size(own.inodes, overInodes, 0),
 	}
 }
+
+// Newest is when anything in the tree was last written to, in nanoseconds since 1970, or 0
+// when the entries had no times. A folder is written to when a name in it comes or goes.
+func (t *Tree) Newest() int64 { return t.newest }
 
 // Own is the space of the top itself, without what is in it.
 func (t *Tree) Own() ledger.Bytes { return ledger.Exactly(t.top) }

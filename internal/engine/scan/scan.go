@@ -52,6 +52,8 @@ type Options struct {
 	Owners tree.Owners
 	// Files keeps what tree.Files needs, for the files right in each folder.
 	Files bool
+	// Linked keeps the files with several names for tree.Linked, as Others does.
+	Linked bool
 }
 
 // Result is a measured folder.
@@ -198,7 +200,7 @@ func Join(top, path string) string {
 
 // run measures what a source has. done is false when a reader did not come back.
 func run(ctx context.Context, path string, src source, o Options, p *Progress) (res *Result, done bool) {
-	s := &scan{path: path, top: tree.File{Dev: src.top.Dev, Ino: src.top.Ino}, o: o, progress: p, tree: tree.New(src.top, tree.Options{KeepLinked: o.Others != nil, Since: o.Since, Identity: o.Identity, Owners: o.Owners, Files: o.Files, Twice: src.twice})}
+	s := &scan{path: path, top: tree.File{Dev: src.top.Dev, Ino: src.top.Ino}, o: o, progress: p, tree: tree.New(src.top, tree.Options{KeepLinked: o.Linked || o.Others != nil, Since: o.Since, Identity: o.Identity, Owners: o.Owners, Files: o.Files, Twice: src.twice})}
 	s.ready.L = &s.mu
 	res = &Result{Path: path, Tree: s.tree, File: s.top}
 	p.count(src.top)

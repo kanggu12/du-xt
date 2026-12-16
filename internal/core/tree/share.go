@@ -107,7 +107,12 @@ func (t *Tree) share() {
 			t.owned[f.owner] = sum
 		}
 		if t.keepLinked {
-			t.linked = append(t.linked, Linked{f.File, f.disk, f.length})
+			n := len(names)
+			// One that two mounts show is there twice.
+			if f.again {
+				n = t.namesIn(Top, f)
+			}
+			t.linked = append(t.linked, Linked{f.File, f.disk, f.length, uint64(n), f.links})
 		}
 	}
 	// The sums hold everything now.

@@ -455,8 +455,36 @@ func TestAKeptFileMeasuresAsItself(t *testing.T) {
 	if got, want := tr.Sizes(Top), (Sizes{ledger.Exactly(11), ledger.Exactly(7), ledger.Exactly(11), ledger.Exactly(2)}); got != want {
 		t.Errorf("the folder with both: %v, want %v", got, want)
 	}
-	if got, want := tr.Linked(), []Linked{{File{1, 5}, 10, 7}}; !slices.Equal(got, want) {
+	if got, want := tr.Linked(), []Linked{{File{1, 5}, 10, 7, 2, 2}}; !slices.Equal(got, want) {
 		t.Errorf("linked files %v, want %v", got, want)
+	}
+}
+
+// TestTheNewestOfAllIsKnown writes to one folder or file after the other, the top too.
+func TestTheNewestOfAllIsKnown(t *testing.T) {
+	for late := range 5 {
+		at := func(i int) int64 {
+			if i == late {
+				return 900
+			}
+			return int64(100 + i)
+		}
+		tr := New(Entry{Name: []byte("top"), Folder: true, Written: at(0)}, Options{})
+		c := tr.Contents()
+		c.Add(Entry{Name: []byte("in"), Folder: true, Written: at(1)}, false)
+		c.Add(Entry{Name: []byte("file"), Written: at(2)}, false)
+		first, _ := tr.Fill(Top, &c)
+		c.Reset()
+		c.Add(Entry{Name: []byte("linked"), Links: 2, Written: at(3)}, true)
+		tr.Fill(first, &c)
+		tr.Finish(ledger.Interrupted)
+		want := int64(900)
+		if late == 4 {
+			want = 103
+		}
+		if got := tr.Newest(); got != want {
+			t.Errorf("number %d is the last: %d, want %d", late, got, want)
+		}
 	}
 }
 
@@ -670,7 +698,7 @@ func TestTheNamesRightInAFolderAreLookedAtApart(t *testing.T) {
 func TestNamesThatAreShownTwiceCountOnce(t *testing.T) {
 	real := File{1, 50}
 	for _, twice := range []bool{true, false} {
-		tr := New(Entry{Name: []byte("top"), Folder: true, Dev: 1, Ino: 1}, Options{Twice: twice})
+		tr := New(Entry{Name: []byte("top"), Folder: true, Dev: 1, Ino: 1}, Options{Twice: twice, KeepLinked: true})
 		c := tr.Contents()
 		c.In(File{1, 1})
 		for _, name := range []string{"v1", "v2"} {
@@ -697,6 +725,12 @@ func TestNamesThatAreShownTwiceCountOnce(t *testing.T) {
 		}
 		if got := tr.Sizes(first).Freed; got != ledger.Exactly(30) {
 			t.Errorf("twice %v: one of the places frees %v", twice, got)
+		}
+		names := map[File]uint64{{1, 9}: 1, {1, 10}: 2}
+		for _, l := range tr.Linked() {
+			if twice && l.Names != names[l.File] || l.Links != 2 {
+				t.Errorf("%v has %d of %d names", l.File, l.Names, l.Links)
+			}
 		}
 	}
 }
