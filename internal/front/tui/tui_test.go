@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image/color"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
@@ -1101,5 +1103,36 @@ func TestAScanAgainKeepsTheSelection(t *testing.T) {
 	m, _ = update(m, filesMsg{res: m.res, dir: tree.Top, list: append(slices.Clone(files[1:]), scan.LargestFile{Name: files[0].Name, Disk: 1})})
 	if r := mustSelect(t, m); r.name != was {
 		t.Errorf("%q is selected, and was %q", r.name, was)
+	}
+}
+
+// TestFewColors draws with 16 colors and with none: what is empty in a bar is another letter, and
+// what is new has another color than a name.
+func TestFewColors(t *testing.T) {
+	for _, dark := range []bool{true, false} {
+		for _, p := range []colorprofile.Profile{colorprofile.NoTTY, colorprofile.ASCII, colorprofile.ANSI} {
+			m := screen(t, 120, 32)
+			m.th = NewTheme(dark)
+			m, _ = update(m, tea.ColorProfileMsg{Profile: p})
+			if bar := ansi.Strip(m.th.Bar(4, 4, Part{1, m.th.Mark})); bar != "■···" {
+				t.Errorf("%v: %q", p, bar)
+			}
+			if m.th.Dark != dark || m.th.Ink == m.th.Mark || m.th.Mark == m.th.Written || m.th.Mark == m.th.Track {
+				t.Errorf("%v: %+v", p, m.th)
+			}
+			for i, l := range strings.Split(m.View().Content, "\n") {
+				if n := ansi.StringWidth(l); n != 120 {
+					t.Errorf("%v: line %d is %d wide", p, i, n)
+				}
+			}
+			// The terminal tells its background later.
+			m, _ = update(m, tea.BackgroundColorMsg{Color: color.White})
+			if m.th.Dark || m.th.empty != "·" {
+				t.Errorf("%v: %+v", p, m.th)
+			}
+		}
+		if bar := ansi.Strip(NewTheme(dark).In(colorprofile.ANSI256).Bar(4, 4, Part{1, color.White})); bar != "■■■■" {
+			t.Errorf("%q", bar)
+		}
 	}
 }

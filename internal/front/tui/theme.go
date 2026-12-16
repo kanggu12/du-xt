@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -30,6 +31,9 @@ type Theme struct {
 	// Selected is the background of the selected row, Key the keycaps', and
 	// Track the empty part of a bar.
 	Selected, Key, Track color.Color
+	// empty is the letter of the empty part of a bar: the one of the other parts in a color of
+	// its own, or another letter where the terminal has few colors.
+	empty string
 }
 
 // NewTheme returns the theme for a dark or a light background.
@@ -48,7 +52,29 @@ func NewTheme(dark bool) Theme {
 		Selected: ld(lipgloss.Color("#EDF1F5"), lipgloss.Color("#23272E")),
 		Key:      ld(lipgloss.Color("#ECEEF1"), lipgloss.Color("#2A2D34")),
 		Track:    ld(lipgloss.Color("#E6E8EC"), lipgloss.Color("#2B2E35")),
+		empty:    "■",
 	}
+}
+
+// In is the theme for a terminal with so many colors. With 16 the nearest ones to those above
+// would be the same for names, sizes and what is new, so they are named here, and text has the
+// color that the terminal gives it. Without any, a bar is told by its letters.
+func (t Theme) In(p colorprofile.Profile) Theme {
+	if p == colorprofile.Unknown || p >= colorprofile.ANSI256 {
+		return t
+	}
+	ld := lipgloss.LightDark(t.Dark)
+	gray := lipgloss.Color("8")
+	t.Ink, t.Faint, t.Track, t.empty = lipgloss.NoColor{}, gray, gray, "·"
+	t.Muted = ld(gray, lipgloss.Color("7"))
+	t.Rule = ld(lipgloss.Color("7"), gray)
+	t.Mark = ld(lipgloss.Color("4"), lipgloss.Color("12"))
+	t.Written = lipgloss.Color("6")
+	t.Warn = ld(lipgloss.Color("3"), lipgloss.Color("11"))
+	t.Bad = ld(lipgloss.Color("1"), lipgloss.Color("9"))
+	t.Selected = ld(lipgloss.Color("7"), lipgloss.Color("0"))
+	t.Key = ld(lipgloss.Color("7"), gray)
+	return t
 }
 
 // Fg is a style with a foreground color.
@@ -98,7 +124,7 @@ func (t Theme) Bar(w int, whole int64, parts ...Part) string {
 		}
 	}
 	if used < w {
-		b.WriteString(Fg(t.Track).Render(strings.Repeat("■", w-used)))
+		b.WriteString(Fg(t.Track).Render(strings.Repeat(t.empty, w-used)))
 	}
 	return b.String()
 }

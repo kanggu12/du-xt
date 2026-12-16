@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
 	"github.com/kanggu12/du-xt/internal/core/tree"
@@ -99,8 +100,10 @@ type model struct {
 	b   Backend
 	ctx context.Context
 	th  Theme
-	// themeFixed keeps the theme the command line asked for.
+	// themeFixed keeps the theme the command line asked for, and profile is how many colors
+	// the terminal has.
 	themeFixed    bool
+	profile       colorprofile.Profile
 	width, height int
 	mode          mode
 	// top is the folder given, and shown the path that people see for it: a
@@ -339,8 +342,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.BackgroundColorMsg:
 		if !m.themeFixed {
-			m.th = NewTheme(msg.IsDark())
+			m.th = NewTheme(msg.IsDark()).In(m.profile)
 		}
+	case tea.ColorProfileMsg:
+		m.profile = msg.Profile
+		m.th = NewTheme(m.th.Dark).In(m.profile)
 	case startMsg:
 		// The command changes m, so it is made before m is returned.
 		cmd := m.measure(false)
