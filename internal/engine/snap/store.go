@@ -105,7 +105,29 @@ const (
 
 // Create starts the file for a scan of top made at a time, and makes the folders it
 // goes in.
-func (s Store) Create(top string, at time.Time) (*Draft, error) {
+func (s Store) Create(top string, at time.Time) (d *Draft, err error) {
+	err = whileGone(func() error {
+		d, err = s.create(top, at)
+		return err
+	})
+	return d, err
+}
+
+// whileGone does something that makes the folder in the store for it, and does it again when that
+// folder was gone before its end. The folder of a first scan goes with a scan of another program
+// that failed, as this one cannot be seen in it. It can do so more than once.
+func whileGone(do func() error) (err error) {
+	for range 1000 {
+		// MkdirAll says that the folder exists when it was there and then was not.
+		if err = do(); !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrExist) {
+			break
+		}
+	}
+	return err
+}
+
+// create is one try of Create.
+func (s Store) create(top string, at time.Time) (*Draft, error) {
 	dir := s.folder(top)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -302,15 +324,24 @@ func (d *Draft) Keep() (string, error) {
 // name gives a draft without one its name. Another file can have it by now: the scan is
 // copied into that then.
 func (d *Draft) name() error {
-	err := files.Name(d.File, d.path)
-	// The folder of a first scan goes with a scan of another program that failed, as this
-	// one cannot be seen in it. It can do so more than once.
-	for try := 0; try < 10 && d.stored && errors.Is(err, fs.ErrNotExist); try++ {
-		if err = os.MkdirAll(filepath.Dir(d.path), 0o700); err == nil {
-			err = files.Name(d.File, d.path)
+	taken := false
+	name := func() error {
+		err := files.Name(d.File, d.path)
+		if taken = errors.Is(err, fs.ErrExist); taken {
+			return nil
 		}
+		return err
 	}
-	if errors.Is(err, fs.ErrExist) {
+	err := name()
+	if d.stored && errors.Is(err, fs.ErrNotExist) {
+		err = whileGone(func() error {
+			if err := os.MkdirAll(filepath.Dir(d.path), 0o700); err != nil {
+				return err
+			}
+			return name()
+		})
+	}
+	if taken {
 		return d.copyOver()
 	}
 	return err

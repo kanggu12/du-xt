@@ -864,6 +864,37 @@ func TestAFailedSaveLeavesAnotherAlone(t *testing.T) {
 	}
 }
 
+// TestAFirstSaveBesideFailingOnesIsMade saves scans of one folder while others of it fail again and
+// again, each of which takes the empty folder in the store away.
+func TestAFirstSaveBesideFailingOnesIsMade(t *testing.T) {
+	s := Store{t.TempDir()}
+	var all sync.WaitGroup
+	for i := range 8 {
+		all.Go(func() {
+			for j := range 500 {
+				f, err := s.Create("/data", time.Unix(int64(i), int64(j)))
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				// One in ten is whole. Gone again, it leaves the next ones a first scan.
+				if j%10 != 0 {
+					f.Drop()
+					continue
+				}
+				name, err := f.Keep()
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				os.Remove(name)
+				os.Remove(filepath.Dir(name))
+			}
+		})
+	}
+	all.Wait()
+}
+
 // TestADraftWithANameWhereThereHasToBeOne saves on a filesystem that has no files without one.
 // Only the owner reads what is in the store, and nothing stays of a draft that is dropped.
 func TestADraftWithANameWhereThereHasToBeOne(t *testing.T) {
