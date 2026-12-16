@@ -31,6 +31,9 @@ func (m Mount) Outside(inside string) (path string, ok bool) {
 	return join(m.Point, below(inside, m.Root)), true
 }
 
+// Holds reports whether a path is at the mount's point or below it.
+func (m Mount) Holds(path string) bool { return within(path, m.Point) }
+
 // option is the value of one of the filesystem's options.
 func (m Mount) option(name string) (string, bool) {
 	for o := range strings.SplitSeq(m.options, ",") {
@@ -146,6 +149,17 @@ func (d Disk) Here(m Mount, path string) (here string, ok bool) {
 		}
 	}
 	return "", false
+}
+
+// Shares reports whether files of this kind of filesystem can have space in common, as a copy
+// made with cp --reflink or a snapshot does. Deleting one gives back less than its size then,
+// and nothing tells how much.
+func (d Disk) Shares() bool {
+	switch d.Type {
+	case "bcachefs", "btrfs", "ocfs2", "xfs", "zfs":
+		return true
+	}
+	return false
 }
 
 // Usage is how full a filesystem is.

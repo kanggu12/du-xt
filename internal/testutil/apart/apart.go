@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 // again is set in the process that a test was run again in.
@@ -117,4 +119,45 @@ func copyOwn(to string) error {
 	}
 	_, err = io.Copy(out, in)
 	return errors.Join(err, out.Close())
+}
+
+// Unchangeable and OnlyAdded are what chattr +i and +a set of a file, as Linux has it in
+// <linux/fs.h>.
+const Unchangeable, OnlyAdded = 0x10, 0x20
+
+// Lock makes a file or a folder Unchangeable or OnlyAdded until the test ends. It is for root,
+// and for a filesystem that keeps such a mark: elsewhere the test is skipped.
+func Lock(t *testing.T, path string, more int) {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(flags int) error { return unix.IoctlSetPointerInt(int(f.Fd()), unix.FS_IOC_SETFLAGS, flags) }
+	was, err := unix.IoctlGetInt(int(f.Fd()), unix.FS_IOC_GETFLAGS)
+	if err == nil {
+		err = set(was | more)
+	}
+	if err != nil {
+		f.Close()
+		t.Skipf("nothing can be locked here: %v", err)
+	}
+	// By the open file, as its name can be another one by then.
+	t.Cleanup(func() {
+		if err := errors.Join(set(was), f.Close()); err != nil {
+			t.Errorf("%s stays locked: %v", path, err)
+		}
+	})
+}
+
+// Memory is a folder of the test on a filesystem in memory. What is locked there is gone with
+// the machine, whatever happens, while a disk would keep it and nobody could delete it.
+func Memory(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/dev/shm", "duxt")
+	if err != nil {
+		t.Skipf("no folder in memory: %v", err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
 }

@@ -73,6 +73,10 @@ type Result struct {
 	// Elsewhere is how many names in a folder are left out with OneFilesystem, as
 	// another filesystem is mounted there. Folders with none are not in it.
 	Elsewhere map[tree.ID]int
+	// Fixed is how many files and folders this user cannot delete, with Options.Rights: they
+	// are locked, or in a folder that is closed to changes. FixedAt is the path of the first.
+	Fixed   int
+	FixedAt string
 	// Dropped is how many files Options.FilesMost left out.
 	Dropped int
 	// Left is how many known folders were not read because the scan was
@@ -223,6 +227,7 @@ func run(ctx context.Context, path string, src source, o Options, p *Progress) (
 	defer s.mu.Unlock()
 	res.Problems, res.More, res.Met = slices.Clone(s.problems), s.more, slices.Clone(s.met)
 	res.Elsewhere = maps.Clone(s.elsewhere)
+	res.Fixed, res.FixedAt = s.fixed, s.fixedAt
 	slices.SortFunc(res.Problems, func(a, b Problem) int {
 		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Names, b.Names))
 	})
@@ -284,6 +289,8 @@ type scan struct {
 	more      int
 	met       []tree.File
 	elsewhere map[tree.ID]int
+	fixed     int
+	fixedAt   string
 }
 
 // shallowTo is the depth down to which folders are read level by level. The top is
@@ -458,6 +465,15 @@ func (s *scan) mounted(id tree.ID, n int) {
 	s.elsewhere[id] = n
 }
 
+// stay records that n names cannot be deleted, all of them right in or at a path.
+func (s *scan) stay(path string, n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fixed += n; s.fixedAt == "" || path < s.fixedAt {
+		s.fixedAt = path
+	}
+}
+
 // meet records that another folder given is inside this one.
 func (s *scan) meet(f tree.File) {
 	s.mu.Lock()
@@ -551,6 +567,8 @@ func (w *worker) folder(j job, found []job) []job {
 	w.names, w.ends, w.places, w.files, w.missed = w.names[:0], w.ends[:0], w.places[:0], w.files[:0], Problem{}
 	keep := j.depth < w.o.FilesTo
 	var inodes, disk int64
+	// How many names there are, how many of them are locked, and the first of those.
+	listed, locked, lockedAt := 0, 0, ""
 	var skip files.Skip
 	if !w.o.Exclude.Empty() {
 		dir := strings.TrimRight(Join(w.path, path), "/") + "/"
@@ -582,6 +600,12 @@ func (w *worker) folder(j job, found []job) []job {
 		} else {
 			w.contents.Add(e, keep)
 		}
+		if listed++; e.Fixed {
+			if at := string(e.Name); locked == 0 || at < lockedAt {
+				lockedAt = at
+			}
+			locked++
+		}
 		inodes++
 		disk += share(e)
 		// A large folder takes its time, and people and pace look at the numbers.
@@ -602,6 +626,11 @@ func (w *worker) folder(j job, found []job) []job {
 	case err != nil:
 		w.contents.Miss(ledger.Unreadable)
 		w.problem(Problem{Path: Join(w.path, path), Err: err})
+	}
+	if here.Fixed() && listed > 0 {
+		w.stay(Join(w.path, path), listed)
+	} else if w.o.Rights && locked > 0 {
+		w.stay(Join(Join(w.path, path), lockedAt), locked)
 	}
 	for _, f := range w.first {
 		w.contents.Add(f.e, true)

@@ -204,7 +204,7 @@ func aLinkIsDeletedAndNotWhatItLeadsTo(t *testing.T) {
 	}
 	tr.Symlink("there", "link")
 	// Below the top a link leads nowhere, and the top itself may be one.
-	if _, err := Aim(tr.Path, []string{"link", "file"}); !errors.Is(err, syscall.ENOTDIR) && !errors.Is(err, syscall.ELOOP) {
+	if _, err := Aim(tr.Path, []string{"link", "file"}); err != ErrAnother {
 		t.Errorf("through a link: %v", err)
 	}
 	if l := (&log{}); !aim(t, filepath.Join(tr.Path, "link"), "file").Delete(t.Context(), l.watcher()) {
@@ -793,4 +793,106 @@ func landlocked(t *testing.T) bool {
 	t.Helper()
 	n, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, 0, 0, unix.LANDLOCK_CREATE_RULESET_VERSION)
 	return errno == 0 && n > 0
+}
+
+// TestAFolderThatIsMovedAtTheEndStays moves the target away once it is empty, and puts another
+// one in its place or none. The last thing that is deleted is a name, and the folder that has
+// the name then is not the one that was looked at.
+func TestAFolderThatIsMovedAtTheEndStays(t *testing.T) { both(t, aFolderThatIsMovedAtTheEndStays) }
+
+func aFolderThatIsMovedAtTheEndStays(t *testing.T) {
+	for what, change := range map[string]func(tr *fstree.Tree) error{
+		"another one": func(tr *fstree.Tree) error {
+			err := os.Rename(filepath.Join(tr.Path, "it"), filepath.Join(tr.Path, "moved"))
+			tr.Dir("it")
+			return err
+		},
+		"nothing": func(tr *fstree.Tree) error {
+			return os.Rename(filepath.Join(tr.Path, "it"), filepath.Join(tr.Path, "moved"))
+		},
+		"one deleted": func(tr *fstree.Tree) error { return os.Remove(filepath.Join(tr.Path, "it")) },
+	} {
+		tr := fstree.New(t)
+		tr.File("it/file", 10)
+		l := &log{on: func(path string) {
+			if path == "file" {
+				must(t, change(tr))
+			}
+		}}
+		whole := aim(t, tr.Path, "it").Delete(t.Context(), l.watcher())
+		// Deleted by somebody else in the meantime, it is as gone as it can be.
+		if what == "one deleted" {
+			if !whole || len(l.left) != 0 {
+				t.Errorf("%s: whole %v, left %v", what, whole, l.left)
+			}
+			continue
+		}
+		if whole || l.left[""] != ErrMoved || len(l.left) != 1 || len(l.gone) != 1 {
+			t.Errorf("%s: whole %v, gone %v, left %v", what, whole, l.gone, l.left)
+		}
+		if _, err := os.Lstat(filepath.Join(tr.Path, "moved")); err != nil {
+			t.Errorf("%s: the folder that was moved: %v", what, err)
+		}
+		if _, err := os.Lstat(filepath.Join(tr.Path, "it")); err != nil && what == "another one" {
+			t.Errorf("%s: the one that came: %v", what, err)
+		}
+	}
+}
+
+// TestWhatIsLockedIsToldFirst locks files and folders, so that root cannot delete them either.
+func TestWhatIsLockedIsToldFirst(t *testing.T) {
+	tr := fstree.At(t, apart.Memory(t))
+	tr.File("file", 10)
+	tr.File("log", 10)
+	tr.File("shut/file", 10)
+	tr.File("deep/in/file", 10)
+	tr.File("deep/other", 10)
+	for name, how := range map[string]int{"file": apart.Unchangeable, "log": apart.OnlyAdded, "shut": apart.Unchangeable, "deep/in/file": apart.Unchangeable} {
+		apart.Lock(t, filepath.Join(tr.Path, name), how)
+	}
+	for _, name := range []string{"file", "log", "shut"} {
+		if _, err := Aim(tr.Path, []string{name}); err != ErrFixed {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Here it is the folder that has it.
+	_, err := Aim(tr.Path, []string{"shut", "file"})
+	if e := (*fs.PathError)(nil); !errors.As(err, &e) || e.Err != ErrFixed || filepath.Base(e.Path) != "shut" {
+		t.Errorf("in a locked folder: %v", err)
+	}
+	// One further down is met on the way, and the rest goes.
+	l := &log{}
+	if aim(t, tr.Path, "deep").Delete(t.Context(), l.watcher()) || l.left["in/file"] != syscall.EPERM || len(l.left) != 1 || len(l.gone) != 1 {
+		t.Errorf("gone %v, left %v", l.gone, l.left)
+	}
+}
+
+// TestWhatIsHiddenIsSeen mounts something over the folder that this program is in. What is in it
+// has a path that leads to something else by then, or to nothing.
+func TestWhatIsHiddenIsSeen(t *testing.T) {
+	if !apart.Mounter(t) {
+		return
+	}
+	tr := fstree.New(t)
+	tr.File("over/it/file", 10)
+	tr.File("over/alone/file", 10)
+	tr.File("beside/file", 10)
+	over := filepath.Join(tr.Path, "over")
+	t.Chdir(over)
+	if err := aim(t, ".", "it").Seen(); err != nil {
+		t.Errorf("before: %v", err)
+	}
+	if err := syscall.Mount("tmpfs", over, "tmpfs", 0, ""); err != nil {
+		t.Skipf("mount: %v", err)
+	}
+	defer syscall.Unmount(over, syscall.MNT_DETACH)
+	tr.File("over/it/other", 10)
+	for _, name := range []string{"it", "alone"} {
+		if err := aim(t, ".", name).Seen(); err != ErrHidden {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := aim(t, tr.Path, "beside").Seen(); err != nil {
+		t.Errorf("beside it: %v", err)
+	}
 }

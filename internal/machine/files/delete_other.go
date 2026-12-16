@@ -18,6 +18,9 @@ func Aim(string, []string) (*Target, error) { return nil, errors.ErrUnsupported 
 // Close does nothing.
 func (*Target) Close() {}
 
+// Seen is not reached without Aim.
+func (*Target) Seen() error { return nil }
+
 // Mount is not reached without Aim.
 func (*Target) Mount() int { return 0 }
 

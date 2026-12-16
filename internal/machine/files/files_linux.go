@@ -63,7 +63,13 @@ type Folder struct {
 	left atomic.Int32
 	// elsewhere is how many names in it were left out with Options.OneFilesystem.
 	elsewhere int
+	// fixed is set when nothing in it can be deleted by this user.
+	fixed bool
 }
+
+// Fixed reports whether this user can delete nothing that is right in the folder, with
+// Options.Rights: names belong to the folder that has them.
+func (f *Folder) Fixed() bool { return f != nil && f.fixed }
 
 // Elsewhere is how many names in the folder are places where another filesystem is mounted,
 // and were left out for that.
@@ -586,6 +592,9 @@ func (r *Reader) Read(at Place, skip Skip, each Each) (here *Folder, err error) 
 	if at.Path == "" {
 		here.first, here.file = true, r.top.Entry.File()
 	}
+	if r.top.opts.Rights {
+		here.fixed = r.rights(fd) != nil
+	}
 	r.top.busy.Add(1)
 	defer r.top.busy.Add(-1)
 	for first := true; ; first = false {
@@ -615,6 +624,22 @@ func (r *Reader) Read(at Place, skip Skip, each Each) (here *Folder, err error) 
 			rest = rest[size:]
 		}
 	}
+}
+
+// rights returns why this user can delete nothing that is right in an open folder, or nil.
+func (r *Reader) rights(fd int) error {
+	if err := r.stat(fd, "", unix.AT_EMPTY_PATH); err != nil {
+		return err
+	}
+	// Asked about by itself, as root may write everywhere else.
+	if r.entry().Fixed {
+		return ErrFixed
+	}
+	// Others, such as a filesystem that does not know the question, are left to the deletion.
+	if err := unix.Faccessat(fd, ".", unix.W_OK|unix.X_OK, unix.AT_EACCESS); err == unix.EACCES || err == unix.EROFS {
+		return err
+	}
+	return nil
 }
 
 // gone reports whether an error means that the folder or file was deleted, or
@@ -799,6 +824,8 @@ func (r *Reader) entry() tree.Entry {
 	dev := unix.Mkdev(st.Dev_major, st.Dev_minor)
 	e := entry(uint32(st.Mode), dev, st.Ino, uint64(st.Nlink), st.Size, st.Blocks)
 	e.UID, e.GID = st.Uid, st.Gid
+	// One that can only be added to can be deleted as little as one that cannot be changed.
+	e.Fixed = st.Attributes&(unix.STATX_ATTR_IMMUTABLE|unix.STATX_ATTR_APPEND) != 0
 	if r.top.opts.Times {
 		// Many filesystems do not keep the birth, and say so in the mask. A
 		// birth from before 1970 is none either.

@@ -45,6 +45,9 @@ func (*Folder) Keep(int) {}
 // Leave does nothing.
 func (*Folder) Leave() {}
 
+// Fixed is false.
+func (*Folder) Fixed() bool { return false }
+
 // Elsewhere is none.
 func (*Folder) Elsewhere() int { return 0 }
 

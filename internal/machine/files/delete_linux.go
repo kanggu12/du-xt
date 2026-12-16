@@ -59,6 +59,10 @@ func Aim(top string, names []string) (*Target, error) {
 		above := in
 		in, err = opening(func() (int, error) { return unix.Openat(above, n, pass|unix.O_NOFOLLOW, 0) })
 		unix.Close(above)
+		// A folder was there, and by now a file or a link is.
+		if err == unix.ENOTDIR || err == unix.ELOOP {
+			err = ErrAnother
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -82,7 +86,9 @@ func (t *Target) look() error {
 	if err := r.probe(fd, "", unix.AT_EMPTY_PATH); err != nil {
 		return err
 	}
-	t.Entry = r.entry()
+	if t.Entry = r.entry(); t.Entry.Fixed {
+		return ErrFixed
+	}
 	if t.mount, err = mountOf(t.in); err != nil {
 		return err
 	}
@@ -102,8 +108,7 @@ func (t *Target) look() error {
 		return ErrMounted
 	}
 	// Who may delete a name is up to the folder that has it.
-	err = unix.Faccessat(t.in, ".", unix.W_OK|unix.X_OK, unix.AT_EACCESS)
-	if err == unix.EACCES || err == unix.EROFS {
+	if err := r.rights(t.in); err != nil {
 		return &fs.PathError{Op: "write", Path: t.Holder(), Err: err}
 	}
 	// In a folder such as /tmp everybody may write, and only the owner delete.
@@ -135,6 +140,21 @@ func (t *Target) Holder() string {
 
 // Path is its own path, from the root and without links.
 func (t *Target) Path() string { return strings.TrimSuffix(t.Holder(), "/") + "/" + t.name }
+
+// Seen returns an error when its path leads to something else from the root: another
+// filesystem was mounted over it, or it is the file of a program with a root of its own. What
+// people see at the path is not what would be deleted then.
+func (t *Target) Seen() error {
+	r := asker()
+	err := r.probe(unix.AT_FDCWD, t.Path(), unix.AT_SYMLINK_NOFOLLOW)
+	if err != nil && !gone(err) {
+		return err
+	}
+	if err != nil || !t.still(r.entry()) {
+		return ErrHidden
+	}
+	return nil
+}
 
 // open opens it without following a link.
 func (t *Target) open(flags int) (int, error) {
@@ -256,13 +276,21 @@ func (d *deletion) folder() bool {
 		}
 		// The only name outside of the target that is ever touched: its own, and as a
 		// folder, which the kernel deletes only when nothing is in it.
-		switch err := d.rmdir(); {
+		err := d.same(fd)
+		if err == nil {
+			err = d.rmdir()
+		}
+		switch {
 		case err == nil:
 			d.Gone(d.path, max(d.Entry.Disk, 0))
 			return true
 		// Somebody else deleted it once it was empty.
-		case err == unix.ENOENT:
+		case err == unix.ENOENT && unnamed(fd):
 			return true
+		// It was moved while it was emptied, and is somewhere else now.
+		case err == unix.ENOENT:
+			d.Left("", ErrMoved)
+			return false
 		// Something came in meanwhile, or was not listed while others went.
 		case (err == unix.ENOTEMPTY || err == unix.EEXIST) && again < mostAgain:
 			if _, err := unix.Seek(fd, 0, 0); err != nil {
@@ -277,6 +305,30 @@ func (d *deletion) folder() bool {
 			return false
 		}
 	}
+}
+
+// same returns an error when the target's name does not lead to the open folder fd any more.
+// It is asked about both now: on an overlay filesystem a folder gets another number with the
+// first change in it.
+func (d *deletion) same(fd int) error {
+	if err := d.r.stat(fd, "", unix.AT_EMPTY_PATH); err != nil {
+		return err
+	}
+	open := d.r.entry()
+	if err := d.r.stat(d.in, d.name, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return err
+	}
+	if e := d.r.entry(); e.File() != open.File() || e.Born != open.Born {
+		return ErrMoved
+	}
+	return nil
+}
+
+// unnamed reports whether an open folder was deleted.
+func unnamed(fd int) bool {
+	var st unix.Stat_t
+	_, err := retry(func() (int, error) { return 0, unix.Fstat(fd, &st) })
+	return err == nil && st.Nlink == 0
 }
 
 // rmdir deletes the target's own name, when it is an empty folder.
