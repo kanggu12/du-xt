@@ -12,6 +12,7 @@ import (
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
 	"github.com/kanggu12/du-xt/internal/machine/fanwatch"
+	"github.com/kanggu12/du-xt/internal/testutil/apart"
 )
 
 // space is the space an open file takes now.
@@ -47,8 +48,8 @@ type scene struct {
 
 // prepare makes what is there before the watch: a log being written, a file
 // deleted and still written, and an older file that is not open.
-func prepare(t *testing.T) *scene {
-	s := &scene{dir: t.TempDir()}
+func prepare(t *testing.T, dir string) *scene {
+	s := &scene{dir: dir}
 	open := func(name string) *os.File {
 		f, err := os.OpenFile(filepath.Join(s.dir, name), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 		if err != nil {
@@ -163,7 +164,7 @@ func checkOpen(t *testing.T, s *scene, r *Result) {
 }
 
 func TestOpenFilesAreSeenWithoutEvents(t *testing.T) {
-	s := prepare(t)
+	s := prepare(t, t.TempDir())
 	r := watch(t, s, Options{OpenOnly: true, Every: 50 * time.Millisecond})
 	if r.NoEvents != errOpenOnly {
 		t.Errorf("events: %v", r.NoEvents)
@@ -172,7 +173,10 @@ func TestOpenFilesAreSeenWithoutEvents(t *testing.T) {
 }
 
 func TestEventsFindWhatWasNotHeldOpen(t *testing.T) {
-	s := prepare(t)
+	if !apart.Mounter(t) {
+		return
+	}
+	s := prepare(t, apart.Disk(t))
 	r := watch(t, s, Options{})
 	if r.NoEvents != nil {
 		t.Skipf("no fanotify: %v", r.NoEvents)

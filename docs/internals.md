@@ -260,7 +260,9 @@ asked for: a busy program sends one for each write, and the open files show them
 new file, so when the file was made decides, where the filesystem tells it.
 
 An event names a folder by its handle, which stays the same when the folder, or one above it, gets another name. The
-paths are asked for when the watch ends, so what was unpacked into a folder is shown where it is in the end.
+paths are asked for when the watch ends, so what was unpacked into a folder is shown where it is in the end. Opening a
+folder by its handle takes another right than the watch (`CAP_DAC_READ_SEARCH`). It is tried at the start, and where a
+container lacks it, only the open files are watched, and a line says so.
 
 At the end every file is looked up by its path once more. A file closed since the last look is measured there, and a
 file that a program saved by moving a new one over it gives its path to the new one. A file that the events know under

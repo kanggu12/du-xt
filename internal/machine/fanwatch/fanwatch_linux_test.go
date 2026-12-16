@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/kanggu12/du-xt/internal/testutil/apart"
 )
 
 // start watches the filesystem of dir, or skips the test where that is not
@@ -19,6 +21,9 @@ func start(t *testing.T, dir string) *Watch {
 	t.Helper()
 	w, err := Start(dir)
 	if errors.Is(err, syscall.EPERM) {
+		if allowed(dir) {
+			t.Fatal("the kernel allows a watch here")
+		}
 		t.Skip("fanotify needs root")
 	}
 	if err != nil {
@@ -27,8 +32,22 @@ func start(t *testing.T, dir string) *Watch {
 	return w
 }
 
+// allowed reports whether the kernel lets this user watch the filesystem of dir. Linux 6.16 and
+// later do so for one that was mounted in a namespace of the user's.
+func allowed(dir string) bool {
+	fd, err := unix.FanotifyInit(unix.FAN_CLASS_NOTIF|unix.FAN_CLOEXEC|unix.FAN_REPORT_DFID_NAME, unix.O_RDONLY)
+	if err != nil {
+		return false
+	}
+	defer unix.Close(fd)
+	return unix.FanotifyMark(fd, unix.FAN_MARK_ADD|unix.FAN_MARK_FILESYSTEM, unix.FAN_CREATE|unix.FAN_ONDIR, unix.AT_FDCWD, dir) == nil
+}
+
 func TestWatchTellsMadeWrittenMovedAndDeleted(t *testing.T) {
-	dir := t.TempDir()
+	if !apart.Mounter(t) {
+		return
+	}
+	dir := apart.Disk(t)
 	write := func(name string, n int) {
 		if err := os.WriteFile(filepath.Join(dir, name), make([]byte, n), 0o600); err != nil {
 			t.Fatal(err)
@@ -88,9 +107,58 @@ func TestWatchTellsMadeWrittenMovedAndDeleted(t *testing.T) {
 }
 
 func TestStopWithNothingDone(t *testing.T) {
-	w := start(t, t.TempDir())
+	if !apart.Mounter(t) {
+		return
+	}
+	w := start(t, apart.Disk(t))
 	if _, lost := w.Stop(); lost {
 		t.Error("lost")
+	}
+}
+
+// TestNoWatchWithoutTheRightToFindFolders refuses to open folders by their handles, as the
+// kernel does in some containers. All events would be of nothing.
+func TestNoWatchWithoutTheRightToFindFolders(t *testing.T) {
+	if !apart.Mounter(t) {
+		return
+	}
+	dir := apart.Disk(t)
+	start(t, dir).Stop()
+	defer func(was func(int, unix.FileHandle) (int, error)) { openFolder = was }(openFolder)
+	openFolder = func(int, unix.FileHandle) (int, error) { return -1, unix.EPERM }
+	if w, err := Start(dir); err != unix.EPERM {
+		t.Errorf("%v, %v", w, err)
+	}
+}
+
+// TestAFileMadeAgainInARenamedFolder makes a file, deletes it, and makes it again, in a folder
+// that has another name before anything of it is read.
+func TestAFileMadeAgainInARenamedFolder(t *testing.T) {
+	if !apart.Mounter(t) {
+		return
+	}
+	dir := apart.Disk(t)
+	at := func(p string) string { return filepath.Join(dir, p) }
+	do := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name string) { t.Helper(); do(os.WriteFile(at(name), make([]byte, 10), 0o600)) }
+	do(os.Mkdir(at("pkg.tmp"), 0o700))
+	w := start(t, dir)
+	write("pkg.tmp/known")
+	// Its first name is known now.
+	time.Sleep(2 * pause)
+	write("pkg.tmp/file")
+	do(os.Remove(at("pkg.tmp/file")))
+	write("pkg.tmp/file")
+	do(os.Rename(at("pkg.tmp"), at("pkg")))
+	time.Sleep(2 * pause)
+	changes, lost := w.Stop()
+	if c := changes[at("pkg/file")]; lost || c == nil || !c.Made || !c.Written {
+		t.Errorf("lost %v, %+v", lost, c)
 	}
 }
 
@@ -98,7 +166,10 @@ func TestStopWithNothingDone(t *testing.T) {
 // before, between and after them, as a program that unpacks does. They are told where
 // they are in the end. Another folder takes the place of one that was deleted.
 func TestAFolderRenamedDuringTheWatchKeepsItsFiles(t *testing.T) {
-	dir := t.TempDir()
+	if !apart.Mounter(t) {
+		return
+	}
+	dir := apart.Disk(t)
 	at := func(p string) string { return filepath.Join(dir, p) }
 	do := func(err error) {
 		t.Helper()

@@ -33,6 +33,8 @@ type Watch struct {
 	// dirs are the paths of the folders by their handles. A folder that was
 	// deleted has none.
 	dirs map[string]string
+	// asked are the folders whose paths were looked up again since the last read.
+	asked map[string]bool
 	// names are the programs by their pid, looked up once.
 	names map[int32]string
 }
@@ -41,9 +43,15 @@ type Watch struct {
 // handle when it, or one above it, is renamed.
 type place struct{ dir, name string }
 
-// Start watches the filesystem that mount is the top of. It needs root.
+// Start watches the filesystem that mount is the top of. It needs root, or a filesystem that
+// was mounted by this user in a namespace.
 func Start(mount string) (*Watch, error) {
-	fd, err := unix.FanotifyInit(unix.FAN_CLASS_NOTIF|unix.FAN_CLOEXEC|unix.FAN_NONBLOCK|unix.FAN_UNLIMITED_QUEUE|unix.FAN_REPORT_DFID_NAME, unix.O_RDONLY)
+	const flags = unix.FAN_CLASS_NOTIF | unix.FAN_CLOEXEC | unix.FAN_NONBLOCK | unix.FAN_REPORT_DFID_NAME
+	fd, err := unix.FanotifyInit(flags|unix.FAN_UNLIMITED_QUEUE, unix.O_RDONLY)
+	if err == unix.EPERM {
+		// Only root may let any number of events wait. One that is dropped is told.
+		fd, err = unix.FanotifyInit(flags, unix.O_RDONLY)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -57,8 +65,22 @@ func Start(mount string) (*Watch, error) {
 		unix.Close(fd)
 		return nil, err
 	}
+	// That takes another right than the watch, which a container can lack. Every event would
+	// be of a folder that is gone then.
+	handle, _, err := unix.NameToHandleAt(m, "", unix.AT_EMPTY_PATH)
+	if err == nil {
+		var top int
+		if top, err = openFolder(m, handle); err == nil {
+			unix.Close(top)
+		}
+	}
+	if err != nil {
+		unix.Close(fd)
+		unix.Close(m)
+		return nil, err
+	}
 	w := &Watch{fd: fd, mount: m, stop: make(chan struct{}), done: make(chan struct{}),
-		changes: map[place]*Change{}, dirs: map[string]string{}, names: map[int32]string{}}
+		changes: map[place]*Change{}, dirs: map[string]string{}, asked: map[string]bool{}, names: map[int32]string{}}
 	go w.run()
 	return w, nil
 }
@@ -125,6 +147,7 @@ func (w *Watch) run() {
 				w.lost = w.lost || err != nil && err != unix.EAGAIN
 				break
 			}
+			clear(w.asked)
 			w.parse(buf[:n])
 		}
 		if stopped {
@@ -208,7 +231,7 @@ func (w *Watch) reopen(key string) string {
 
 // open finds the path of a folder from its handle, or "" when it is gone.
 func (w *Watch) open(kind int32, handle []byte) string {
-	fd, err := unix.OpenByHandleAt(w.mount, unix.NewFileHandle(kind, handle), unix.O_PATH|unix.O_CLOEXEC)
+	fd, err := openFolder(w.mount, unix.NewFileHandle(kind, handle))
 	if err != nil {
 		return ""
 	}
@@ -220,27 +243,40 @@ func (w *Watch) open(kind int32, handle []byte) string {
 	return dir
 }
 
+// openFolder opens a folder by its handle, to ask for its path. A test refuses that.
+var openFolder = func(mount int, handle unix.FileHandle) (int, error) {
+	return unix.OpenByHandleAt(mount, handle, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC)
+}
+
+// there asks about the name of an event, in its folder where that is now: it can have another name
+// since it was looked up. For each read of events a folder is asked once more at most, as a
+// program can make and delete files there all the time.
+func (w *Watch) there(at place, st *unix.Stat_t) bool {
+	if unix.Lstat(path(w.dirs[at.dir], at.name), st) == nil {
+		return true
+	}
+	if w.asked[at.dir] {
+		return false
+	}
+	w.asked[at.dir] = true
+	dir := w.reopen(at.dir)
+	if dir == "" || dir == w.dirs[at.dir] {
+		return false
+	}
+	w.dirs[at.dir] = dir
+	return unix.Lstat(path(dir, at.name), st) == nil
+}
+
 // add records one event.
 func (w *Watch) add(at place, mask uint64, pid int32) {
-	p := path(w.dirs[at.dir], at.name)
+	var st unix.Stat_t
 	c := w.changes[at]
 	if c == nil {
 		c = &Change{}
 		w.changes[at] = c
 		// An older file is measured at once. A new one had nothing before.
-		if mask&unix.FAN_CREATE == 0 {
-			var st unix.Stat_t
-			err := unix.Lstat(p, &st)
-			if err != nil && mask&unix.FAN_DELETE == 0 {
-				// Its folder can have another name since the first event.
-				if dir := w.reopen(at.dir); dir != "" {
-					w.dirs[at.dir], p = dir, path(dir, at.name)
-					err = unix.Lstat(p, &st)
-				}
-			}
-			if err == nil {
-				c.First, c.Measured = int64(st.Blocks)*512, true
-			}
+		if mask&unix.FAN_CREATE == 0 && w.there(at, &st) {
+			c.First, c.Measured = int64(st.Blocks)*512, true
 		}
 	}
 	// The kernel merges events about one path that wait together, so one
@@ -248,7 +284,7 @@ func (w *Watch) add(at place, mask uint64, pid int32) {
 	arrived := mask&(unix.FAN_CREATE|unix.FAN_MOVED_TO) != 0
 	deleted := mask&unix.FAN_DELETE != 0
 	// Whether a file is there now tells which came first.
-	there := !deleted || exists(p)
+	there := !deleted || w.there(at, &st)
 	if deleted && (!arrived || there) {
 		// Only the first file there is known to be older than the watch.
 		c.Deleted = c.Deleted || (!c.Made && !c.Moved)
@@ -275,12 +311,6 @@ func (w *Watch) add(at place, mask uint64, pid int32) {
 		}
 		c.PID, c.Name = int(pid), name
 	}
-}
-
-// exists reports whether there is anything at path.
-func exists(path string) bool {
-	var st unix.Stat_t
-	return unix.Lstat(path, &st) == nil
 }
 
 // trimNewline drops the line break at the end of /proc/*/comm.

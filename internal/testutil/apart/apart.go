@@ -43,6 +43,18 @@ func Mounter(t *testing.T) bool {
 	return false
 }
 
+// Disk is a folder with a filesystem of its own, in memory, for a test in which Mounter is
+// true. The kernel lets its owner watch it, as root can watch any.
+func Disk(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := unix.Mount("tmpfs", dir, "tmpfs", 0, "size=64m"); err != nil {
+		t.Skipf("nothing can be mounted here: %v", err)
+	}
+	t.Cleanup(func() { unix.Unmount(dir, unix.MNT_DETACH) })
+	return dir
+}
+
 // mayMount reports whether this process has the right to mount, by its number in the list that
 // the kernel has of its rights.
 func mayMount() bool {
