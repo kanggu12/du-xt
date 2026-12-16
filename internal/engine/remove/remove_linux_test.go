@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -237,6 +238,84 @@ func TestWhatTheSystemNeedsIsRefused(t *testing.T) {
 	}
 	if it := look(t, tr, "usr").Items[0]; it.Kind != Link || it.Path != filepath.Join(tr.Path, "usr") {
 		t.Errorf("a link: %+v", it)
+	}
+}
+
+// set changes a variable of the package until the test ends.
+func set[T any](t *testing.T, v *T, to T) {
+	was := *v
+	t.Cleanup(func() { *v = was })
+	*v = to
+}
+
+// TestTheHomeBehindSudoIsRefused runs as root for somebody else, whose home HOME does not have.
+func TestTheHomeBehindSudoIsRefused(t *testing.T) {
+	tr := fstree.New(t)
+	tr.Dir("home/them/folder")
+	tr.Dir("other")
+	them, other := filepath.Join(tr.Path, "home/them"), filepath.Join(tr.Path, "other")
+	set(t, &byName, func(name string) string { return map[string]string{"them": "4242"}[name] })
+	set(t, &homeOf, func(id string) string { return map[string]string{"4242": them}[id] })
+	for _, key := range []string{"HOME", "SUDO_HOME", "SUDO_UID", "PKEXEC_UID", "DOAS_USER"} {
+		t.Setenv(key, "")
+	}
+	for _, c := range []struct {
+		key, value, path string
+		want             error
+	}{
+		{"SUDO_UID", "", them, nil},
+		{"SUDO_UID", "4242", them, ErrHome},
+		{"SUDO_UID", "4242", filepath.Dir(them), ErrHome},
+		{"SUDO_UID", "4242", filepath.Join(them, "folder"), nil},
+		{"SUDO_UID", "4242", other, nil},
+		{"PKEXEC_UID", "4242", them, ErrHome},
+		{"DOAS_USER", "them", them, ErrHome},
+		{"SUDO_HOME", other, other, ErrHome},
+		{"HOME", other, other, ErrHome},
+		// What is no path from the root is none to look up from here.
+		{"HOME", "other", other, nil},
+	} {
+		t.Run(c.key+"="+c.value, func(t *testing.T) {
+			t.Chdir(tr.Path)
+			t.Setenv(c.key, c.value)
+			if it := look(t, tr, strings.TrimPrefix(c.path, tr.Path+"/")).Items[0]; it.Err != c.want {
+				t.Errorf("%s: %v, want %v", c.path, it.Err, c.want)
+			}
+		})
+	}
+	// The list of users has the one who runs this.
+	set(t, &homeOf, func(id string) string { return map[string]string{strconv.Itoa(os.Getuid()): other}[id] })
+	if it := look(t, tr, "other").Items[0]; it.Err != ErrHome {
+		t.Errorf("without HOME: %v", it.Err)
+	}
+}
+
+// TestWindowsIsRefused has the folders of a Windows disk as WSL shows them.
+func TestWindowsIsRefused(t *testing.T) {
+	tr := fstree.New(t)
+	for _, name := range []string{"Windows", "Program Files", "Program Files (x86)", "ProgramData", "Users/me/Downloads", "work"} {
+		tr.Dir("mnt/c/" + name)
+	}
+	tr.File("wsl", 1)
+	set(t, &disks, filepath.Join(tr.Path, "mnt/[a-z]"))
+	set(t, &release, filepath.Join(tr.Path, "wsl"))
+	for _, kernel := range []string{"6.6.87.2-microsoft-standard-WSL2", "4.4.0-19041-Microsoft", "6.8.0-generic"} {
+		if err := os.WriteFile(release, []byte(kernel+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for path, refused := range map[string]bool{
+			"mnt": true, "mnt/c": true, "mnt/c/Windows": true, "mnt/c/Program Files (x86)": true, "mnt/c/ProgramData": true, "mnt/c/Users": true, "mnt/c/Users/me": true,
+			"mnt/c/Users/me/Downloads": false, "mnt/c/work": false,
+		} {
+			// Elsewhere a folder of this name is like any other.
+			want := error(nil)
+			if refused && kernel != "6.8.0-generic" {
+				want = ErrSystem
+			}
+			if it := look(t, tr, path).Items[0]; it.Err != want {
+				t.Errorf("%s on %s: %v, want %v", path, kernel, it.Err, want)
+			}
+		}
 	}
 }
 
