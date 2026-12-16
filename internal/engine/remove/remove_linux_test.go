@@ -664,6 +664,39 @@ func TestWhatIsNeededIsMetInside(t *testing.T) {
 	}
 }
 
+// TestOfOthersInASharedFolderIsTold has a folder such as /tmp in the one to delete, with a file of
+// somebody else and one of this user in it.
+func TestOfOthersInASharedFolderIsTold(t *testing.T) {
+	const given = "DUXT_TEST_SHARED"
+	if os.Geteuid() == 0 && os.Getenv(given) == "" {
+		tr := fstree.New(t)
+		tr.File("it/shared/theirs", 1)
+		for dir := tr.Path; strings.HasPrefix(dir, os.TempDir()+"/"); dir = filepath.Dir(dir) {
+			os.Chmod(dir, 0o777)
+		}
+		tr.Mode("it", 0o777)
+		tr.Mode("it/shared", 0o777|os.ModeSticky)
+		t.Setenv(given, tr.Path)
+		apart.Stranger(t)
+		return
+	}
+	dir := os.Getenv(given)
+	if dir == "" {
+		t.Skip("a file of somebody else needs root")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "it/shared/mine"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Look(t.Context(), []string{filepath.Join(dir, "it")}, Options{}, &scan.Progress{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if it := p.Items[0]; it.Fixed != 1 || it.FixedAt != filepath.Join(dir, "it/shared/theirs") || !it.Part() {
+		t.Errorf("%d at %s, %v", it.Fixed, it.FixedAt, it.Err)
+	}
+}
+
 // TestADiskInAFileIsInUse has the file of a disk such as loop0 in the folder. No program has it
 // open.
 func TestADiskInAFileIsInUse(t *testing.T) {
@@ -749,7 +782,7 @@ func TestWhatIsLockedIsTold(t *testing.T) {
 
 // TestSharedSpaceComesBackAtMost has a disk on which two files can have the same space.
 func TestSharedSpaceComesBackAtMost(t *testing.T) {
-	for kind, want := range map[string]bool{"btrfs": true, "xfs": true, "ext4": false} {
+	for kind, want := range map[string]bool{"btrfs": true, "xfs": true, "overlay": true, "ext4": false} {
 		p := MadeUp([]*Item{{Path: "/a", Sizes: tree.Sizes{Freed: ledger.Exactly(10)}}}, mounts.Disk{Type: kind}, mounts.Usage{}, time.Now())
 		if size, most := p.Disks[0].Back(); size != ledger.Exactly(10) || most != want {
 			t.Errorf("%s: %v, at most %v", kind, size, most)

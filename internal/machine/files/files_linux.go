@@ -63,8 +63,9 @@ type Folder struct {
 	left atomic.Int32
 	// elsewhere is how many names in it were left out with Options.OneFilesystem.
 	elsewhere int
-	// fixed is set when nothing in it can be deleted by this user.
-	fixed bool
+	// fixed is set when nothing in it can be deleted by this user, and owned when only what
+	// belongs to this user can, as in /tmp.
+	fixed, owned bool
 }
 
 // Fixed reports whether this user can delete nothing that is right in the folder, with
@@ -594,6 +595,7 @@ func (r *Reader) Read(at Place, skip Skip, each Each) (here *Folder, err error) 
 	}
 	if r.top.opts.Rights {
 		here.fixed = r.rights(fd) != nil
+		here.owned = r.owned()
 	}
 	r.top.busy.Add(1)
 	defer r.top.busy.Add(-1)
@@ -640,6 +642,17 @@ func (r *Reader) rights(fd int) error {
 		return err
 	}
 	return nil
+}
+
+// owned reports whether the folder that was asked about last is one such as /tmp, in which
+// everybody may write and only owners delete, and is not this user's.
+func (r *Reader) owned() bool {
+	mode, owner := uint32(r.info.Mode), r.info.Uid
+	if r.top.noStatx {
+		mode, owner = uint32(r.old.Mode), r.old.Uid
+	}
+	me := uint32(unix.Geteuid())
+	return mode&unix.S_ISVTX != 0 && me != 0 && me != owner
 }
 
 // gone reports whether an error means that the folder or file was deleted, or
@@ -746,6 +759,9 @@ func (r *Reader) pass(here *Folder, d []byte, e tree.Entry, err error, each Each
 	}
 	if e.Folder && here.holds(e.File()) {
 		return true
+	}
+	if here.owned && e.UID != uint32(unix.Geteuid()) {
+		e.Fixed = true
 	}
 	return each(e, nil)
 }

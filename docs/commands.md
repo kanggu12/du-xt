@@ -345,11 +345,12 @@ Type yes to delete 48,217 files and folders for good:
 | NAME | the path from the root, without links and never cut; a program that has files in it open, or runs from it, is named behind it |
 
 The sum under the table counts all of them together: a file with one name in each of two folders gives its space back
-when both go. It says "up to" where less can come back: when something in a folder stays, and on Btrfs, XFS, ZFS,
-bcachefs and OCFS2, where files can share their space with a copy or a snapshot.
+when both go. It says "up to" where less can come back: when something in a folder stays, on Btrfs, XFS, ZFS, bcachefs
+and OCFS2, where files can share their space with a copy or a snapshot, and in a container, where a file can be one of
+the image.
 
-Files and folders that you cannot delete, as they are locked with `chattr +i` or in a folder you may not write to, are
-counted under the table, with the path of the first.
+Files and folders that you cannot delete are counted under the table, with the path of the first: those locked with
+`chattr +i`, those in a folder you may not write to, and those of other users in a folder such as `/tmp`.
 
 **Nothing is deleted before the word.** Any other answer, Ctrl-C, and what was typed before the question delete
 nothing. Ctrl-C while it deletes stops it, and what was deleted until then stays deleted.

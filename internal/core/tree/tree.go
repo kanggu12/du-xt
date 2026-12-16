@@ -32,7 +32,8 @@ type Entry struct {
 	// Link is set for a symbolic link. It counts as any other file.
 	Link bool
 	// Fixed is set for one that cannot be deleted by anybody, and neither can what is in it:
-	// it is locked, as chattr +i does.
+	// it is locked, as chattr +i does. A reader that asks for rights sets it for one of another
+	// user as well, where only owners delete.
 	Fixed bool
 	// Dev and Ino say which file it is: two names with the same pair are links
 	// to one file.

@@ -152,11 +152,11 @@ func (d Disk) Here(m Mount, path string) (here string, ok bool) {
 }
 
 // Shares reports whether files of this kind of filesystem can have space in common, as a copy
-// made with cp --reflink or a snapshot does. Deleting one gives back less than its size then,
-// and nothing tells how much.
+// made with cp --reflink or a snapshot does, or be in a layer below that stays, as with
+// overlay. Deleting one gives back less than its size then, and nothing tells how much.
 func (d Disk) Shares() bool {
 	switch d.Type {
-	case "bcachefs", "btrfs", "ocfs2", "xfs", "zfs":
+	case "bcachefs", "btrfs", "ocfs2", "overlay", "xfs", "zfs":
 		return true
 	}
 	return false

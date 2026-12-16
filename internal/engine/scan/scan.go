@@ -74,7 +74,8 @@ type Result struct {
 	// another filesystem is mounted there. Folders with none are not in it.
 	Elsewhere map[tree.ID]int
 	// Fixed is how many files and folders this user cannot delete, with Options.Rights: they
-	// are locked, or in a folder that is closed to changes. FixedAt is the path of the first.
+	// are locked, in a folder that is closed to changes, or somebody else's in one such as /tmp.
+	// FixedAt is the path of the first.
 	Fixed   int
 	FixedAt string
 	// Dropped is how many files Options.FilesMost left out.
