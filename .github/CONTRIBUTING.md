@@ -18,6 +18,16 @@ make compare   # compare dist/duxt with GNU du and the reference
 make fuzz      # every fuzz target, 30s each; a failing input lands in testdata/fuzz
 ```
 
+The tests of `duxt delete` delete files, and a fault in what they test could delete any file they can reach. So
+`make check` leaves them out, and they refuse to run outside of a container:
+
+```sh
+make throwaway   # needs Docker: a copy of the sources in a container that is gone after
+```
+
+Do not run a changed `duxt delete` on your own machine either, not even on a folder made for it:
+`scripts/throwaway.sh bash -c 'go build -o /tmp/duxt ./cmd/duxt && ...'` runs any command the same way.
+
 [Internals](../docs/internals.md) has the layers, what each size means and how the comparison works.
 
 ## Make a change

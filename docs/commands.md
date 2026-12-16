@@ -324,9 +324,9 @@ For programs: [`--json`](formats.md#duxt-check).
 
 ```
 $ duxt delete node_modules /srv/old/logs /usr
- DISK  FREED   ITEMS  LAST WRITTEN  NAME
- 1.2G   1.2G  48,210  96 days ago   /srv/app/node_modules/
- 410M   4.0K       7  2 minutes ago /srv/old/logs/ (open in java 2481)
+DISK  FREED   ITEMS  LAST WRITTEN   NAME
+1.2G   1.2G  48,210  96 days ago    /srv/app/node_modules/
+410M   4.0K       7  2 minutes ago  /srv/old/logs/ (open in java 2481)
 
 Cannot be deleted:
   /usr: the system needs it
@@ -357,8 +357,9 @@ those in a folder.
 **What is refused:**
 
 - folders that the system needs, such as `/usr`, `/etc`, `/home` or `/var/lib`, also by way of a link, and what has one
-  in it. What is in them can be deleted;
-- your home folder;
+  in it. In WSL those of Windows are among them, such as `/mnt/c/Users` and each user's folder in it. What is in them can
+  be deleted;
+- your home folder, with `sudo` too;
 - a folder with another filesystem, a bind mount or a Btrfs subvolume in it, as a whole;
 - `.`, `..` and `/`. There is no default: `duxt delete` alone is an error.
 

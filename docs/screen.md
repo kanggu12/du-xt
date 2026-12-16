@@ -65,6 +65,13 @@ It takes three steps, and only the last one deletes.
 3. **Type `yes`,** and press <kbd>Enter</kbd>. <kbd>Esc</kbd> stops the deletion; what was deleted until then stays
    deleted.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/delete-dark.png">
+    <img alt="The page that shows what is to be deleted, on the made-up /srv: 2 entries to delete. /srv/backup/monthly takes 22.0G and was last written to 40 days ago, /srv/docker stays, and /srv/www takes 4.2G, was written to 10 minutes ago and is open in java 2481. 26.2G comes back on /srv, which has 18.0G free now. On the right the selected folder www, measured now, with the program that has a file in it open. Under them the question to type yes to delete 18,453 files and folders for good, with the letters y and e typed." src="assets/delete-light.png">
+  </picture>
+</p>
+
 After it the screen says what is gone, how much is free, what could not be deleted and why, and which deleted files
 programs still hold open. Then the folders are measured again, while the table stays.
 

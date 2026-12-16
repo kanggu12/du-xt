@@ -9,6 +9,7 @@ How duxt works, for changing it or for trusting it. What it does for a person is
 - [Speed](#speed): the first scan of a disk, beside other tools
 - [Saved scans](#saved-scans): the file, and the comparison
 - [Watching](#watching): how `duxt now` finds the files and their programs
+- [Deleting](#deleting): what keeps `duxt delete` in its folder
 - [The screen](#the-screen)
 - [Tests](#tests): GNU du, a reference, and the faults both have to notice
 
@@ -20,7 +21,7 @@ The packages are in layers, and a package imports from its own layer and the one
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/layers-dark.svg">
-    <img alt="The packages in layers, each importing from its own layer and the ones below. cmd: duxt. front, what people and programs see: cli, tui, report, i18n. engine, what a command does: scan, now, snap, doctor. machine, what the system is asked: files, procs, fanwatch, mounts, accounts. core, sums and words without input or output: tree, ledger, pattern, units, visible." src="assets/layers-light.svg">
+    <img alt="The packages in layers, each importing from its own layer and the ones below. cmd: duxt. front, what people and programs see: cli, tui, report, i18n. engine, what a command does: scan, now, snap, remove, doctor. machine, what the system is asked: files, procs, fanwatch, mounts, accounts. core, sums and words without input or output: tree, ledger, pattern, units, visible." src="assets/layers-light.svg">
   </picture>
 </p>
 
@@ -34,8 +35,9 @@ The packages are in layers, and a package imports from its own layer and the one
 | engine | `scan` | reading a folder with everything below it, and the total of several |
 | | `now` | watching a disk: the files that grew, set against what the filesystem counts |
 | | `snap` | saved scans: the file, where they are kept, and the comparison of two |
+| | `remove` | what goes when folders are deleted, what is refused, and deleting them |
 | | `doctor` | what duxt can see of a folder, and how fast its filesystem answers |
-| machine | `files` | the names in a folder and their sizes |
+| machine | `files` | the names in a folder and their sizes, and deleting one |
 | | `procs` | the files that programs hold open |
 | | `fanwatch` | the files made, written, moved and deleted on a filesystem, with fanotify |
 | | `mounts` | the filesystem that holds a folder, and how full it is |
@@ -48,6 +50,8 @@ The packages are in layers, and a package imports from its own layer and the one
 | any | `version` | the version of the build |
 | tests only | `testutil/fstree` | folders of files for tests, by hand and at random |
 | | `testutil/reference` | the reference measurement, its faults, and GNU du |
+| | `testutil/apart` | a test in namespaces of its own, or as another user |
+| | `testutil/throwaway` | keeps the tests that delete files in a container |
 
 ## Sizes
 
@@ -266,6 +270,40 @@ the overlay's upper folder, where the events name it. duxt counts it as the file
 The filesystem's used space is read before the first look and after the last, so what is written in between can only go
 unexplained, and nothing counts twice.
 
+## Deleting
+
+`remove.Look` makes a plan, and only what is in a plan can be deleted. For each path it opens the folder that has it,
+keeps that folder open, and remembers which file or folder has the name: its device, its inode number and when it was
+made. All of them are measured by one scan, so a file with names in several of them gives its space back once. It looks
+for what other mounts and subvolumes are in them, and for the programs that have their files open. The screen and
+`duxt delete` show the same plan.
+
+Some paths are refused at once: the root, the folders a system has on every machine, those of Windows in WSL, and the
+home folder of whoever runs it, or asked for it with `sudo`. They are compared by device and inode number, so another name or a link to one is
+refused as well, and so is every folder that one of them is in.
+
+`files.Target` deletes one entry, and goes only down:
+
+- The folder of the target is opened by its name in the folder that was kept open, and has to be the one that was looked
+  at. Everything in it is deleted by its name in an open folder, never by a path.
+- A folder in it is opened by its one name there. A link is not followed, and a folder on another mount or device is not
+  opened.
+- Up to 64 folders of the way down stay open. When one that was closed is needed again, it is found from the target down,
+  by the names that led to it, and has to be the same folder. The way never goes up by `..`: while folders are being
+  moved, what is above one can be a folder of somebody else.
+- The last call deletes the target's own name, as an empty folder, which the kernel refuses when something is in it.
+
+The kernel holds the same line, in case a check is wrong. From Linux 5.6 on, folders are opened with `openat2` and told
+to stay beneath the open one, with no links and no mounts. From Linux 5.13 on, the thread that empties the folder gives
+up the right to delete anywhere else on the system, with Landlock, for as long as it lives. `duxt doctor` is not needed
+for either: without them the checks above are what there is.
+
+Where a filesystem lists names while others are deleted, some can be missing from the list. A folder that is not empty
+at its end is read again, up to five times, and then told as one that something still writes to.
+
+The disk's free space is read before and after. Files that were deleted and are still open in a program are looked up in
+`/proc`, as their space is not free yet.
+
 ## The screen
 
 `tui` draws with Bubble Tea. It asks the machine through a `Backend`: a scan, the filesystem and how full it is, and a
@@ -294,6 +332,12 @@ their permissions changed, and the growth of every folder is compared with the r
 
 Each case lists the faults it has to notice, such as a linked file counted twice, a mount crossed, or a name cut at a
 line break. The reference can make each of these mistakes, and the suite fails when a case does not notice one it lists.
+
+The tests of deleting are left out of `make check`. They have the build tag `throwaway`, refuse to run outside of a
+container or a CI machine, and `make throwaway` runs them on a copy of the sources in a container that has no folder of
+the machine. They delete beside a list of files that have to stay, with folders moved, replaced by links and filled
+meanwhile, with mounts, subvolumes and closed folders in them, and each once with what the kernel refuses and once with
+duxt's own checks alone.
 
 For `duxt now`, a tmpfs in a mount namespace of its own, which nothing else writes to, is watched while files are
 written, held after they are deleted, made, moved into place, written again, and written through an overlay mounted on

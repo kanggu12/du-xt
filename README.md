@@ -62,6 +62,7 @@ duxt grew --since 7d /srv     # what was made or written in the last 7 days
 duxt save /srv                # keep the size of every folder, to compare with later
 duxt diff /srv                # what changed since then; --since 7d: since a week ago
 duxt check --max=500G /srv    # exit code 3 when it is over the limit
+duxt delete /srv/old          # show what goes and what comes back, and delete it when you type yes
 duxt --json /srv              # every folder, for a program; also --csv and --prom
 ```
 
@@ -77,10 +78,13 @@ With Go, `go install github.com/kanggu12/du-xt/cmd/duxt@latest` builds duxt from
   files written to. The filesystem keeps both times.
 - **What is large.** The folders by size, the same bytes as GNU du, and the space that deleting one gives back. When
   part of a folder could not be read, its size has `≥` in front.
+- **Deletes what you have looked at.** Mark folders and files on the screen, or name them to `duxt delete`. It measures
+  them again, shows what goes, what comes back and which programs have files in it open, and deletes when you type `yes`.
+  A folder that the system needs, or with another disk mounted in it, stays.
 - **What changed, to the byte.** `duxt save` and `duxt diff` compare two scans, with the folders made, deleted or moved.
 - **For scripts.** du's lines and options, JSON, CSV and Prometheus, and exit codes that tell "over the limit" from
   "could not measure".
-- **Light.** One program of 8 MB. It changes nothing it measures and opens no connection.
+- **Light.** One program of 8 MB. Measuring changes nothing, and it opens no connection.
 
 ## How it works
 
@@ -106,7 +110,7 @@ each file made, written and closed, moved or deleted in between.
 
 ## How it compares
 
-Other tools find what is large, and some delete it from their screens. duxt deletes nothing; it is for what is new.
+Other tools find what is large. duxt is for what is new.
 
 | | duxt | du | ncdu | gdu | dua | dust |
 |:---|:---:|:---:|:---:|:---:|:---:|:---:|
@@ -116,6 +120,7 @@ Other tools find what is large, and some delete it from their screens. duxt dele
 | Space that deleting gives back | yes, for hard links | | yes, for hard links | yes, for reflinks | | |
 | du's options and lines | yes | yes | | | | |
 | A screen to go through the folders | yes | | yes | yes | yes | |
+| Deletes from its screen | yes | | yes | yes | yes | |
 
 GNU du 9.7, ncdu 2.9.1, gdu 6.0.0, dua 3.2.0 and dust 1.2.8, in December 2026.
 
@@ -142,10 +147,10 @@ which of these work on a folder.
 | Guide | What it covers |
 |:---|:---|
 | [When a disk is full](docs/full-disk.md) | from the error to the file, the program or the folder, question by question |
-| [The screen](docs/screen.md) | its parts, its keys, and which disk it shows |
+| [The screen](docs/screen.md) | its parts, its keys, deleting from it, and which disk it shows |
 | [Commands](docs/commands.md) | every command and option, how to read each table, where duxt differs from du, exit codes |
 | [Output for programs](docs/formats.md) | JSON, CSV and Prometheus |
-| [Internals](docs/internals.md) | the layers, what each size means, how a scan and a watch work, the speed, the tests |
+| [Internals](docs/internals.md) | the layers, what each size means, how a scan, a watch and a deletion work, the speed, the tests |
 
 ## Contributing
 

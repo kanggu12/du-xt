@@ -10,6 +10,7 @@ server, whose `/srv` is the one in the pictures too.
 | [What came in lately?](#what-came-in-lately) | `duxt grew /srv` |
 | [What is large?](#what-is-large) | `duxt browse /srv` |
 | [Would deleting it help?](#what-deleting-gives-back) | FREED in `duxt /srv` |
+| [How does it go away?](#deleting-it) | `duxt delete /srv/tmp` |
 | [Whose is it?](commands.md#duxt-by) | `duxt by owner /srv` |
 | [What changed since last week?](#the-next-time) | `duxt diff --since 7d /srv` |
 | [Can duxt see all of it here?](commands.md#duxt-doctor) | `duxt doctor /srv` |
@@ -110,7 +111,28 @@ a FREED column where that is so, and the screen says it under "if deleted".
   </picture>
 </p>
 
-duxt deletes nothing itself.
+## Deleting it
+
+`duxt delete` takes folders and files, shows what goes, and deletes it when you type `yes`:
+
+```
+$ duxt delete /srv/backup/monthly /srv/www/logs
+ DISK  FREED  ITEMS  LAST WRITTEN    NAME
+22.0G  22.0G      9  40 days ago     /srv/backup/monthly/
+ 2.8G   2.8G      7  10 minutes ago  /srv/www/logs/ (open in java 2481)
+
+/srv: 18.0G of 322G free, and 24.8G comes back.
+
+Type yes to delete 16 files and folders for good:
+```
+
+The list has what helps to decide. FREED counts what comes back, also for files with a second name elsewhere. LAST
+WRITTEN says whether something still uses the folder, and a program that has files in it open is named: its space comes
+back only when the program closes them, so a log is better rotated or emptied than deleted. `-n` shows the list and
+ends there.
+
+On [the screen](screen.md#deleting), <kbd>d</kbd> marks folders and files as you find them, and <kbd>c</kbd> shows the
+same list. [Commands](commands.md#duxt-delete) has what is refused, and the options.
 
 ## The next time
 

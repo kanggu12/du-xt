@@ -6,6 +6,19 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+Deletes what fills the disk: from the screen or with `duxt delete`, after it has shown what goes and what comes back.
+
+### Added
+
+- `duxt delete PATH ...` measures folders and files, shows what goes, what comes back, when they were last written to and
+  which programs have files in them open, and deletes them when you type `yes`. `--dry-run` only shows it, `--yes` does
+  not ask, and `--json` is for programs.
+- The same on the screen: `d` marks folders and files, and `c` shows what is marked and deletes it after a `yes`.
+  `duxt browse --read-only` is without these keys.
+- Folders that the system needs, your home folder, and folders with another filesystem mounted in them are refused. Only
+  what was shown is deleted: never through a link, never on another disk, and not what took a name in the meantime.
+- The row of the files of a folder opens on the screen, with up to 1,000 of them, the largest first.
+
 ## [0.2.2] - 2026-12-15
 
 Has new guides, figures and a new logo, and gives the right side of the screen a little more room.
