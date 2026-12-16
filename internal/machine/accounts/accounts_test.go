@@ -4,6 +4,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -47,6 +48,15 @@ exit 2
 	}
 	if got := Names([]uint32{50, 51}, true); !maps.Equal(got, map[uint32]string{50: "staff"}) {
 		t.Errorf("groups %v", got)
+	}
+}
+
+// TestAGroupWithThousandsOfMembers has a line of 100 KB, as a university has for its students.
+func TestAGroupWithThousandsOfMembers(t *testing.T) {
+	fake(t, "", "before:x:1:\nstudents:x:2:"+strings.Repeat("a-student,", 10_000)+"last\nafter:x:3:\n", "exit 2\n")
+	want := map[uint32]string{1: "before", 2: "students", 3: "after"}
+	if got := Names([]uint32{1, 2, 3}, true); !maps.Equal(got, want) {
+		t.Errorf("%v", got)
 	}
 }
 

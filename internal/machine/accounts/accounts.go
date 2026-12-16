@@ -83,9 +83,17 @@ func Home(user string) string {
 	return homeIn(bytes.NewReader(ask("passwd", user)), user)
 }
 
+// lines reads a list line by line. A group has all of its members in one, which can be more than
+// a Scanner takes by itself: it would end there, and the names after it would be missing.
+func lines(r io.Reader) *bufio.Scanner {
+	s := bufio.NewScanner(r)
+	s.Buffer(nil, 1<<30)
+	return s
+}
+
 // homeIn finds the home folder of a user in lines in the form of /etc/passwd.
 func homeIn(r io.Reader, user string) string {
-	s := bufio.NewScanner(r)
+	s := lines(r)
 	for s.Scan() {
 		// The name, a password, the number, the group's, a remark, the folder and the shell.
 		if f := strings.Split(s.Text(), ":"); len(f) >= 6 && (f[0] == user || f[2] == user) {
@@ -98,7 +106,7 @@ func homeIn(r io.Reader, user string) string {
 // read takes the names of the numbers wanted from lines in the form of
 // /etc/passwd and /etc/group: the name, a password, the number, and more.
 func read(r io.Reader, want map[uint32]bool, names map[uint32]string) {
-	s := bufio.NewScanner(r)
+	s := lines(r)
 	for s.Scan() {
 		f := bytes.SplitN(s.Bytes(), []byte(":"), 4)
 		if len(f) < 3 || len(f[0]) == 0 || f[0][0] == '#' || f[0][0] == '+' || f[0][0] == '-' {
