@@ -225,7 +225,7 @@ func TestWhatStaysIsInTheReview(t *testing.T) {
 	w := &watched{Demo: NewDemo()}
 	m := screenOf(t, w, 120, 32)
 	m = run(t, m, "d", "down", "down", "d", "c")
-	if s := text(m); !strings.Contains(s, "1 entry to delete") || !strings.Contains(s, "Type yes to delete 462 files and folders for good: ___") || !strings.Contains(s, "148G comes back on /srv, 18.0G free now.") {
+	if s := text(m); !strings.Contains(s, "1 entry to delete  ·  1 stays ") || !strings.Contains(s, "Type yes to delete 462 files and folders for good: ___") || !strings.Contains(s, "148G comes back on /srv, 18.0G free now.") {
 		t.Errorf("%s", s)
 	}
 	m = run(t, m, "down")

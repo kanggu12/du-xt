@@ -514,8 +514,12 @@ func (m model) reviewList(w int) []string {
 		}
 		return lines
 	}
-	n := len(plan.Going())
-	lines := []string{title.Render(i18n.TN("tui.review", n, report.Count(int64(n)))), "", heads}
+	n, stay := len(plan.Going()), len(plan.Staying())
+	top := title.Render(i18n.TN("tui.review", n, report.Count(int64(n))))
+	if stay > 0 {
+		top += Fg(t.Faint).Render("  ·  ") + lipgloss.NewStyle().Bold(true).Foreground(t.Warn).Render(i18n.TN("tui.staying", stay, report.Count(int64(stay))))
+	}
+	lines := []string{top, "", heads}
 	off := scrolled(m.del.off, m.del.sel, shown)
 	for i := off; i < min(off+shown, len(plan.Items)); i++ {
 		it := plan.Items[i]
@@ -619,12 +623,19 @@ func (m model) reviewDetails(w, h int) []string {
 		lines = append(lines, line)
 	}
 	if it.Goes() {
+		// All that is on the right ends in one column, which the names of programs move.
+		const countW = 9
+		end := barAt + 2
+		for _, p := range it.Programs {
+			end = max(end, 2+ansi.StringWidth(report.Opened([]remove.Program{p}))+countW)
+		}
+		end = min(end, w)
 		number := func(label, value string, known bool) {
 			c := t.Ink
 			if !known {
 				c = t.Warn
 			}
-			lines = append(lines, "  "+Fg(t.Muted).Render(fit(label, labelW))+Fg(c).Render(fitRight(value, barAt-2-labelW-2)))
+			lines = append(lines, "  "+Fg(t.Muted).Render(fit(label, labelW))+Fg(c).Render(fitRight(value, end-labelW-2)))
 		}
 		exact := func(_ int64, ok bool) bool { return ok }
 		items := report.Count(least(it.Sizes.Inodes))
@@ -636,10 +647,9 @@ func (m model) reviewDetails(w, h int) []string {
 		number(i18n.T("tui.length"), report.Size(it.Sizes.Apparent), exact(it.Sizes.Apparent.Exact()))
 		number(i18n.T("tui.freed"), report.Size(it.Sizes.Freed), exact(it.Sizes.Freed.Exact()))
 		number(i18n.T("tui.items"), items, exact(it.Sizes.Inodes.Exact()))
-		// Where the sentence says something else. It can be wider than a number.
+		// Where the sentence says something else.
 		if len(it.Programs) > 0 || it.Unread > 0 {
-			when := report.When(it.Written, plan.At)
-			lines = append(lines, "  "+Fg(t.Muted).Render(fit(i18n.T("tui.written-last"), labelW))+Fg(t.Ink).Render(fitRight(when, max(barAt-2-labelW-2, ansi.StringWidth(when)))))
+			number(i18n.T("tui.written-last"), report.When(it.Written, plan.At), true)
 		}
 		if len(it.Programs) > 0 {
 			lines = append(lines, "", head.Render(fit(i18n.T("tui.programs"), w)))
@@ -648,7 +658,7 @@ func (m model) reviewDetails(w, h int) []string {
 					lines = append(lines, "  "+Fg(t.Muted).Render(i18n.TN("tui.more", len(it.Programs)-i, report.Count(int64(len(it.Programs)-i)))))
 					break
 				}
-				lines = append(lines, "  "+Fg(t.Ink).Render(fit(report.Opened([]remove.Program{p}), min(24, w-14)))+"  "+Fg(t.Muted).Render(i18n.TN("tui.open-files", p.Files, report.Count(int64(p.Files)))))
+				lines = append(lines, "  "+Fg(t.Ink).Render(fit(report.Opened([]remove.Program{p}), end-2-countW))+Fg(t.Muted).Render(fitRight(i18n.TN("tui.open-files", p.Files, report.Count(int64(p.Files))), countW)))
 			}
 		}
 		if plan.Unseen > 0 && len(lines) < h-3 {
