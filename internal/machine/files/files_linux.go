@@ -21,6 +21,10 @@ type Top struct {
 	// Refused is why the folder could not be opened.
 	Refused error
 
+	// Once says that no folder can be in it twice, as a mount can show one below itself. Set it
+	// before the first Reader. The folders above each one are not gone through for that then.
+	Once bool
+
 	opts Options
 	// fd is the open folder, or -1.
 	fd int
@@ -779,7 +783,7 @@ func (r *Reader) pass(here *Folder, d []byte, e tree.Entry, err error, each Each
 		}
 		return true
 	}
-	if e.Folder && here.holds(e.File()) {
+	if e.Folder && !r.top.Once && here.holds(e.File()) {
 		return true
 	}
 	if here.owned && e.UID != uint32(unix.Geteuid()) {

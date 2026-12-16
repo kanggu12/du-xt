@@ -155,7 +155,8 @@ inode numbers. Without `statx` and `openat2` (Linux before 4.11 and 5.6, and som
 opens each part of the path on its own.
 
 A mount can show a folder once more below itself, as `mount --bind / /mnt/root` does. Each folder is compared with those
-it is in, and left out when it is one of them, as in GNU du.
+it is in, and left out when it is one of them, as in GNU du. Where no filesystem is mounted twice, and none is of a kind
+that another program answers for, this cannot be, and a tree with folders 100,000 deep is read without it.
 
 ### The tree
 

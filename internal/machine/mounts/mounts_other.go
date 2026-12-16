@@ -16,5 +16,5 @@ func Whole() ([]Mount, error) { return nil, errors.ErrUnsupported }
 // Usage fails as Find does.
 func (Disk) Usage() (Usage, error) { return Usage{}, errors.ErrUnsupported }
 
-// Repeated is false.
-func Repeated(string) bool { return false }
+// Repeated does not know.
+func Repeated(string) (twice, loop bool) { return false, true }

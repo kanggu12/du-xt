@@ -150,10 +150,15 @@ func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, err
 	if err != nil {
 		return nil, err
 	}
+	twice, loop := false, false
+	if top.Entry.Folder {
+		twice, loop = mounts.Repeated(path)
+	}
+	top.Once = !loop
 	res, _ := run(ctx, path, source{
 		top:     top.Entry,
 		refused: top.Refused,
-		twice:   top.Entry.Folder && mounts.Repeated(path),
+		twice:   twice,
 		reader:  func() reader { return top.Reader() },
 		stop:    top.Stop,
 		most:    top.Most,

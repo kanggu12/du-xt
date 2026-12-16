@@ -13,6 +13,7 @@ import (
 type Top struct {
 	Entry   tree.Entry
 	Refused error
+	Once    bool
 }
 
 // Open fails: folders are read on Linux only.

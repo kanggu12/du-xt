@@ -222,32 +222,47 @@ var repeats struct {
 }
 
 // Repeated reports whether a filesystem is mounted at more than one place in a folder, with
-// the one that holds the folder: the same files can be found there twice.
-func Repeated(path string) bool {
+// the one that holds the folder: the same files can be found there twice. loop is whether a folder
+// can be found below itself, which is so where nothing tells what is mounted as well.
+func Repeated(path string) (twice, loop bool) {
 	repeats.Lock()
 	defer repeats.Unlock()
 	if time.Since(repeats.at) > time.Second {
 		table, err := Table("self")
 		if err != nil {
-			return false
+			return false, true
 		}
 		repeats.table, repeats.at = table, time.Now()
 	}
 	real, err := resolved(path)
 	if err != nil {
-		return false
+		return false, true
 	}
 	return repeated(repeats.table, real)
 }
 
+// own are the filesystems of a disk, of memory and of the kernel, which have each folder in one
+// place. What another program answers for, such as FUSE, CIFS and 9p, can have anything in it: this
+// computer's own folders with that mount among them, for one.
+var own = map[string]bool{
+	"bcachefs": true, "btrfs": true, "ext2": true, "ext3": true, "ext4": true, "f2fs": true,
+	"overlay": true, "ramfs": true, "tmpfs": true, "xfs": true, "zfs": true,
+	"erofs": true, "exfat": true, "iso9660": true, "ntfs3": true, "squashfs": true, "vfat": true,
+	"binfmt_misc": true, "bpf": true, "cgroup": true, "cgroup2": true, "configfs": true,
+	"debugfs": true, "devpts": true, "devtmpfs": true, "efivarfs": true, "fusectl": true,
+	"hugetlbfs": true, "mqueue": true, "nsfs": true, "proc": true, "pstore": true,
+	"securityfs": true, "selinuxfs": true, "sysfs": true, "tracefs": true,
+}
+
 // repeated is Repeated for a table.
-func repeated(table []Mount, path string) bool {
+func repeated(table []Mount, path string) (twice, loop bool) {
 	in := map[uint64]int{}
 	var holds Mount
 	for _, m := range table {
 		switch {
 		case m.Point != path && within(m.Point, path):
 			in[m.FS]++
+			loop = loop || !own[m.Type]
 		case within(path, m.Point) && len(m.Point) >= len(holds.Point):
 			holds = m
 		}
@@ -256,9 +271,7 @@ func repeated(table []Mount, path string) bool {
 		in[holds.FS]++
 	}
 	for _, n := range in {
-		if n > 1 {
-			return true
-		}
+		twice = twice || n > 1
 	}
-	return false
+	return twice, loop || twice || !own[holds.Type]
 }
