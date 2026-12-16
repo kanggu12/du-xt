@@ -243,10 +243,10 @@ Two programs that save into one file with `-o` take turns: each locks the file w
 and then takes the file into memory, so that nobody waits for its scan.
 
 The folders are written in one order: a folder, then what is in it, with the names in each folder sorted by their bytes.
-`snap.Compare` is that order. Comparing two scans is then one pass over both, side by side, which keeps only the folders
-that changed in memory. A folder in only the earlier scan, and one in only the later, with the same inode number and the
-same time of making, is one folder that moved. Without the time, an inode number can have been given to a new folder,
-so an inode number alone is not enough.
+`snap.Compare` is that order. Comparing two scans is then one pass over both, side by side, which keeps in memory only
+the folders that changed. A folder in only the earlier scan, and one in only the later, with the same inode number and
+the same time of making, is one folder that moved. Without the time, an inode number can have been given to a new
+folder, so an inode number alone is not enough.
 
 A folder in only one scan is gone or new only when the other scan read the list of names of the folder it would be in,
 to its end. A size with a reason says so of every folder above as well, so a folder has a mark of its own for this, in

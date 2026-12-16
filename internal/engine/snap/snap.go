@@ -447,8 +447,8 @@ func (r *Reader) Next() (Folder, bool) {
 		r.fail()
 		return Folder{}, false
 	}
-	shared := r.count()
-	if shared > len(r.path) {
+	shared := r.uvarint()
+	if shared > uint64(len(r.path)) {
 		r.fail()
 		return Folder{}, false
 	}
@@ -540,7 +540,7 @@ func (r *Reader) varint() int64 {
 	return int64(u>>1) ^ -int64(u&1)
 }
 
-// count is a length, which a damaged file can make too large to allocate.
+// count is how many there are of something. A damaged file can have any number there.
 func (r *Reader) count() int {
 	n := r.uvarint()
 	if n > 1<<20 {
@@ -550,9 +550,17 @@ func (r *Reader) count() int {
 	return int(n)
 }
 
+// text is a length and as many bytes. A path has no longest length, and a damaged file can have
+// any there, so room is made for what comes and not for what is said to come.
 func (r *Reader) text() []byte {
-	b := make([]byte, r.count())
+	left := r.uvarint()
+	b := make([]byte, min(left, 64<<10))
 	r.read(b)
+	for left -= uint64(len(b)); left > 0 && r.err == nil; {
+		part := make([]byte, min(left, 64<<10))
+		r.read(part)
+		b, left = append(b, part...), left-uint64(len(part))
+	}
 	return b
 }
 

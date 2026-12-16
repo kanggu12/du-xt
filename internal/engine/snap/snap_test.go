@@ -223,6 +223,45 @@ func TestTheHeaderKeepsWhatThePatternsSaw(t *testing.T) {
 	}
 }
 
+// listed is a Source with the folders of a list.
+type listed []Folder
+
+func (l *listed) Next() (f Folder, ok bool) {
+	if len(*l) == 0 {
+		return f, false
+	}
+	f, *l = (*l)[0], (*l)[1:]
+	return f, true
+}
+
+func (*listed) Err() error { return nil }
+
+// TestAPathOfAnyLengthIsReadBack has folders whose paths take over 1 MiB, and share as much.
+func TestAPathOfAnyLengthIsReadBack(t *testing.T) {
+	long := strings.Repeat(strings.Repeat("n", 250)+"/", 5000)
+	var want []string
+	var folders listed
+	for _, path := range []string{"", long + "a", long + "a/b", long + "c"} {
+		want = append(want, path)
+		folders = append(folders, Folder{Path: []byte(path)})
+	}
+	var b bytes.Buffer
+	if _, err := Write(&b, Header{Top: "/top"}, &folders); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Open(&b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for f, ok := r.Next(); ok; f, ok = r.Next() {
+		got = append(got, string(f.Path))
+	}
+	if r.Err() != nil || !slices.Equal(got, want) {
+		t.Errorf("%d folders, %v", len(got), r.Err())
+	}
+}
+
 // TestTwoThatWriteAtOnceLeaveOneWhole writes two scans into one file again and again, while a third
 // program reads it.
 func TestTwoThatWriteAtOnceLeaveOneWhole(t *testing.T) {
