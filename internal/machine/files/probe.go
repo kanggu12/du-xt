@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 )
 
@@ -27,6 +28,10 @@ type Probe struct {
 // network, so the times are what a scan of it waits for.
 func Ask(path string, most int) (Probe, error) {
 	var p Probe
+	// Opening a pipe would wait for a program that writes to it.
+	if i, err := os.Stat(path); err == nil && !i.IsDir() {
+		return p, &fs.PathError{Op: "open", Path: path, Err: syscall.ENOTDIR}
+	}
 	start := time.Now()
 	f, err := os.Open(path)
 	if err != nil {
