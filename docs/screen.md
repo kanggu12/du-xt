@@ -30,7 +30,9 @@
 5. **Its space:** on the disk, with its share of the open folder, the length of its files, and what deleting it
    [gives back](full-disk.md#what-deleting-gives-back).
 6. **Its growth** in the last hour, day, week, month and year, each bar against its size now.
-7. **The largest folders in it.** For the row of files, such as `(3 files)`, it lists the largest files by name.
+7. **The largest folders in it.** For the row of files, such as `(3 files)`, it lists the largest files by name. That row
+   has all that is right in the folder, also the space of its own list of names, so it can be a little more than its
+   files together.
 8. **The status line and the keys.** The line says how much was measured, when, and what could not be read.
 
 A terminal narrower than 100 columns has no right side. Its sentence is on the status line then, and the files are under
@@ -41,7 +43,7 @@ the table. The smallest terminal it draws in has 40 columns and 12 rows.
 | Key | What it does | The same as |
 |:---|:---|:---|
 | <kbd>↑</kbd> <kbd>↓</kbd> <kbd>PgUp</kbd> <kbd>PgDn</kbd> <kbd>Home</kbd> <kbd>End</kbd> | select | |
-| <kbd>→</kbd> or <kbd>Enter</kbd> | open the selected folder, or the list of the files right in it | `duxt FOLDER` |
+| <kbd>→</kbd> or <kbd>Enter</kbd> | open the selected folder, or the list of the files right in it, with the 1,000 largest | `duxt FOLDER` |
 | <kbd>←</kbd> or <kbd>Backspace</kbd> | go back up | |
 | <kbd>s</kbd> | sort by space, by what is new, or by name | |
 | <kbd>d</kbd> | [mark](#deleting) the selected entry to delete it, or take the mark off | |

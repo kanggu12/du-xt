@@ -362,7 +362,7 @@ func (m model) leftPane(w, h int) []string {
 	bar := ""
 	if c.bar > 0 {
 		bar = strings.Repeat(" ", c.bar+1)
-		if of := i18n.T("tui.of", units.Show(whole)); len(rows) > 0 && ansi.StringWidth(of) <= c.bar {
+		if of := i18n.T("tui.of", report.Size(m.res.Tree.Sizes(dir).Disk)); len(rows) > 0 && ansi.StringWidth(of) <= c.bar {
 			bar = Fg(t.Muted).Render(fit(of, c.bar+1))
 		}
 	}
@@ -376,6 +376,12 @@ func (m model) leftPane(w, h int) []string {
 	name := i18n.T("col.name")
 	if m.inFiles {
 		name = i18n.T("tui.col.file")
+		// Those that were not listed are in no order: the last name is not the last of all.
+		if got := m.cache.files[dir]; got != nil && len(got.list) == mostFiles && least(m.res.Tree.Files(dir).Inodes) > mostFiles {
+			if most := i18n.T("tui.col.largest", report.Count(mostFiles)); ansi.StringWidth(most) < c.name {
+				name = most
+			}
+		}
 	}
 	lines := []string{"  " + title(fitRight(i18n.T("col.disk"), c.size), byDisk) + " " + title(fitRight(i18n.T("tui.col.new"), c.size), byNew) + " " + bar + title(name, byName)}
 	if len(rows) == 0 && m.inFiles {
@@ -666,7 +672,7 @@ func (m model) details(w, h int) []string {
 	// Space.
 	dir := m.dir()
 	whole := least(m.res.Tree.Sizes(dir).Disk)
-	lines = append(lines, head.Render(fit(i18n.T("tui.space", units.Show(whole)), w)))
+	lines = append(lines, head.Render(fit(i18n.T("tui.space", report.Size(m.res.Tree.Sizes(dir).Disk)), w)))
 	share := ""
 	if whole > 0 {
 		share = fmt.Sprintf("%.0f%%", float64(least(r.sizes.Disk))/float64(whole)*100)
@@ -895,8 +901,8 @@ func (m model) unwhole() string {
 		return ""
 	}
 	switch why := report.Why(m.res); {
-	// Folders left when the scan was stopped: that is why sizes are least.
-	case m.res.Left > 0:
+	// Folders left when the scan was stopped, or the rest of one: that is why sizes are least.
+	case m.res.Left > 0 || why&ledger.Interrupted != 0:
 		return i18n.T("tui.cut-short")
 	case why&ledger.Unread != 0:
 		return i18n.T("tui.incomplete")

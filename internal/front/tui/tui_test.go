@@ -1198,3 +1198,47 @@ func TestCtrlZGivesTheTerminalBack(t *testing.T) {
 		t.Error("a deletion is suspended")
 	}
 }
+
+// TestAScanThatWasStoppedInAFolderSaysSo has no folder left, and one read in part.
+func TestAScanThatWasStoppedInAFolderSaysSo(t *testing.T) {
+	m := screen(t, 120, 32)
+	tr := tree.New(tree.Entry{Name: []byte("srv"), Folder: true}, tree.Options{Files: true, Since: moments(time.Now())})
+	c := tr.Contents()
+	c.Add(tree.Entry{Name: []byte("a"), Disk: 4096}, false)
+	c.Miss(ledger.Interrupted)
+	tr.Fill(tree.Top, &c)
+	tr.Finish(ledger.Interrupted)
+	m.res = &scan.Result{Path: "/srv", Tree: tr}
+	s := ansi.Strip(m.View().Content)
+	if !strings.Contains(s, "the scan stopped before the end") || strings.Contains(s, "could not be read") {
+		t.Errorf("%s", s)
+	}
+	// What the bars are shares of is the least as well.
+	if !strings.Contains(s, "OF ≥4.0K") || !strings.Contains(s, "Space · of ≥4.0K") {
+		t.Errorf("%s", s)
+	}
+}
+
+// TestALongListOfFilesSaysWhichItHas opens a folder with more files than are listed.
+func TestALongListOfFilesSaysWhichItHas(t *testing.T) {
+	m := run(t, screen(t, 120, 32), "end", "up", "up", "right")
+	for _, n := range []int{mostFiles - 1, mostFiles} {
+		tr := tree.New(tree.Entry{Name: []byte("srv"), Folder: true}, tree.Options{Files: true, Since: moments(time.Now())})
+		c := tr.Contents()
+		list := make([]scan.LargestFile, n)
+		for i := range list {
+			list[i] = scan.LargestFile{Name: fmt.Sprint("f", i), Disk: 4096}
+		}
+		for range n + 5 {
+			c.Add(tree.Entry{Name: []byte("f"), Disk: 4096}, false)
+		}
+		tr.Fill(tree.Top, &c)
+		tr.Finish(ledger.Interrupted)
+		m.res = &scan.Result{Path: "/srv", Tree: tr}
+		m.rowsOf(tree.Top)
+		m, _ = update(m, filesMsg{res: m.res, dir: tree.Top, list: list})
+		if s := ansi.Strip(m.View().Content); strings.Contains(s, "THE 1,000 LARGEST FILES") != (n == mostFiles) {
+			t.Errorf("%d files:\n%s", n, s)
+		}
+	}
+}
