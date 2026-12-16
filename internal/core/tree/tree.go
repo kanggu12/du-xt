@@ -118,6 +118,52 @@ func plus(to *int64, n int64) bool {
 	return true
 }
 
+// wraps is how often each sum of a folder went past the end of a number on the way, up less down:
+// disk, apparent, freed and inodes.
+type wraps [4]int64
+
+// put adds to the sum of a folder. A file with several names is added at each of them and taken
+// away again where they meet, so a sum can be out of range in between and right in the end.
+func (t *Tree) put(id ID, b amount) {
+	a := &t.at(id).sum
+	over := a.add(b)
+	if over == 0 {
+		return
+	}
+	if t.wraps == nil {
+		t.wraps = map[ID]*wraps{}
+	}
+	w := t.wraps[id]
+	if w == nil {
+		w = &wraps{}
+		t.wraps[id] = w
+	}
+	// Those that did not fit were left as they were.
+	for i, v := range []struct {
+		bit uint8
+		sum *int64
+		add int64
+	}{{overDisk, &a.disk, b.disk}, {overApparent, &a.apparent, b.apparent}, {overFreed, &a.freed, b.freed}, {overInodes, &a.inodes, b.inodes}} {
+		if over&v.bit != 0 {
+			*v.sum += v.add
+			w[i] += int64(cmp.Compare(v.add, 0))
+		}
+	}
+}
+
+// wrapped says which sums of a finished folder do not fit. Those above it do not then either.
+func (t *Tree) wrapped(id ID) {
+	w := t.wraps[id]
+	if w == nil {
+		return
+	}
+	for i, bit := range []uint8{overDisk, overApparent, overFreed, overInodes} {
+		if w[i] != 0 {
+			t.at(id).over |= bit
+		}
+	}
+}
+
 // node is one folder, or one file when files are kept. It holds no pointers, so
 // the garbage collector never looks through millions of them.
 type node struct {
@@ -172,6 +218,8 @@ type Tree struct {
 	names [][]byte
 	// shared are the files with several names.
 	shared shared
+	// wraps are the folders with a sum that went past the end of a number.
+	wraps map[ID]*wraps
 	// keepLinked keeps the files with several names after Finish.
 	keepLinked bool
 	linked     []Linked
@@ -562,11 +610,15 @@ func (t *Tree) Finish(unread ledger.Reason) (left int) {
 			n.own |= uint8(unread)
 			left++
 		}
+		if t.wraps != nil {
+			t.wrapped(id)
+		}
 		if id == Top {
 			return left
 		}
 		p := t.at(n.parent)
-		p.over |= n.over | p.sum.add(n.sum)
+		t.put(n.parent, n.sum)
+		p.over |= n.over
 		p.why |= n.why
 		t.addUp(n, p)
 	}
@@ -619,7 +671,8 @@ func (t *Tree) Files(id ID) Sizes {
 	// What was not read further down takes nothing from what is right here.
 	why := ledger.Reason(n.own)
 	// The folder's sum less each subfolder's, and less the folder itself, whose
-	// list of names stays when the files go.
+	// list of names stays when the files go. Where the folder's sum fits, so does this: it is right
+	// in the end, whatever went past the end of a number on the way.
 	own, over := n.sum, n.over
 	own.inodes--
 	own.freed -= int64(t.lists[id/perPage][id%perPage]) * 512
@@ -629,7 +682,6 @@ func (t *Tree) Files(id ID) Sizes {
 		own.freed -= kid.sum.freed
 		own.apparent -= kid.sum.apparent
 		own.inodes -= kid.sum.inodes
-		over |= kid.over
 	}
 	// Add back the files with several links that the subfolders took twice.
 	if m := t.meets[id]; m != nil {
@@ -637,7 +689,6 @@ func (t *Tree) Files(id ID) Sizes {
 		own.freed += m.sum.freed
 		own.apparent += m.sum.apparent
 		own.inodes += m.sum.inodes
-		over |= m.over
 	}
 	size := func(v int64, bit, odd uint8) ledger.Bytes {
 		// Nothing is known of a difference of sums that did not fit.

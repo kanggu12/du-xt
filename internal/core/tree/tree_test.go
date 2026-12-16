@@ -553,6 +553,51 @@ func TestASumTooLargeForANumberIsOpen(t *testing.T) {
 	}
 }
 
+// TestALongFileWithManyNamesIsOne has a file of 3 EiB with a name in each of several folders. The
+// lengths of all names do not fit into a number, and the file does. With another one beside it
+// that does not any more.
+func TestALongFileWithManyNamesIsOne(t *testing.T) {
+	const long = 3 << 60
+	for names := 2; names < 12; names++ {
+		for _, beside := range []int64{0, long, 2 * long} {
+			tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 1}, Options{Files: true})
+			var c Contents
+			c.Add(Entry{Ino: 2, Links: 1, Length: beside}, false)
+			for range names {
+				c.Add(Entry{Name: []byte("sub"), Folder: true}, false)
+			}
+			sub, _ := tr.Fill(Top, &c)
+			for i := range names {
+				var c Contents
+				c.Add(Entry{Ino: 1, Links: uint64(names), Length: long}, false)
+				tr.Fill(sub+ID(i), &c)
+			}
+			tr.Finish(0)
+			want := ledger.Exactly(long + beside)
+			if beside == 2*long {
+				want = ledger.AtLeast(ledger.Limit, ledger.TooLarge)
+			}
+			if got := tr.Sizes(Top).Apparent; got != want {
+				t.Errorf("%d names beside %d: %v, want %v", names, beside, got, want)
+			}
+			// None of its names is right in the top.
+			right := ledger.Exactly(beside)
+			if beside == 2*long {
+				right = ledger.AtLeast(0, ledger.TooLarge)
+			}
+			if got := tr.Files(Top).Apparent; got != right {
+				t.Errorf("%d names beside %d: the files right there %v, want %v", names, beside, got, right)
+			}
+			if got := tr.Sizes(sub).Apparent; got != ledger.Exactly(long) {
+				t.Errorf("%d names, in one folder: %v", names, got)
+			}
+			if got := tr.Sizes(Top).Inodes; got != ledger.Exactly(int64(names)+3) {
+				t.Errorf("%d names: %v inodes", names, got)
+			}
+		}
+	}
+}
+
 func TestNamesOfAnyLengthAreKept(t *testing.T) {
 	tr := New(Entry{Name: []byte("top"), Folder: true}, Options{})
 	var c Contents

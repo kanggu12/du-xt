@@ -167,7 +167,9 @@ every folder to its parent is one pass from the last to the first.
 ### Files with several names
 
 A file with several links has to count once in every folder, however many of its names are below it. Its size is added
-at each folder that holds a name. Where the ways up from two of them meet, it is taken away once.
+at each folder that holds a name. Where the ways up from two of them meet, it is taken away once. The lengths of all
+names can be too much for a number in between, where the file is not: each folder counts how often its sum went past the
+end, up and down, and is too large only when that is not even.
 
 <p align="center">
   <picture>

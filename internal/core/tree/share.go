@@ -132,14 +132,12 @@ func (t *Tree) place(spots []spot, f sharedFile) {
 		if uint64(names) >= f.links {
 			add.freed = f.disk
 		}
-		n := t.at(s.node)
-		n.over |= n.sum.add(add)
+		t.put(s.node, add)
 		t.age(s.node, f.ages)
 		// The next spot up adds the file itself, so it must not arrive there
 		// from here.
 		if s.up >= 0 {
-			up := t.at(spots[s.up].node)
-			up.over |= up.sum.add(amount{-add.disk, -add.apparent, -add.freed, -add.inodes})
+			t.put(spots[s.up].node, amount{-add.disk, -add.apparent, -add.freed, -add.inodes})
 			t.age(spots[s.up].node, f.ages.negated())
 		}
 		if t.files {
@@ -180,7 +178,8 @@ func nameKey(dir File, name []byte) uint64 {
 // meet is what Files adds back at one folder, beyond what its sum less its
 // subfolders' sums says: the files with several links that meet there.
 type meet struct {
-	sum  amount
+	sum amount
+	// over is set for ages that did not fit.
 	over uint8
 	// ages are in the layout of a node's ages.
 	ages []int64
@@ -221,7 +220,11 @@ func (t *Tree) meetAdd(id ID, a amount, ages age) {
 		m = &meet{ages: make([]int64, t.ages.width)}
 		t.meets[id] = m
 	}
-	m.over |= m.sum.add(a)
+	// Going past the end of a number evens out, as in the sums of the folders.
+	m.sum.disk += a.disk
+	m.sum.apparent += a.apparent
+	m.sum.freed += a.freed
+	m.sum.inodes += a.inodes
 	// A file older than every moment adds to no age.
 	if ages.touched != 0 && !addAge(m.ages, ages, len(t.since)) {
 		m.over |= overAges
