@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"time"
 
@@ -71,7 +72,7 @@ func newSave(s streams) *cobra.Command {
 func header(top string, at time.Time, r *scan.Result, o scanOptions) snap.Header {
 	return snap.Header{Top: top, At: at, Complete: report.Complete(r), Options: snap.Options{
 		OneFilesystem: o.OneFilesystem, Follow: true, Exclude: o.patterns,
-	}}
+	}.With(cmp.Or(o.As, r.Path))}
 }
 
 // save writes a scan to a file, or to the store when the name is empty.
@@ -110,12 +111,12 @@ func save(s streams, r *scan.Result, h snap.Header, name string) error {
 var counting = []string{"one-file-system", "exclude", "exclude-from"}
 
 // sameAs sets the options that change what is counted to those of a saved scan,
-// unless the command line gave any of them.
+// unless the command line gave any of them. The patterns see the path that they saw then.
 func (o *scanOptions) sameAs(f *pflag.FlagSet, saved snap.Options) {
 	for _, name := range counting {
 		if f.Changed(name) {
 			return
 		}
 	}
-	o.OneFilesystem, o.exclude = saved.OneFilesystem, saved.Exclude
+	o.OneFilesystem, o.exclude, o.As = saved.OneFilesystem, saved.Exclude, saved.As
 }

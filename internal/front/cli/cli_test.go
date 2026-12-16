@@ -535,6 +535,46 @@ func TestASavedScanIsOfTheFolderMeant(t *testing.T) {
 	}
 }
 
+// TestAPatternLeavesOutTheFolderItself saves a folder by a path that no pattern has, and compares
+// it by one that has it. It was measured then, and is now.
+func TestAPatternLeavesOutTheFolderItself(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	tr := fstree.New(t)
+	tr.File("srv/logs/file", 1000)
+	tr.Settle()
+	logs := filepath.Join(tr.Path, "srv/logs")
+	if code, _, errOut := call(t, logs, 0, "save", "--exclude", "*/logs", "."); code != exitDone {
+		t.Fatalf("exit %d, %s", code, errOut)
+	}
+	if code, out, errOut := call(t, logs, 0, "diff", logs); code != exitDone || !strings.Contains(out, "Nothing in "+logs+" changed.") {
+		t.Errorf("exit %d, %s%s", code, out, errOut)
+	}
+}
+
+// TestAPatternOfAPathLeavesOutTheSameLater saves a folder by one path with a pattern that has that
+// path in it, and compares it by another.
+func TestAPatternOfAPathLeavesOutTheSameLater(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	tr := fstree.New(t)
+	tr.File("srv/data/file", 1000)
+	tr.File("srv/tmp/large", 500_000)
+	tr.Settle()
+	srv := filepath.Join(tr.Path, "srv")
+	for _, c := range []struct{ in, exclude, save, diff string }{
+		{".", srv + "/tmp", srv, "srv"}, {"srv", "./tmp", ".", srv}, {".", "srv/tm?", "srv", srv}, {"srv", "./tmp", ".", "."}, {"srv", "tmp", ".", srv},
+	} {
+		out := filepath.Join(t.TempDir(), "s.duxt")
+		if code, _, errOut := call(t, filepath.Join(tr.Path, c.in), 0, "save", "-o", out, "--exclude", c.exclude, c.save); code != exitDone {
+			t.Fatalf("exit %d, %s", code, errOut)
+		}
+		for _, args := range [][]string{{"diff", "--from", out, c.diff}, {"diff", "--from", out}} {
+			if code, text, errOut := call(t, filepath.Join(tr.Path, c.in), 0, args...); code != exitDone || !strings.Contains(text, " changed.") || strings.Contains(text, "--exclude") {
+				t.Errorf("--exclude=%s %s, then %q: exit %d, %s%s", c.exclude, c.save, args, code, text, errOut)
+			}
+		}
+	}
+}
+
 // stopped is a scan of a folder that was stopped before it read anything in it.
 func stopped(path string) *scan.Result {
 	t := tree.New(tree.Entry{Name: []byte(path), Folder: true, Disk: 4096}, tree.Options{Identity: true})

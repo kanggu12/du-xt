@@ -267,7 +267,8 @@ is refused before anything is shown.
 ### What is compared
 
 - The scan for `diff` counts what the saved one did: with its `-x` and `--exclude`, unless the command line gives any of
-  them. When the two scans counted differently, a line under the table says so.
+  them. A pattern with a slash leaves out the same files, also when the folder is given by another path this time. When
+  the two scans counted differently, a line under the table says so.
 - `diff` takes the newest saved scan that ran to its end. One that was stopped, with Ctrl-C or `--time-limit`, is passed
   over, with a line under the table that says so, unless there is no other.
 - A folder that was moved or renamed is shown where it is now, with where it was. What is in it moved along, and is

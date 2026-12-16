@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -92,7 +93,7 @@ func (o *scanOptions) prepare() error {
 // measured then, and a script would take that for an answer.
 func (o *scanOptions) leftOut(paths []string) error {
 	for _, path := range paths {
-		if !o.Excluded(path) {
+		if !o.Excluded(cmp.Or(o.As, path)) {
 			return nil
 		}
 	}
@@ -121,7 +122,7 @@ func (o *scanOptions) each(ctx context.Context, paths []string, s streams, done 
 	whole, unstarted := true, 0
 	late := func() bool { return errors.Is(ctx.Err(), context.DeadlineExceeded) }
 	for _, path := range paths {
-		if o.Excluded(path) {
+		if o.Excluded(cmp.Or(o.As, path)) {
 			continue
 		}
 		if ctx.Err() != nil {

@@ -26,6 +26,9 @@ type Options struct {
 	files.Options
 	// Exclude leaves out what matches, with everything below it.
 	Exclude pattern.Set
+	// As is the path of the top that Exclude sees, or empty for the one given. Patterns are
+	// written for one path, and a later scan can be given another one to the same folder.
+	As string
 	// Readers is how many folders are read at once. 0 is the default, and a scan of a
 	// slow disk then tries whether one is faster.
 	Readers int
@@ -583,7 +586,7 @@ func (w *worker) folder(j job, found []job) []job {
 	listed, locked, lockedAt := 0, 0, ""
 	var skip files.Skip
 	if !w.o.Exclude.Empty() {
-		dir := strings.TrimRight(Join(w.path, path), "/") + "/"
+		dir := strings.TrimRight(Join(cmp.Or(w.o.As, w.path), path), "/") + "/"
 		skip = func(name []byte) bool { return w.o.Exclude.Match(dir, name) }
 	}
 	here, err := w.src.Read(files.Place{Path: path, Name: j.name, File: j.file, In: j.in}, skip, func(e tree.Entry, err error) bool {

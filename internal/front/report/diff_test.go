@@ -97,6 +97,21 @@ func TestDiffTableSaysWhatIsLeftOut(t *testing.T) {
 	}
 }
 
+// TestDiffSaysForWhichPathAPatternWas has the same pattern in both scans, which were given by two
+// paths.
+func TestDiffSaysForWhichPathAPatternWas(t *testing.T) {
+	c := compared()
+	c.Before.Options = snap.Options{Exclude: []string{"./x"}, As: "."}
+	c.After.Options = snap.Options{Exclude: []string{"./x"}, As: "/data"}
+	if got, want := diffTable(c, 2), `differently, with --exclude="./x" for "." and with --exclude="./x" for "/data"`; !strings.Contains(got, want) {
+		t.Errorf("no %q in\n%s", want, got)
+	}
+	// Nobody knows what a program before 0.3.1 was given.
+	if c.Before.Options.As = ""; strings.Contains(diffTable(c, 2), "differently") {
+		t.Error("the same options differ")
+	}
+}
+
 // TestDiffMarksWhichWayAChangeCanBeOff compares sizes of which one, the other or
 // both miss a part. A saved scan of an ordinary user often does: one folder of
 // another user is enough.

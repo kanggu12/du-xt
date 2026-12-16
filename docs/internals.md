@@ -235,6 +235,10 @@ the scan was complete, and the options that change what is counted), then one re
 all of it. A record has the path, as the bytes it shares with the path before it and the rest; the four sizes, as a
 reason and the ends of a range; and the folder's inode number and the time it was made. Numbers are varints.
 
+The version is 1. It is 2 when a pattern of `--exclude` has a slash: the header then has the path by which the folder
+was given as well, which the patterns were compared with. The next scan compares them with the same one, however the
+folder is given then.
+
 The folders are written in one order: a folder, then what is in it, with the names in each folder sorted by their bytes.
 `snap.Compare` is that order. Comparing two scans is then one pass over both, side by side, which keeps only the folders
 that changed in memory. A folder in only the earlier scan, and one in only the later, with the same inode number and the

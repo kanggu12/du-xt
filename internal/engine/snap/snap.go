@@ -18,6 +18,7 @@ import (
 	"hash/crc32"
 	"io"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -25,11 +26,13 @@ import (
 	"github.com/kanggu12/du-xt/internal/core/tree"
 )
 
-// magic starts every file, and version is the form of what follows. A reader
-// refuses a version it does not know.
+// magic starts every file, and a version the form of what follows. A reader refuses a version it
+// does not know. Version 2 has Options.As as well, and is only written where there is one, so
+// that older programs read all other files.
 const (
-	magic   = "duxtsnap"
-	version = 1
+	magic     = "duxtsnap"
+	version   = 1
+	versionAs = 2
 )
 
 // Record marks in the stream.
@@ -58,11 +61,28 @@ type Options struct {
 	// 0.1 did only with -D. Nothing follows from it for a folder.
 	Follow  bool
 	Exclude []string
+	// As is the path of the top that the patterns were compared with: the one that was given,
+	// such as ".". It only matters for a pattern with a slash, and is empty without one. It is
+	// empty as well for a scan that a program before 0.3.1 saved, which did not say it.
+	As string
 }
 
 // Equal reports whether two scans counted the same things.
 func (o Options) Equal(p Options) bool {
-	return o.OneFilesystem == p.OneFilesystem && slices.Equal(o.Exclude, p.Exclude)
+	return o.OneFilesystem == p.OneFilesystem && slices.Equal(o.Exclude, p.Exclude) && (o.As == p.As || o.As == "" || p.As == "")
+}
+
+// paths reports whether any of the patterns is about more than a name.
+func (o Options) paths() bool {
+	return slices.ContainsFunc(o.Exclude, func(p string) bool { return strings.Contains(p, "/") })
+}
+
+// With is these options for patterns that were compared with a path of the top.
+func (o Options) With(as string) Options {
+	if o.As = ""; o.paths() {
+		o.As = as
+	}
+	return o
 }
 
 // Folder is one folder of a scan.
@@ -184,7 +204,11 @@ func Write(out io.Writer, h Header, folders Source) (n int, err error) {
 	if _, err := io.WriteString(out, magic); err != nil {
 		return 0, err
 	}
-	if _, err := out.Write([]byte{version}); err != nil {
+	form := byte(version)
+	if h.Options.As != "" {
+		form = versionAs
+	}
+	if _, err := out.Write([]byte{form}); err != nil {
 		return 0, err
 	}
 	z, err := flate.NewWriter(out, level)
@@ -203,6 +227,9 @@ func Write(out io.Writer, h Header, folders Source) (n int, err error) {
 	e.uvarint(uint64(len(h.Options.Exclude)))
 	for _, p := range h.Options.Exclude {
 		e.text([]byte(p))
+	}
+	if form == versionAs {
+		e.text([]byte(h.Options.As))
 	}
 	var last []byte
 	for f, ok := folders.Next(); ok; f, ok = folders.Next() {
@@ -369,8 +396,9 @@ func Open(in io.Reader) (*Reader, error) {
 	if _, err := io.ReadFull(in, head); err != nil || string(head[:len(magic)]) != magic {
 		return nil, ErrDamaged
 	}
-	if head[len(magic)] != version {
-		return nil, VersionError(head[len(magic)])
+	form := head[len(magic)]
+	if form != version && form != versionAs {
+		return nil, VersionError(form)
 	}
 	r := &Reader{r: bufio.NewReaderSize(flate.NewReader(in), 64<<10), sum: crc32.NewIEEE()}
 	r.h.Top = string(r.text())
@@ -380,6 +408,9 @@ func Open(in io.Reader) (*Reader, error) {
 	r.h.Options.Follow = r.flag()
 	for range r.count() {
 		r.h.Options.Exclude = append(r.h.Options.Exclude, string(r.text()))
+	}
+	if form == versionAs {
+		r.h.Options.As = string(r.text())
 	}
 	r.check()
 	if r.err != nil {

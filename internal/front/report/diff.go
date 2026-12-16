@@ -110,7 +110,7 @@ func (t DiffTable) notes(c *Compared) {
 		fmt.Fprintln(t.W, i18n.T("diff.passed", c.Passed.Local().Format("2006-01-02 15:04")))
 	}
 	if !c.Before.Options.Equal(c.After.Options) {
-		fmt.Fprintln(t.W, i18n.T("diff.options", options(c.Before.Options), options(c.After.Options)))
+		fmt.Fprintln(t.W, i18n.T("diff.options", options(c.Before.Options, c.After.Options), options(c.After.Options, c.Before.Options)))
 	}
 	switch {
 	// There is no number that a mark could be on.
@@ -124,8 +124,8 @@ func (t DiffTable) notes(c *Compared) {
 }
 
 // options writes the options of a scan that change what it counts, as on the
-// command line.
-func options(o snap.Options) string {
+// command line. Those of another one can be the same words, for another path.
+func options(o, other snap.Options) string {
 	var words []string
 	if o.OneFilesystem {
 		words = append(words, "-x")
@@ -136,7 +136,11 @@ func options(o snap.Options) string {
 	if len(words) == 0 {
 		return i18n.T("diff.no-options")
 	}
-	return visible.Text(strings.Join(words, " "))
+	text := visible.Text(strings.Join(words, " "))
+	if other.As = o.As; o.Equal(other) {
+		return i18n.T("diff.options-for", text, strconv.Quote(visible.Text(o.As)))
+	}
+	return text
 }
 
 // sizeIf is a folder's size in a scan, or a dash when it was not there.

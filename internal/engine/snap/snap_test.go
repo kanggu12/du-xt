@@ -180,9 +180,42 @@ func TestADamagedFileIsRefused(t *testing.T) {
 		}
 	}
 	b := slices.Clone(file)
-	b[len(magic)] = version + 1
+	b[len(magic)] = versionAs + 1
 	if err := read(b); err == nil || errors.Is(err, ErrDamaged) {
 		t.Errorf("a later version: %v", err)
+	}
+}
+
+// TestTheHeaderKeepsWhatThePatternsSaw writes scans whose patterns were compared with the path that
+// was given. Only where that says something does the file have a form of its own.
+func TestTheHeaderKeepsWhatThePatternsSaw(t *testing.T) {
+	tr := build(t, folder{"a", 1, tree.Identity{}, 0})
+	for _, c := range []struct {
+		exclude  []string
+		as, want string
+		form     byte
+	}{
+		{nil, ".", "", version},
+		{[]string{"*.tmp"}, ".", "", version},
+		{[]string{"*.tmp", "./cache"}, ".", ".", versionAs},
+		{[]string{"/top/cache"}, "/top", "/top", versionAs},
+		{[]string{"/link/cache"}, "/link", "/link", versionAs},
+		// As programs before 0.3.1 wrote it, where nobody knows.
+		{[]string{"./cache"}, "", "", version},
+		{[]string{"/top/cache"}, "", "", version},
+	} {
+		file := saved(t, Header{Top: "/top", Options: Options{Exclude: c.exclude}.With(c.as)}, tr)
+		r, err := Open(bytes.NewReader(file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := r.Header().Options.As; got != c.want || file[len(magic)] != c.form || len(all(t, r)) != 2 {
+			t.Errorf("%q with %q: %q in a file of version %d", c.exclude, c.as, got, file[len(magic)])
+		}
+	}
+	one, other := Options{Exclude: []string{"./a"}}.With("."), Options{Exclude: []string{"./a"}}.With("/top")
+	if one.Equal(other) || !one.Equal(one) || !one.Equal(Options{Exclude: []string{"./a"}}) {
+		t.Error("the same pattern leaves out other files for another path")
 	}
 }
 
