@@ -302,7 +302,8 @@ func (p *Plan) Drop(it *Item) {
 func MadeUp(items []*Item, d mounts.Disk, before mounts.Usage, at time.Time) *Plan {
 	p := &Plan{Items: items, Disks: []*Disk{{Disk: d, Before: before}}, At: at}
 	for _, it := range items {
-		it.target, it.disk = nil, p.Disks[0]
+		it.close()
+		it.disk = p.Disks[0]
 	}
 	p.sum()
 	return p

@@ -193,6 +193,11 @@ func TestAMadeUpPlanDeletesNothing(t *testing.T) {
 	if r := p.Delete(t.Context(), &Progress{}); r.Whole() || r.Items != 0 || !there(filepath.Join(path, "file")) {
 		t.Errorf("%+v", r)
 	}
+	// Not even with an item that was looked at.
+	p = MadeUp(real.Items, real.Disks[0].Disk, real.Disks[0].Before, time.Now())
+	if r := p.Delete(t.Context(), &Progress{}); r.Whole() || r.Items != 0 || !there(filepath.Join(path, "file")) {
+		t.Errorf("%+v", r)
+	}
 }
 
 // TestWhatTheSystemNeedsIsRefused asks for folders of the system by their paths, through links
@@ -303,6 +308,22 @@ func TestAnotherOneIsNotDeleted(t *testing.T) {
 	}
 }
 
+// TestOnlyTheOneThatWasFoundIsMeasured puts another folder in the place of one between the
+// moment it is found and the one it is read. The sizes would be of the wrong one.
+func TestOnlyTheOneThatWasFoundIsMeasured(t *testing.T) {
+	tr := fstree.New(t)
+	tr.File("a/old", 1)
+	it := aim(filepath.Join(tr.Path, "a"), nil)
+	defer it.close()
+	if err := os.Rename(filepath.Join(tr.Path, "a"), filepath.Join(tr.Path, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	tr.File("a/new", 1)
+	if it.measure(t.Context(), nil, Options{}, &scan.Progress{}); it.Err != files.ErrAnother {
+		t.Errorf("%v, %+v", it.Err, it.Sizes)
+	}
+}
+
 // TestProgramsAreSeen holds files open here: before the deletion they are told, and after it
 // those that still take their space.
 func TestProgramsAreSeen(t *testing.T) {
@@ -339,7 +360,10 @@ func TestProgramsAreSeen(t *testing.T) {
 		t.Errorf("held: %+v", h)
 	}
 	log.Close()
-	if held := p.held(); len(held) != 1 {
+	// A file that is made there later is open, and not deleted.
+	tr.File("it/new", 10)
+	open("it/new")
+	if held := p.held(); len(held) != 1 || filepath.Base(held[0].Path) != "other" {
 		t.Errorf("after one was closed: %+v", held)
 	}
 }

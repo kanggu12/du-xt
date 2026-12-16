@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kanggu12/du-xt/internal/engine/remove"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/testutil/apart"
 	"github.com/kanggu12/du-xt/internal/testutil/fstree"
@@ -227,6 +229,23 @@ func TestCtrlCAtTheQuestionDeletesNothing(t *testing.T) {
 	code := run([]string{"delete", "a"}, streams{out: asked, err: &e, in: r, outWidth: 100, outHeight: 24, screen: true})
 	if code != exitIncomplete || left(t, dir) != "a b.txt link" || !strings.Contains(e.String(), "nothing was deleted") {
 		t.Errorf("exit %d, left %q: %s", code, left(t, dir), e.String())
+	}
+}
+
+// late is a context that was canceled in the moment the answer came: the answer is seen first.
+type late struct{ context.Context }
+
+func (late) Done() <-chan struct{} { return nil }
+func (late) Err() error            { return context.Canceled }
+
+// TestCtrlCWinsOverAnAnswer has both at once.
+func TestCtrlCWinsOverAnAnswer(t *testing.T) {
+	yes := func() streams { return streams{out: io.Discard, in: strings.NewReader("yes\n")} }
+	if !confirmed(t.Context(), yes(), &remove.Plan{}) {
+		t.Error("yes is no yes")
+	}
+	if confirmed(late{t.Context()}, yes(), &remove.Plan{}) {
+		t.Error("a yes after Ctrl-C")
 	}
 }
 

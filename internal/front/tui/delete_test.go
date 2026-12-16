@@ -118,6 +118,20 @@ func TestMarksAreForWholeEntries(t *testing.T) {
 	}
 }
 
+// TestAFolderCoversWhatIsInIt compares paths by whole names.
+func TestAFolderCoversWhatIsInIt(t *testing.T) {
+	for _, c := range []struct {
+		over, at string
+		want     bool
+	}{
+		{"/a", "/a", true}, {"/a", "/a/b", true}, {"/a/b", "/a", false}, {"/a", "/ab", false}, {"/", "/a", true}, {"./a", "./a/b/c", true}, {"./a", "./a.b", false},
+	} {
+		if got := covers(c.over, c.at); got != c.want {
+			t.Errorf("%s in %s: %v", c.at, c.over, got)
+		}
+	}
+}
+
 // TestOnlyTheWholeWordDeletes types all kinds of things into the review.
 func TestOnlyTheWholeWordDeletes(t *testing.T) {
 	for _, c := range []struct {
