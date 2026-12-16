@@ -23,6 +23,9 @@ var (
 	// ErrHome is for the home folder of the user, also of the one behind sudo, and for what has
 	// it.
 	ErrHome = errors.New("it is your home folder, or has it")
+	// ErrShown is for a folder that a bind mount shows somewhere else too, and for what has
+	// one: what is deleted here is gone there. /home can be such a place.
+	ErrShown = errors.New("it is mounted somewhere else")
 )
 
 // system are the folders of ErrSystem. One that is not on this system is passed over.

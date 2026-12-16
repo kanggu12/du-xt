@@ -26,6 +26,8 @@ func Reason(err error, where string) string {
 		return i18n.T("delete.system")
 	case errors.Is(err, remove.ErrHome):
 		return i18n.T("delete.home")
+	case errors.Is(err, remove.ErrShown):
+		return i18n.T("delete.shown", visible.Text(where))
 	case errors.Is(err, files.ErrMounted) && where != "":
 		return i18n.T("delete.mounted-in", visible.Text(where))
 	case errors.Is(err, files.ErrMounted):

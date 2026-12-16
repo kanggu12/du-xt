@@ -57,6 +57,23 @@ func Below(table []Mount, path string) (points []string) {
 	return points
 }
 
+// Shown are the places that show a folder, or one in it, once more: it is the source of a bind
+// mount. path is on the mount with the number id, and from the root without links.
+func Shown(table []Mount, id int, path string) (points []string) {
+	for _, own := range table {
+		if own.ID != id {
+			continue
+		}
+		inside := own.Inside(path)
+		for _, m := range table {
+			if m.ID != id && m.FS == own.FS && within(m.Root, inside) {
+				points = append(points, m.Point)
+			}
+		}
+	}
+	return points
+}
+
 // below is the rest of a path that is within point, without a slash in front.
 func below(path, point string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(path, strings.TrimSuffix(point, "/")), "/")

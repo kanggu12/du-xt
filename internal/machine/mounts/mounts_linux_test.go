@@ -162,6 +162,34 @@ func TestAFolderBelowAClosedOneIsFound(t *testing.T) {
 	}
 }
 
+func TestWhatIsShownElsewhereIsFound(t *testing.T) {
+	table := []Mount{
+		{ID: 1, FS: 8, Root: "/", Point: "/"}, {ID: 2, FS: 8, Root: "/data/home", Point: "/home"}, {ID: 3, FS: 8, Root: "/", Point: "/mnt/all"},
+		{ID: 4, FS: 9, Root: "/data", Point: "/other"}, {ID: 5, FS: 8, Root: "/srv/www", Point: "/www"},
+	}
+	for _, c := range []struct {
+		id         int
+		path, want string
+	}{
+		{1, "/data", "/home"},
+		{1, "/data/home", "/home"},
+		{1, "/data/home/me", ""},
+		{1, "/dat", ""},
+		{1, "/srv", "/www"},
+		// The same folder by way of another mount of the disk.
+		{3, "/mnt/all/data", "/home"},
+		{3, "/mnt/all/usr", ""},
+		{5, "/www/data", ""},
+		// Another disk has a folder of this name.
+		{4, "/other/home", ""},
+		{7, "/data", ""},
+	} {
+		if got := strings.Join(Shown(table, c.id, c.path), " "); got != c.want {
+			t.Errorf("%s on %d: %q, want %q", c.path, c.id, got, c.want)
+		}
+	}
+}
+
 func TestWhatIsMountedInAFolderIsFound(t *testing.T) {
 	table := []Mount{{Point: "/"}, {Point: "/data"}, {Point: "/data/in"}, {Point: "/data/in/deep"}, {Point: "/database"}}
 	for path, want := range map[string]string{

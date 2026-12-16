@@ -194,6 +194,10 @@ func within(path string, others map[string]bool) string {
 // measure finds out what is in it, and whether it can go as a whole.
 func (it *Item) measure(ctx context.Context, table []mounts.Mount, o Options, p *scan.Progress) {
 	e := it.target.Entry
+	if points := mounts.Shown(table, it.target.Mount(), it.Path); len(points) > 0 {
+		it.Err, it.Where = ErrShown, points[0]
+		return
+	}
 	if it.Kind != Folder {
 		p.Inodes.Add(1)
 		it.Sizes = tree.Sizes{Disk: ledger.Exactly(max(e.Disk, 0)), Apparent: ledger.Exactly(max(e.Length, 0)), Freed: ledger.Exactly(max(e.Disk, 0)), Inodes: ledger.Exactly(1)}

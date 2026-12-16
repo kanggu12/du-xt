@@ -18,6 +18,9 @@ func Aim(string, []string) (*Target, error) { return nil, errors.ErrUnsupported 
 // Close does nothing.
 func (*Target) Close() {}
 
+// Mount is not reached without Aim.
+func (*Target) Mount() int { return 0 }
+
 // Path is not reached without Aim.
 func (*Target) Path() string { return "" }
 

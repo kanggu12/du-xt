@@ -349,6 +349,41 @@ func TestAFolderWithAMountStaysWhole(t *testing.T) {
 	}
 }
 
+// TestAFolderThatIsShownElsewhereStays has the folder that a bind mount shows at another place,
+// as /home can be one of a larger disk. Nothing in the folder tells.
+func TestAFolderThatIsShownElsewhereStays(t *testing.T) {
+	if !apart.Mounter(t) {
+		return
+	}
+	tr := fstree.New(t)
+	tr.File("data/users/me/file", 1)
+	tr.File("data/users/other", 1)
+	tr.File("data/beside", 1)
+	tr.File("data/name", 1)
+	tr.Dir("home")
+	tr.File("etc/name", 1)
+	for from, to := range map[string]string{"data/users": "home", "data/name": "etc/name"} {
+		from, to = filepath.Join(tr.Path, from), filepath.Join(tr.Path, to)
+		if err := syscall.Mount(from, to, "", syscall.MS_BIND, ""); err != nil {
+			t.Skipf("mount: %v", err)
+		}
+		defer syscall.Unmount(to, syscall.MNT_DETACH)
+	}
+	for path, want := range map[string]error{
+		"data": ErrShown, "data/users": ErrShown, "data/name": ErrShown,
+		// What is in it can go, by either way, and what is beside it.
+		"data/users/me": nil, "home/me": nil, "data/beside": nil,
+		"home": files.ErrMounted,
+	} {
+		if it := look(t, tr, path).Items[0]; it.Err != want {
+			t.Errorf("%s: %v at %q, want %v", path, it.Err, it.Where, want)
+		}
+	}
+	if it := look(t, tr, "data/users").Items[0]; it.Where != filepath.Join(tr.Path, "home") {
+		t.Errorf("at %q", it.Where)
+	}
+}
+
 // TestAFolderWithASubvolumeStaysWhole has one of a Btrfs disk in the folder, which is mounted
 // nowhere. CI makes it and gives the folder that has the subvolume "in".
 func TestAFolderWithASubvolumeStaysWhole(t *testing.T) {

@@ -121,6 +121,9 @@ func (t *Target) Close() {
 	t.in = -1
 }
 
+// Mount is the number of the mount that it is on, as in the table of mounts.
+func (t *Target) Mount() int { return t.mount }
+
 // Holder is the path of the folder that has it, from the root and without links, or "."
 // where the system does not tell.
 func (t *Target) Holder() string {
