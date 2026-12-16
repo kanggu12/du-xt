@@ -689,3 +689,31 @@ func TestSharedSpaceComesBackAtMost(t *testing.T) {
 		}
 	}
 }
+
+// TestAPathThatLeadsToAnotherIsRefused mounts something over the folder that this program is in,
+// and gives a path from there. The list would have the path of what people see at that place.
+func TestAPathThatLeadsToAnotherIsRefused(t *testing.T) {
+	if !apart.Mounter(t) {
+		return
+	}
+	tr := fstree.New(t)
+	tr.File("over/it/file", 1)
+	over := filepath.Join(tr.Path, "over")
+	t.Chdir(over)
+	if err := syscall.Mount("tmpfs", over, "tmpfs", 0, ""); err != nil {
+		t.Skipf("mount: %v", err)
+	}
+	defer syscall.Unmount(over, syscall.MNT_DETACH)
+	tr.File("over/it/seen", 1)
+	p, err := Look(t.Context(), []string{"it"}, Options{}, &scan.Progress{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if it := p.Items[0]; it.Err != files.ErrHidden || it.Goes() {
+		t.Errorf("%s: %v", it.Path, it.Err)
+	}
+	if r := p.Delete(t.Context(), &Progress{}); r.Items != 0 || !there("it/file") || !there(filepath.Join(over, "it/seen")) {
+		t.Errorf("%+v", r)
+	}
+}
