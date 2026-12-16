@@ -223,8 +223,7 @@ func TestALateReviewIsLetGo(t *testing.T) {
 // TestWhatStaysIsInTheReview marks what can be deleted and what cannot.
 func TestWhatStaysIsInTheReview(t *testing.T) {
 	w := &watched{Demo: NewDemo()}
-	m := screenOf(t, w, 120, 32)
-	m = run(t, m, "d", "down", "down", "d", "c")
+	m := run(t, screenOf(t, w, 120, 32), "d", "down", "down", "d", "c")
 	if s := text(m); !strings.Contains(s, "1 entry to delete  ·  1 stays ") || !strings.Contains(s, "Type yes to delete 462 files and folders for good: ___") || !strings.Contains(s, "148G comes back on /srv, 18.0G free now.") {
 		t.Errorf("%s", s)
 	}
@@ -232,13 +231,11 @@ func TestWhatStaysIsInTheReview(t *testing.T) {
 	if s := text(m); !strings.Contains(s, "It stays: another filesystem is mounted in it") {
 		t.Errorf("%s", s)
 	}
-	m = run(t, m, "y", "e", "s", "enter")
-	if len(w.deleted) != 1 || !slices.Equal(w.deleted[0], []string{"/srv/backup"}) {
+	if m = run(t, m, "y", "e", "s", "enter"); m.mode != modeDeleted || len(w.deleted) != 1 || !slices.Equal(w.deleted[0], []string{"/srv/backup"}) {
 		t.Errorf("deleted %v", w.deleted)
 	}
 	// A program that writes into it is named, and what it holds then.
-	m = screenOf(t, w, 120, 32)
-	m = run(t, m, "end", "up", "up", "up", "up", "up", "d", "c")
+	m = run(t, screenOf(t, w, 120, 32), "end", "up", "up", "up", "up", "up", "d", "c")
 	if s := text(m); !strings.Contains(s, "/srv/www/ (open in java 2481)") || !strings.Contains(s, "Open in java 2481.") {
 		t.Errorf("%s", s)
 	}
