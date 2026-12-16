@@ -45,6 +45,7 @@ func TestAnExactNameIsTheOnlyOne(t *testing.T) {
 		{"👨\u200d👩", `👨\u200d👩`},
 		{"a\ufe0f\u034f\u2064", `a\ufe0f\u034f\u2064`},
 		{"a\U000e0020\U000e0100", `a\U000e0020\U000e0100`},
+		{"a\u2800\u17b4\u206a\ufff9", `a\u2800\u17b4\u206a\ufff9`},
 		{"evil\u202egnp.exe\x9b", `evil\u202egnp.exe\x9b`},
 	} {
 		if got := Exact(c.in); got != c.want {

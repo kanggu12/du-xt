@@ -107,9 +107,9 @@ func unseen(r rune) bool {
 }
 
 // alike reports the characters that a name can be meant to have, and that nobody sees: the
-// other spaces, the two joiners, what picks another form of the character before it, and the
-// tags of flags.
+// other spaces and the empty pattern of Braille, those that only say how others are written, as
+// the two joiners do, and what picks another form of the character before it.
 func alike(r rune) bool {
-	return r > 0x7f && unicode.Is(unicode.Zs, r) || unicode.Is(unicode.Variation_Selector, r) ||
-		r == 0x034f || r == 0x200c || r == 0x200d || (r >= 0x2061 && r <= 0x2064) || (r >= 0xe0000 && r <= 0xe007f)
+	return r > 0x7f && unicode.Is(unicode.Zs, r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Variation_Selector, r) ||
+		r == 0x034f || r == 0x17b4 || r == 0x17b5 || r == 0x2800
 }

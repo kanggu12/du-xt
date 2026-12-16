@@ -52,9 +52,9 @@ type deletion struct {
 	// letter of it.
 	typed string
 	wrong bool
-	// stopping is set once the deletion was told to end, and ended closes when it has.
+	// stopping is set once the deletion was told to end. ended has the result when it has.
 	stopping bool
-	ended    chan struct{}
+	ended    chan *remove.Result
 	// progress is how far the deletion is, since when, and result how it went.
 	progress *remove.Progress
 	since    time.Time
@@ -325,12 +325,12 @@ func (m *model) carryOut() tea.Cmd {
 	p := &remove.Progress{}
 	m.mode = modeDelete
 	m.del.progress, m.del.stop, m.del.since = p, cancel, m.b.Now()
-	b, plan, ended := m.b, m.del.plan, make(chan struct{})
+	b, plan, ended := m.b, m.del.plan, make(chan *remove.Result, 1)
 	m.del.ended = ended
 	return func() tea.Msg {
-		defer close(ended)
 		r := b.Delete(ctx, plan, p)
 		cancel()
+		ended <- r
 		return deletedMsg{r}
 	}
 }
@@ -343,12 +343,21 @@ func (m model) cut() error {
 	}
 	m.del.stop()
 	// It ends between two names. Where the disk does not answer, nobody waits for it.
+	var r *remove.Result
 	select {
-	case <-m.del.ended:
+	case r = <-m.del.ended:
 	case <-time.After(time.Second):
 	}
 	n := m.del.progress.Items.Load()
-	return errors.New(i18n.TN("delete.cut", int(n), report.Count(n)))
+	switch {
+	case r != nil && r.Stopped:
+		return errors.New(i18n.TN("delete.cut", int(n), report.Count(n)))
+	// It was at its end, and some of it could not be deleted.
+	case r != nil && len(r.Left) > 0:
+		return errors.New(i18n.TN("delete.unseen", int(n), report.Count(n)) + ", " + i18n.TN("delete.unseen-left", len(r.Left)+r.More, report.Count(int64(len(r.Left)+r.More))))
+	}
+	// Whether anything is left is not known without a result.
+	return errors.New(i18n.TN("delete.unseen", int(n), report.Count(n)))
 }
 
 // deleted takes the end of a deletion: what is gone leaves the table at once.

@@ -387,14 +387,37 @@ func TestAScreenThatEndsInADeletionSaysSo(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 	// It has ended by then, and was told to.
+	var end tea.Msg
 	select {
-	case <-m.del.ended:
-	default:
-		t.Error("the deletion goes on")
+	case end = <-done:
+	case <-time.After(time.Second):
+		t.Fatal("the deletion goes on")
 	}
-	next, _ := m.Update(<-done)
+	next, _ := m.Update(end)
 	if err := next.(model).cut(); err != nil {
 		t.Errorf("after it: %v", err)
+	}
+}
+
+// failed is the demo with one that could not be deleted.
+type failed struct{ *Demo }
+
+func (f failed) Delete(ctx context.Context, plan *remove.Plan, p *remove.Progress) *remove.Result {
+	r := f.Demo.Delete(ctx, plan, p)
+	r.Left = []remove.Left{{Path: "/srv/one", Err: errors.New("busy")}}
+	return r
+}
+
+// TestAScreenThatEndsAfterADeletionSaysSo ends the program when all is gone, and nobody has seen
+// the result.
+func TestAScreenThatEndsAfterADeletionSaysSo(t *testing.T) {
+	demo := NewDemo()
+	for end, b := range map[string]Backend{"files and folders are gone": demo, "files and folders are gone, 1 could not be deleted": failed{demo}} {
+		m, cmd := press(t, run(t, screenOf(t, b, 120, 32), "d", "c"), "y", "e", "s", "enter")
+		cmd()
+		if err := m.cut(); err == nil || !strings.HasPrefix(err.Error(), "the screen was closed before the result: ") || !strings.HasSuffix(err.Error(), end) {
+			t.Errorf("%v, want %q", err, end)
+		}
 	}
 }
 
