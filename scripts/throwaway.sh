@@ -3,14 +3,18 @@
 # everything that deletes files: a fault then reaches the copy and nothing else.
 #
 #   scripts/throwaway.sh                         the tests that delete
+#   scripts/throwaway.sh --mounts                the same with those that mount something
 #   scripts/throwaway.sh go test ./internal/...  any other command
 #   scripts/throwaway.sh python3 _work/tools/mutate.py   changes that a test has to notice
 #
 # The container gets no folder of this machine, not even to read, and no more rights than
-# Docker gives by itself. So the tests that mount something are skipped in it; CI runs them.
+# Docker gives by itself. With --mounts it may also make namespaces, in which a test mounts
+# what only the test sees. Without, those tests are skipped.
 # What Go fetched stays in the volumes duxt-go-mod and duxt-go-cache.
 set -eu
 cd "$(dirname "$0")/.."
+calls=builtin
+if [ "${1-}" = --mounts ]; then calls=unconfined; shift; fi
 [ $# -gt 0 ] || set -- go test -race -count=1 -tags throwaway ./internal/machine/files
 version=$(sed -n 's/^toolchain go//p' go.mod)
 files=$(mktemp)
@@ -22,7 +26,7 @@ trap 'rm -f "$files"' EXIT
   for d in _work/tools _work/mut; do if [ -d $d ]; then find $d -type f; fi; done
 } | while IFS= read -r f; do if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\n' "$f"; fi; done > "$files"
 tar -c -T "$files" | docker run --rm -i \
-  --security-opt no-new-privileges --memory 8g --pids-limit 4096 \
+  --security-opt no-new-privileges --security-opt "seccomp=$calls" --memory 8g --pids-limit 4096 \
   -v duxt-go-mod:/go/pkg/mod -v duxt-go-cache:/root/.cache -e DUXT_THROWAWAY=1 \
   "golang:$version-bookworm" \
   sh -c 'mkdir /src && cd /src && tar -x && git init -q . && exec "$@"' sh "$@"

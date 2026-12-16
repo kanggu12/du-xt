@@ -7,13 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/kanggu12/du-xt/internal/core/tree"
 	"github.com/kanggu12/du-xt/internal/testutil/apart"
@@ -25,6 +26,8 @@ type log struct {
 	gone []string
 	disk int64
 	left map[string]error
+	// twice are the paths that were told to be left once more.
+	twice []string
 	// on is called with each path that is gone, for changing things meanwhile.
 	on func(path string)
 }
@@ -36,10 +39,19 @@ func (l *log) watcher() Watcher {
 			p := path()
 			l.gone, l.disk = append(l.gone, p), l.disk+disk
 			if l.on != nil {
-				l.on(p)
+				// By another thread, as somebody else would: the one that deletes may
+				// not touch what is outside of the target.
+				done := make(chan struct{})
+				go func() { defer close(done); l.on(p) }()
+				<-done
 			}
 		},
-		Left: func(path string, err error) { l.left[path] = err },
+		Left: func(path string, err error) {
+			if _, told := l.left[path]; told {
+				l.twice = append(l.twice, path)
+			}
+			l.left[path] = err
+		},
 	}
 }
 
@@ -59,7 +71,16 @@ func aim(t *testing.T, top string, names ...string) *Target {
 		t.Fatal(err)
 	}
 	t.Cleanup(target.Close)
+	target.bare = strings.HasSuffix(t.Name(), "/bare")
 	return target
+}
+
+// both runs a test with all that the kernel refuses by itself, and then without: the checks
+// of this package have to be enough alone, as they are before Linux 5.6.
+func both(t *testing.T, test func(t *testing.T)) {
+	t.Helper()
+	t.Run("with the kernel's own", test)
+	t.Run("bare", test)
 }
 
 // everything lists all names in a folder and below, with the modes and sizes.
@@ -88,7 +109,9 @@ func everything(t *testing.T, dir string) (list []string) {
 
 // TestAFolderIsDeletedWithAllThatIsInIt deletes random trees with names of every kind, and
 // looks at what stands beside them.
-func TestAFolderIsDeletedWithAllThatIsInIt(t *testing.T) {
+func TestAFolderIsDeletedWithAllThatIsInIt(t *testing.T) { both(t, aFolderIsDeletedWithAllThatIsInIt) }
+
+func aFolderIsDeletedWithAllThatIsInIt(t *testing.T) {
 	for seed := range uint64(20) {
 		outer := fstree.New(t)
 		outer.File("beside/file", 10_000)
@@ -163,7 +186,9 @@ func TestTheSpaceComesWithTheLastName(t *testing.T) {
 }
 
 // TestALinkIsDeletedAndNotWhatItLeadsTo gives links as what to delete and on the way to it.
-func TestALinkIsDeletedAndNotWhatItLeadsTo(t *testing.T) {
+func TestALinkIsDeletedAndNotWhatItLeadsTo(t *testing.T) { both(t, aLinkIsDeletedAndNotWhatItLeadsTo) }
+
+func aLinkIsDeletedAndNotWhatItLeadsTo(t *testing.T) {
 	tr := fstree.New(t)
 	tr.File("there/file", 10)
 	tr.Symlink("there", "link")
@@ -205,7 +230,9 @@ func TestOnlyNamesCanBeDeleted(t *testing.T) {
 
 // TestAnotherOneUnderTheNameStays changes what has the name between the look and the
 // deletion: another folder, another file, and a link to a third.
-func TestAnotherOneUnderTheNameStays(t *testing.T) {
+func TestAnotherOneUnderTheNameStays(t *testing.T) { both(t, anotherOneUnderTheNameStays) }
+
+func anotherOneUnderTheNameStays(t *testing.T) {
 	for what, change := range map[string]func(tr *fstree.Tree, at string){
 		"another folder":       func(tr *fstree.Tree, at string) { tr.File("it/other", 10) },
 		"a file":               func(tr *fstree.Tree, at string) { tr.File("it", 10) },
@@ -256,7 +283,9 @@ func TestAnotherOneUnderTheNameStays(t *testing.T) {
 
 // TestNobodyLeadsItElsewhere puts links in the place of folders while they are deleted, and
 // moves folders to another place, as another user with a right to write there can.
-func TestNobodyLeadsItElsewhere(t *testing.T) {
+func TestNobodyLeadsItElsewhere(t *testing.T) { both(t, nobodyLeadsItElsewhere) }
+
+func nobodyLeadsItElsewhere(t *testing.T) {
 	tr := fstree.New(t)
 	tr.File("precious/file", 10)
 	tr.File("precious/sub/file", 10)
@@ -302,7 +331,9 @@ func TestNobodyLeadsItElsewhere(t *testing.T) {
 
 // TestFoldersInEachOtherThousandsDeep deletes a path far longer than a call takes, with more
 // folders than a program may have open, and files on every level.
-func TestFoldersInEachOtherThousandsDeep(t *testing.T) {
+func TestFoldersInEachOtherThousandsDeep(t *testing.T) { both(t, foldersInEachOtherThousandsDeep) }
+
+func foldersInEachOtherThousandsDeep(t *testing.T) {
 	tr := fstree.New(t)
 	path := "it"
 	for i := range 1500 {
@@ -312,13 +343,22 @@ func TestFoldersInEachOtherThousandsDeep(t *testing.T) {
 		}
 	}
 	tr.Dir(path)
-	open := openFiles(t)
+	open, most := openFiles(t), 0
 	l := &log{}
+	l.on = func(string) {
+		// Now and then: on the way down and on the way back.
+		if len(l.gone)%50 == 0 {
+			most = max(most, openFiles(t))
+		}
+	}
 	if !aim(t, tr.Path, "it").Delete(t.Context(), l.watcher()) || len(l.gone) != 1+1500+150 {
 		t.Errorf("%d gone, left %v", len(l.gone), l.left)
 	}
 	if n := openFiles(t); n > open+1 {
 		t.Errorf("%d files open, %d before", n, open)
+	}
+	if most > open+openLevels+10 {
+		t.Errorf("%d files open meanwhile, %d before", most, open)
 	}
 }
 
@@ -333,40 +373,69 @@ func openFiles(t *testing.T) int {
 }
 
 // TestAMovedFolderDeepDownEndsIt moves a folder while those far below it are deleted, so that
-// the way back up is another one.
-func TestAMovedFolderDeepDownEndsIt(t *testing.T) {
-	tr := fstree.New(t)
-	tr.File("other/keep", 1)
-	path := "it"
-	for range 3 * openLevels {
-		path += "/d"
-	}
-	tr.Dir(path)
-	// One whose folder above is closed by then, while it is open itself.
-	from := "it" + strings.Repeat("/d", 2*openLevels)
-	done := false
-	l := &log{on: func(string) {
-		if !done {
-			done = true
-			must(t, os.Rename(filepath.Join(tr.Path, from), filepath.Join(tr.Path, "other/d")))
+// it is not found from the target any more. A version that went up by ".." came out of the
+// target here once its one check was switched off.
+func TestAMovedFolderDeepDownEndsIt(t *testing.T) { both(t, aMovedFolderDeepDownEndsIt) }
+
+func aMovedFolderDeepDownEndsIt(t *testing.T) {
+	for _, another := range []bool{false, true} {
+		tr := fstree.New(t)
+		tr.File("other/keep", 1)
+		path := "it"
+		for range 3 * openLevels {
+			path += "/d"
 		}
-	}}
-	if aim(t, tr.Path, "it").Delete(t.Context(), l.watcher()) {
-		t.Error("all of it was said to be gone")
-	}
-	if len(l.left) != 1 || !slices.ContainsFunc(slices.Collect(maps.Values(l.left)), func(err error) bool { return err == ErrMoved }) {
-		t.Errorf("left %v", l.left)
-	}
-	if _, err := os.Lstat(filepath.Join(tr.Path, "other/keep")); err != nil {
-		t.Error(err)
+		tr.Dir(path)
+		// One that is closed by then, while those below it are open.
+		from := "it" + strings.Repeat("/d", openLevels)
+		done := false
+		l := &log{on: func(string) {
+			if done {
+				return
+			}
+			done = true
+			if err := os.Rename(filepath.Join(tr.Path, from), filepath.Join(tr.Path, "other/d")); err != nil {
+				t.Error(err)
+			}
+			// Another folder has its name by then, and is not taken for it.
+			if another {
+				tr.File(from+strings.Repeat("/d", openLevels)+"/new", 1)
+			}
+		}}
+		target := aim(t, tr.Path, "it")
+		if target.Delete(t.Context(), l.watcher()) {
+			t.Error("all of it was said to be gone")
+		}
+		moved := 0
+		for path, err := range l.left {
+			switch {
+			case err == ErrMoved:
+				moved++
+			// The kernel lets nothing go that is not in the target any more.
+			case err == syscall.EACCES && !target.bare:
+			default:
+				t.Errorf("left %s: %v", path, err)
+			}
+		}
+		if moved != 1 {
+			t.Errorf("another %v: left %v", another, l.left)
+		}
+		if _, err := os.Lstat(filepath.Join(tr.Path, "other/keep")); err != nil {
+			t.Error(err)
+		}
+		if _, err := os.Lstat(filepath.Join(tr.Path, from, strings.Repeat("d/", openLevels), "new")); another && err != nil {
+			t.Error(err)
+		}
 	}
 }
 
 // TestAStopLeavesTheRest ends a deletion in its middle.
-func TestAStopLeavesTheRest(t *testing.T) {
+func TestAStopLeavesTheRest(t *testing.T) { both(t, aStopLeavesTheRest) }
+
+func aStopLeavesTheRest(t *testing.T) {
 	tr := fstree.New(t)
 	for i := range 3000 {
-		tr.File(fmt.Sprintf("it/%d/%d", i%7, i), 1)
+		tr.File(fmt.Sprintf("it/%d/a/b/%d", i%7, i), 1)
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	l := &log{}
@@ -375,38 +444,48 @@ func TestAStopLeavesTheRest(t *testing.T) {
 			stop()
 		}
 	}
-	target := aim(t, tr.Path, "it")
+	target, open := aim(t, tr.Path, "it"), openFiles(t)
+	defer func() {
+		if n := openFiles(t); n > open+1 {
+			t.Errorf("%d files open, %d before", n, open)
+		}
+	}()
 	if target.Delete(ctx, l.watcher()) || len(l.gone) != 100 || len(l.left) != 0 {
 		t.Errorf("%d gone, left %v", len(l.gone), l.left)
 	}
-	if n := len(everything(t, filepath.Join(tr.Path, "it"))); n != 1+7+3000-100 {
+	if n := len(everything(t, filepath.Join(tr.Path, "it"))); n != 1+7*3+3000-100 {
 		t.Errorf("%d names are there", n)
 	}
 	// Told before it began, it deletes nothing; told to go on, the rest.
 	if target.Delete(ctx, l.watcher()) || len(l.gone) != 100 {
 		t.Errorf("after the stop %d gone", len(l.gone))
 	}
-	if !target.Delete(t.Context(), l.watcher()) || len(l.gone) != 1+7+3000 {
+	if !target.Delete(t.Context(), l.watcher()) || len(l.gone) != 1+7*3+3000 {
 		t.Errorf("%d gone, left %v", len(l.gone), l.left)
 	}
 }
 
 // TestWhatComesInMeanwhileGoesAsWell makes files in a folder while it is emptied: a few, and
 // one for each that goes.
-func TestWhatComesInMeanwhileGoesAsWell(t *testing.T) {
-	for _, forever := range []bool{false, true} {
-		tr := fstree.New(t)
-		tr.File("it/sub/first", 1)
-		made := 0
-		l := &log{on: func(path string) {
-			if strings.HasPrefix(path, "sub/") && (forever || made < 3) {
-				made++
-				tr.File(fmt.Sprint("it/sub/new", made), 1)
+func TestWhatComesInMeanwhileGoesAsWell(t *testing.T) { both(t, whatComesInMeanwhileGoesAsWell) }
+
+func whatComesInMeanwhileGoesAsWell(t *testing.T) {
+	// Right in the target, and in a folder of it.
+	for _, in := range []string{"", "sub"} {
+		for _, forever := range []bool{false, true} {
+			tr := fstree.New(t)
+			tr.File(filepath.Join("it", in, "first"), 1)
+			made := 0
+			l := &log{on: func(path string) {
+				if filepath.Dir("/"+path) == "/"+in && path != "" && (forever || made < 3) {
+					made++
+					tr.File(filepath.Join("it", in, fmt.Sprint("new", made)), 1)
+				}
+			}}
+			whole := aim(t, tr.Path, "it").Delete(t.Context(), l.watcher())
+			if whole == forever || forever && l.left[in] != ErrFilling || !forever && len(l.left) != 0 || made == 0 {
+				t.Errorf("in %q, forever %v: whole %v, left %v", in, forever, whole, l.left)
 			}
-		}}
-		whole := aim(t, tr.Path, "it").Delete(t.Context(), l.watcher())
-		if whole == forever || forever && l.left["sub"] != ErrFilling || !forever && len(l.left) != 0 {
-			t.Errorf("forever %v: whole %v, left %v", forever, whole, l.left)
 		}
 	}
 }
@@ -428,7 +507,9 @@ func TestALargeFolderIsEmptied(t *testing.T) {
 
 // TestWhatIsMountedStays mounts another filesystem, a folder of the same one and a file in
 // the folder to delete, and tries the places themselves.
-func TestWhatIsMountedStays(t *testing.T) {
+func TestWhatIsMountedStays(t *testing.T) { both(t, whatIsMountedStays) }
+
+func whatIsMountedStays(t *testing.T) {
 	if !apart.Mounter(t) {
 		return
 	}
@@ -460,8 +541,20 @@ func TestWhatIsMountedStays(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	// Nor does the kernel open them, where it is asked to.
+	target := aim(t, tr.Path, "it")
+	if d := (deletion{Target: target, r: asker()}); !target.bare {
+		deep, err := syscall.Open(filepath.Join(tr.Path, "it/deep"), syscall.O_RDONLY, 0)
+		must(t, err)
+		defer syscall.Close(deep)
+		for _, name := range []string{"bind", "other"} {
+			if _, err := d.step(deep, name); err != ErrMounted {
+				t.Errorf("a step to %s: %v", name, err)
+			}
+		}
+	}
 	l := &log{}
-	if aim(t, tr.Path, "it").Delete(t.Context(), l.watcher()) {
+	if target.Delete(t.Context(), l.watcher()) {
 		t.Error("all of it was said to be gone")
 	}
 	if l.left["deep/bind"] != ErrMounted || l.left["deep/other"] != ErrMounted || l.left["deep/hosts"] != syscall.EBUSY || len(l.left) != 3 {
@@ -484,6 +577,28 @@ func TestWhatIsMountedStays(t *testing.T) {
 	}
 }
 
+// TestASubvolumeStays has a subvolume of a Btrfs disk in the folder to delete. It is mounted
+// nowhere, and a filesystem of its own all the same. Making one takes a disk and root, so CI
+// does it and gives the folder that has the subvolume "in".
+func TestASubvolumeStays(t *testing.T) {
+	disk := os.Getenv("DUXT_BTRFS_FOLDER")
+	if disk == "" {
+		t.Skip("DUXT_BTRFS_FOLDER has no folder with a subvolume")
+	}
+	must(t, os.WriteFile(filepath.Join(disk, "in/kept"), nil, 0o600))
+	must(t, os.WriteFile(filepath.Join(disk, "goes"), nil, 0o600))
+	if _, err := Aim(disk, []string{"in"}); err != ErrMounted {
+		t.Errorf("the subvolume itself: %v", err)
+	}
+	l := &log{}
+	if aim(t, filepath.Dir(disk), filepath.Base(disk)).Delete(t.Context(), l.watcher()) || l.left["in"] != ErrMounted || len(l.left) != 1 || len(l.gone) != 1 {
+		t.Errorf("gone %v, left %v", l.gone, l.left)
+	}
+	if _, err := os.Lstat(filepath.Join(disk, "in/kept")); err != nil {
+		t.Error(err)
+	}
+}
+
 // TestWhatMayNotBeDeletedIsToldFirst is a user who may not write everywhere.
 func TestWhatMayNotBeDeletedIsToldFirst(t *testing.T) {
 	if !apart.Stranger(t) {
@@ -502,6 +617,8 @@ func TestWhatMayNotBeDeletedIsToldFirst(t *testing.T) {
 	tr.File("it/open/file", 10)
 	tr.File("it/fixed/file", 10)
 	tr.File("it/fixed/sub/file", 10)
+	// So deep that the closed folder is read once more on the way back.
+	tr.File("it/fixed/sub"+strings.Repeat("/d", openLevels+10)+"/file", 10)
 	tr.File("it/hidden/file", 10)
 	tr.Dir("it/empty")
 	tr.Mode("it/fixed", 0o555)
@@ -513,8 +630,8 @@ func TestWhatMayNotBeDeletedIsToldFirst(t *testing.T) {
 		t.Error("all of it was said to be gone")
 	}
 	want := map[string]error{"fixed/file": syscall.EACCES, "fixed/sub": syscall.EACCES, "hidden": syscall.EACCES}
-	if len(l.left) != len(want) {
-		t.Errorf("left %v", l.left)
+	if len(l.left) != len(want) || len(l.twice) > 0 {
+		t.Errorf("left %v, and told again %v", l.left, l.twice)
 	}
 	for path, err := range want {
 		if l.left[path] != err {
@@ -526,6 +643,18 @@ func TestWhatMayNotBeDeletedIsToldFirst(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(tr.Path, "it/empty")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("an empty folder that is closed: %v", err)
+	}
+	// The same as what is to be deleted, and one that is not empty.
+	tr.Dir("empty")
+	tr.File("full/file", 1)
+	tr.Mode("empty", 0)
+	tr.Mode("full", 0)
+	defer tr.Mode("full", 0o755)
+	if l := (&log{}); !aim(t, tr.Path, "empty").Delete(t.Context(), l.watcher()) || len(l.gone) != 1 {
+		t.Errorf("an empty one that is closed: gone %v, left %v", l.gone, l.left)
+	}
+	if l := (&log{}); aim(t, tr.Path, "full").Delete(t.Context(), l.watcher()) || l.left[""] != syscall.EACCES {
+		t.Errorf("a closed one: gone %v, left %v", l.gone, l.left)
 	}
 }
 
@@ -589,4 +718,81 @@ func TestTheHolderIsToldWithoutLinks(t *testing.T) {
 	if p := aim(t, "/", "tmp").Path(); p != "/tmp" {
 		t.Errorf("below the root: %s", p)
 	}
+}
+
+// TestTheKernelHoldsTheLine asks the kernel for what no check in here would ask for: a way
+// up, through a link and by a path, and deletions beside the target.
+func TestTheKernelHoldsTheLine(t *testing.T) {
+	tr := fstree.New(t)
+	tr.File("beside/file", 1)
+	tr.File("it/sub/file", 1)
+	tr.File("it/file", 1)
+	tr.Symlink("../beside", "it/link")
+	target := aim(t, tr.Path, "it")
+	d := deletion{Target: target, r: asker()}
+	fd, _, err := d.enter(d.in, "it")
+	must(t, err)
+	defer syscall.Close(fd)
+	sub, _, err := d.enter(fd, "sub")
+	must(t, err)
+	defer syscall.Close(sub)
+	in, err := syscall.Open(filepath.Join(tr.Path, "beside"), syscall.O_RDONLY, 0)
+	must(t, err)
+	defer syscall.Close(in)
+	for _, c := range []struct {
+		name string
+		want error
+	}{{"..", ErrMounted}, {"../beside", ErrMounted}, {"/", ErrMounted}, {"link/file", syscall.ELOOP}, {"link", syscall.ENOTDIR}} {
+		if to, err := d.step(fd, c.name); err != c.want {
+			t.Errorf("a step to %s: %v, want %v", c.name, err, c.want)
+			syscall.Close(to)
+		}
+	}
+	// The same by the checks in here, and what is deleted by a name.
+	for _, name := range []string{"", ".", "..", "../beside", "sub/file", "/"} {
+		if _, _, err := d.enter(fd, name); err != ErrNoName {
+			t.Errorf("enter %q: %v", name, err)
+		}
+		if err := unlink(fd, name, 0); err != ErrNoName {
+			t.Errorf("unlink %q: %v", name, err)
+		}
+	}
+	if !landlocked(t) {
+		t.Skip("no Landlock")
+	}
+	// Past every check, and from a folder that was open before.
+	refused, allowed := map[string]error{}, error(nil)
+	must(t, d.confined(fd, func() {
+		refused["a file"] = syscall.Unlink(filepath.Join(tr.Path, "beside/file"))
+		refused["by an open folder"] = unlink(in, "file", 0)
+		refused["the target itself"] = syscall.Rmdir(filepath.Join(tr.Path, "it"))
+		refused["a move out"] = syscall.Rename(filepath.Join(tr.Path, "it/file"), filepath.Join(tr.Path, "beside/moved"))
+		allowed = errors.Join(unlink(sub, "file", 0), unlink(fd, "link", 0))
+	}))
+	must(t, allowed)
+	for what, err := range refused {
+		if err != syscall.EACCES && err != syscall.EXDEV {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if len(refused) != 4 {
+		t.Errorf("it did not run: %v", refused)
+	}
+	// Only that thread is held to it, and nobody after it.
+	for range 50 {
+		done := make(chan error)
+		go func() {
+			name := filepath.Join(tr.Path, "beside/again")
+			done <- errors.Join(os.WriteFile(name, nil, 0o600), os.Remove(name))
+		}()
+		must(t, <-done)
+	}
+	must(t, os.Remove(filepath.Join(tr.Path, "beside/file")))
+}
+
+// landlocked reports whether this kernel has Landlock, by asking for its version.
+func landlocked(t *testing.T) bool {
+	t.Helper()
+	n, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, 0, 0, unix.LANDLOCK_CREATE_RULESET_VERSION)
+	return errno == 0 && n > 0
 }

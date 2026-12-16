@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -29,14 +30,29 @@ func Mounter(t *testing.T) bool {
 	// Unshared and not cloned: Go then keeps the mounts from spreading to where the test
 	// was started.
 	attr := &syscall.SysProcAttr{Unshareflags: syscall.CLONE_NEWNS}
-	// Without root, a user namespace gives the right to mount in it.
-	if os.Geteuid() != 0 {
+	// Without root, a user namespace gives the right to mount in it. The root of a container
+	// has no more rights than that.
+	if os.Geteuid() != 0 || !mayMount() {
 		attr.Cloneflags = syscall.CLONE_NEWUSER
 		attr.UidMappings = []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}}
 		attr.GidMappings = []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}}
 	}
 	run(t, attr)
 	return false
+}
+
+// mayMount reports whether this process has the right to mount, by its number in the list that
+// the kernel has of its rights.
+func mayMount() bool {
+	b, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		return false
+	}
+	_, rest, _ := strings.Cut(string(b), "CapEff:")
+	line, _, _ := strings.Cut(rest, "\n")
+	rights, _ := strconv.ParseUint(strings.TrimSpace(line), 16, 64)
+	const sysAdmin = 21
+	return rights&(1<<sysAdmin) != 0
 }
 
 // Stranger returns true where the test is not root, and runs it as the user "nobody" where
