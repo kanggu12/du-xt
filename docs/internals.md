@@ -134,6 +134,16 @@ that is limited to a quarter of the scan's, as a large folder can be deleted whi
 time may be anywhere, and the size is marked `≥`. A folder that moves into one that was read before is missed, and looks
 as if it was deleted.
 
+A name can also be gone between the moment it is listed and the moment it is measured, or something else can have it by
+then, and a folder with many names is listed in several parts, so that one thing can be in two of them or in none. The
+inode number tells, which the list has beside the name. Where a name was gone or went to another one, or the list of a
+large folder changed while it was read, the names are read again, up to four times. What is there by a number that was
+not measured yet is measured under its new name, and what was measured before under another name counts once. What was
+made after the first reading is new and stays out, also when it has the number of something deleted. Of a folder with
+more than one part of names, that goes for the folders in it and for files from 1 MiB on. Some filesystems have other
+numbers in the list, such as FAT and an overlay of two filesystems. There a difference says nothing, and what was
+measured is told by its own number.
+
 ### Open files
 
 That takes a file descriptor for each folder with others waiting in it. Up to 32 fit in the table that a program starts

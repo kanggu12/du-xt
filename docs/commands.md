@@ -94,7 +94,8 @@ For programs: [`--json`, `--csv` and `--prom`](formats.md#duxt-folder).
 - A file with hard links in several folders counts in each of them. GNU du counts it in the folder that it meets first.
   The size of the folder above both is the same in duxt and du.
 - Each folder given is measured, even if it is inside another one or was given before. `-c` counts it once.
-- What is deleted during the scan is left out, and the exit code stays 0.
+- What is deleted during the scan is left out, and the exit code stays 0. What gets another name during the scan counts
+  once. GNU du leaves it out when that happens right before it is measured, with an error.
 - A folder that is mounted somewhere inside itself, as `mount --bind / /mnt/root` does, counts once, as with du. duxt
   shows the folders on the way to the mount without it. `du -s` on one of those counts it.
 - `--apparent-size` leaves out the length of folders, as du does from coreutils 9.2 on.

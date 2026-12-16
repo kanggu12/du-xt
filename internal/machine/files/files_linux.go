@@ -535,6 +535,10 @@ type Reader struct {
 	places  []int
 	answers []answer
 	helpers []Reader
+	// listing is about the folder that is read.
+	listing listing
+	// births asks for the time when a file was made as well.
+	births bool
 }
 
 // answer is what a question about one name gave. asked is set once it is there.
@@ -601,14 +605,19 @@ func (r *Reader) Read(at Place, skip Skip, each Each) (here *Folder, err error) 
 	}
 	r.top.busy.Add(1)
 	defer r.top.busy.Add(-1)
+	r.listing = listing{began: time.Now(), passed: r.listing.passed[:0], others: r.listing.others[:0]}
 	for first := true; ; first = false {
 		n, err := retry(func() (int, error) { return unix.Getdents(fd, r.buf[:]) })
-		if gone(err) || (n == 0 && err == nil) {
+		if gone(err) {
 			return here, nil
+		}
+		if err == nil && n == 0 {
+			return here, r.rest(here, skip, each)
 		}
 		if err != nil {
 			return here, err
 		}
+		r.listing.next(r, fd)
 		// A folder that goes on after a whole buffer is a large one, and the other
 		// readers may have nothing else to do.
 		if !first && r.top.opts.Readers > 1 {
@@ -747,12 +756,21 @@ func (r *Reader) name(here *Folder, d []byte, skip Skip, each Each) bool {
 
 // pass gives an answer about a name on. It returns false when each does.
 func (r *Reader) pass(here *Folder, d []byte, e tree.Entry, err error, each Each) bool {
-	name := nameOf(d)
+	name, number := nameOf(d), binary.NativeEndian.Uint64(d)
 	if gone(err) {
+		r.listing.lose(number, d[direntType] == unix.DT_DIR)
 		return true
 	}
 	if err != nil {
-		return each(tree.Entry{Name: name, Folder: d[direntType] == unix.DT_DIR}, err)
+		// It is told once, however often the names are read.
+		folder := d[direntType] == unix.DT_DIR
+		if folder {
+			r.listing.pass(number)
+		}
+		return each(tree.Entry{Name: name, Folder: folder}, err)
+	}
+	if r.twice(here, number, d[direntType] == unix.DT_DIR, &e) {
+		return true
 	}
 	e.Name = name
 	if r.top.opts.OneFilesystem && e.Dev != r.top.Entry.Dev {
@@ -786,6 +804,25 @@ func (t *Top) wanted() int {
 	return wanted
 }
 
+// wanted is what is asked about a name.
+func (r *Reader) wanted() int {
+	if r.births {
+		return r.top.wanted() | unix.STATX_BTIME
+	}
+	return r.top.wanted()
+}
+
+// bornAfter reports whether what was asked about last was made after a moment. It is false where
+// the filesystem does not record that, and for a time that is still to come, as the clock was ahead
+// then or is on the server.
+func (r *Reader) bornAfter(at time.Time) bool {
+	if r.top.noStatx || r.info.Mask&unix.STATX_BTIME == 0 {
+		return false
+	}
+	born := nanos(r.info.Btime)
+	return born > at.UnixNano() && born <= time.Now().Add(slack).UnixNano()
+}
+
 // measure asks about one name in an open folder. name is followed by a zero byte
 // in the buffer it is part of.
 func (r *Reader) measure(fd int, name []byte) error {
@@ -795,7 +832,7 @@ func (r *Reader) measure(fd int, name []byte) error {
 	// The call itself and not unix.Statx, which copies the name every time.
 	for {
 		_, _, errno := unix.Syscall6(unix.SYS_STATX, uintptr(fd), uintptr(unsafe.Pointer(&name[0])),
-			unix.AT_SYMLINK_NOFOLLOW|unix.AT_NO_AUTOMOUNT, uintptr(r.top.wanted()), uintptr(unsafe.Pointer(&r.info)), 0)
+			unix.AT_SYMLINK_NOFOLLOW|unix.AT_NO_AUTOMOUNT, uintptr(r.wanted()), uintptr(unsafe.Pointer(&r.info)), 0)
 		switch errno {
 		case 0:
 			return nil
