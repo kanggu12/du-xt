@@ -8,11 +8,11 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/kanggu12/du-xt/internal/core/ledger"
 	"github.com/kanggu12/du-xt/internal/core/tree"
 	"github.com/kanggu12/du-xt/internal/engine/now"
 	"github.com/kanggu12/du-xt/internal/engine/scan"
@@ -24,10 +24,13 @@ import (
 type mode int
 
 const (
-	modeScan mode = iota // measuring the folder
-	modeMain             // its folders
-	modeNow              // what grows the disk now
-	modeHelp             // the keys and their commands
+	modeScan    mode = iota // measuring the folder
+	modeMain                // its folders
+	modeNow                 // what grows the disk now
+	modeHelp                // the keys and their commands
+	modeReview              // what is marked, before it is deleted
+	modeDelete              // deleting it
+	modeDeleted             // how that went
 )
 
 // sortBy is the order of the table.
@@ -104,9 +107,10 @@ type model struct {
 	// screen left open an hour ago says little with a ".".
 	top, shown string
 	// scanning is set while a scan runs, with its progress, its start and a
-	// way to stop it.
+	// way to stop it. started is the start of the one that is shown.
 	scanning bool
 	progress *scan.Progress
+	began    time.Time
 	started  time.Time
 	stop     context.CancelFunc
 	res      *scan.Result
@@ -117,8 +121,16 @@ type model struct {
 	// stack are the folders opened, from the top. sel and off are the selected
 	// row and the first row shown of each.
 	stack    []tree.ID
-	sel, off map[tree.ID]int
+	sel, off map[place]int
 	order    sortBy
+	// inFiles is set when the files right in the last of them are open, one in each row.
+	inFiles bool
+	// readOnly takes the keys away that delete. marks are the entries to be deleted, del
+	// is the review of them and what came of it, and gone what was deleted since the scan.
+	readOnly bool
+	marks    []mark
+	del      deletion
+	gone     []string
 	// disk is the filesystem, and samples how full it was lately.
 	disk    mounts.Disk
 	diskOK  bool
@@ -150,6 +162,8 @@ type model struct {
 type Options struct {
 	// Theme is "dark", "light", or "" to ask the terminal.
 	Theme string
+	// ReadOnly is a screen that deletes nothing.
+	ReadOnly bool
 }
 
 // newModel is the screen before anything is read.
@@ -159,13 +173,14 @@ func newModel(ctx context.Context, b Backend, top string) model {
 		shown = abs
 	}
 	return model{b: b, ctx: ctx, th: NewTheme(true), width: 120, height: 32, top: top, shown: shown,
-		sel: map[tree.ID]int{}, off: map[tree.ID]int{}, cache: &rowCache{}}
+		sel: map[place]int{}, off: map[place]int{}, cache: &rowCache{}}
 }
 
 // Run opens the screen on a folder. complete says whether the last scan it
 // showed measured all of the folder, as the exit code of a command does.
 func Run(ctx context.Context, b Backend, top string, o Options) (complete bool, err error) {
 	m := newModel(ctx, b, top)
+	m.readOnly = o.ReadOnly
 	if o.Theme == "dark" || o.Theme == "light" {
 		m.th, m.themeFixed = NewTheme(o.Theme == "dark"), true
 	}
@@ -197,15 +212,23 @@ func moments(at time.Time) []int64 {
 func sinceAt(i int) int { return len(periods) - 1 - i }
 
 // measure scans the folder in the background. The model keeps the progress
-// and the way to stop it, so it is called on a model that is then kept.
-func (m *model) measure() tea.Cmd {
+// and the way to stop it, so it is called on a model that is then kept. A quiet
+// scan leaves the table of the one before it on the screen.
+func (m *model) measure(quiet bool) tea.Cmd {
+	// What one that still runs finds is not waited for.
+	if m.scanning {
+		m.stop()
+	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	p := &scan.Progress{}
-	m.scanning, m.progress, m.stop, m.mode = true, p, cancel, modeScan
-	m.started = m.b.Now()
+	m.scanning, m.progress, m.stop = true, p, cancel
+	if !quiet {
+		m.mode = modeScan
+	}
+	m.began = m.b.Now()
 	m.scans++
 	// The moments of growth count back from the start of the scan.
-	b, top, since, n := m.b, m.top, moments(m.started), m.scans
+	b, top, since, n := m.b, m.top, moments(m.began), m.scans
 	return func() tea.Msg {
 		r, err := b.Scan(ctx, top, scan.Options{Since: since}, p)
 		cancel()
@@ -274,26 +297,30 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // askFiles asks for the largest files right in the open folder, once, when their row is
-// selected.
+// selected or they are open.
 func (m model) askFiles() tea.Cmd {
 	if m.mode != modeMain || m.res == nil || m.cache == nil {
 		return nil
 	}
+	// This makes the cache of a new scan.
 	r, ok := m.selected()
-	if !ok || !r.files {
+	if !m.inFiles && (!ok || !r.files) {
 		return nil
 	}
-	if _, asked := m.cache.files[r.id]; asked {
+	dir := m.dir()
+	if _, asked := m.cache.files[dir]; asked {
 		return nil
 	}
-	m.cache.files[r.id] = nil
-	b, ctx, res := m.b, m.ctx, m.res
-	path := scan.Join(m.res.Path, strings.Join(m.openNames(), "/"))
+	m.cache.files[dir] = nil
+	b, ctx, res, path := m.b, m.ctx, m.res, m.folderPath(dir)
 	return func() tea.Msg {
-		list, err := b.Files(ctx, path, mostGrown)
-		return filesMsg{res, r.id, list, err}
+		list, err := b.Files(ctx, path, mostFiles)
+		return filesMsg{res, dir, list, err}
 	}
 }
+
+// mostFiles is how many files of a folder are listed by name.
+const mostFiles = 1000
 
 // update is Update without the files.
 func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -306,21 +333,34 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case startMsg:
 		// The command changes m, so it is made before m is returned.
-		cmd := m.measure()
+		cmd := m.measure(false)
 		return m, cmd
+	case plannedMsg:
+		return m.planned(msg), nil
+	case deletedMsg:
+		return m.deleted(msg), nil
 	case scannedMsg:
 		if msg.scan != m.scans {
 			return m, nil
 		}
 		open, selected := m.way()
-		m.scanning, m.res, m.err = false, msg.r, msg.err
+		inFiles, file := m.inFiles, m.sel[place{m.dir(), true}]
+		m.scanning, m.res, m.err, m.started = false, msg.r, msg.err, m.began
+		// What was deleted is not in it any more.
+		m.gone = nil
 		if m.mode == modeScan {
 			m.mode = modeMain
 		}
 		// A new tree has new folders: the places in the old one mean nothing,
 		// and the names still do.
-		m.stack, m.sel, m.off = []tree.ID{tree.Top}, map[tree.ID]int{}, map[tree.ID]int{}
+		m.stack, m.sel, m.off, m.inFiles = []tree.ID{tree.Top}, map[place]int{}, map[place]int{}, false
 		m.follow(open, selected)
+		if inFiles && len(m.stack) == len(open)+1 {
+			// The files are read again after this, and the row stays.
+			m.openFiles()
+			m.sel[m.at()] = file
+		}
+		m.refreshMarks()
 	case diskMsg:
 		m.disk, m.diskOK = msg.d, msg.err == nil
 		// The command changes m, so it is made before m is returned.
@@ -353,12 +393,16 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case filesMsg:
 		if msg.res == m.res {
 			m.cache.files[msg.dir] = &msg
+			delete(m.cache.listed, msg.dir)
+			if m.inFiles && msg.dir == m.dir() {
+				m.move(0, len(m.rows()))
+			}
 		}
 	case tickMsg:
 		m.ticks++
-		cmds := []tea.Cmd{tick(m.scanning)}
+		cmds := []tea.Cmd{tick(m.busy())}
 		// The disk is read once a second, on the slow ticks.
-		if !m.scanning || m.ticks%8 == 0 {
+		if !m.busy() || m.ticks%8 == 0 {
 			cmds = append(cmds, m.readUsage())
 		}
 		return m, tea.Batch(cmds...)
@@ -375,6 +419,12 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	switch m.mode {
+	case modeReview:
+		return m.reviewKey(k)
+	case modeDelete:
+		return m.deleteKey(k)
+	case modeDeleted:
+		return m.deletedKey(k)
 	case modeScan:
 		switch k {
 		case "esc":
@@ -431,7 +481,6 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	rows := m.rows()
-	dir := m.dir()
 	switch k {
 	case "q":
 		m.end()
@@ -449,12 +498,24 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 	case "end", "G":
 		m.move(len(rows), len(rows))
 	case "right", "enter", "l":
-		if r, ok := m.selected(); ok && !r.files && m.res != nil {
+		if r, ok := m.selected(); ok && r.files {
+			m.openFiles()
+		} else if ok && !r.file {
 			m.stack = append(m.stack, r.id)
 		}
 	case "left", "backspace", "h":
-		if len(m.stack) > 1 {
+		if m.inFiles {
+			m.inFiles = false
+		} else if len(m.stack) > 1 {
 			m.stack = m.stack[:len(m.stack)-1]
+		}
+	case "d":
+		m.toggle()
+	case "c":
+		if len(m.marks) > 0 && !m.readOnly {
+			// The command changes m, so it is made before m is returned.
+			cmd := m.review()
+			return m, cmd
 		}
 	case "s":
 		// Nothing is sorted on a screen with an error.
@@ -462,13 +523,13 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.order = (m.order + 1) % 3
-		m.sel[dir], m.off[dir] = 0, 0
+		m.sel[m.at()], m.off[m.at()] = 0, 0
 		// Each folder above keeps the one opened from it selected, wherever
 		// the new order puts it.
 		for i, id := range m.stack[:len(m.stack)-1] {
 			for j, r := range m.rowsOf(id) {
 				if !r.files && r.id == m.stack[i+1] {
-					m.sel[id] = j
+					m.sel[place{id, false}] = j
 				}
 			}
 		}
@@ -482,7 +543,7 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 	case "r":
 		if !m.scanning {
 			// The command changes m, so it is made before m is returned.
-			cmd := m.measure()
+			cmd := m.measure(false)
 			return m, cmd
 		}
 	}
@@ -518,7 +579,7 @@ func (m model) way() (open []string, selected string) {
 	for _, id := range m.stack[1:] {
 		open = append(open, string(m.res.Tree.Name(id)))
 	}
-	if r, ok := m.selected(); ok && !r.files {
+	if r, ok := m.selected(); ok && !r.files && !r.file {
 		selected = r.name
 	}
 	return open, selected
@@ -534,7 +595,7 @@ func (m *model) follow(open []string, selected string) {
 		if at < 0 {
 			return row{}, false
 		}
-		m.sel[m.dir()] = at
+		m.sel[m.at()] = at
 		return rows[at], true
 	}
 	for _, name := range open {
@@ -557,6 +618,23 @@ func (m model) end() {
 	}
 }
 
+// place is a table: the folders in a folder, or the files right in it.
+type place struct {
+	dir   tree.ID
+	files bool
+}
+
+// at is the table open.
+func (m model) at() place { return place{m.dir(), m.inFiles} }
+
+// openFiles opens the files right in the open folder, and selects their row in it, for the
+// way back.
+func (m *model) openFiles() {
+	if i := slices.IndexFunc(m.rowsOf(m.dir()), func(r row) bool { return r.files }); i >= 0 {
+		m.sel[place{m.dir(), false}], m.inFiles = i, true
+	}
+}
+
 // dir is the folder open.
 func (m model) dir() tree.ID {
 	if len(m.stack) == 0 {
@@ -567,24 +645,25 @@ func (m model) dir() tree.ID {
 
 // move moves the selection by n rows, and the rows shown with it.
 func (m *model) move(n, count int) {
-	dir := m.dir()
-	sel := min(max(m.sel[dir]+n, 0), max(count-1, 0))
-	m.sel[dir] = sel
-	off, h := m.off[dir], m.tableRows()
+	at := m.at()
+	sel := min(max(m.sel[at]+n, 0), max(count-1, 0))
+	m.sel[at] = sel
+	off, h := m.off[at], m.tableRows()
 	switch {
 	case sel < off:
 		off = sel
 	case sel >= off+h:
 		off = sel - h + 1
 	}
-	m.off[dir] = max(off, 0)
+	m.off[at] = max(off, 0)
 }
 
 // row is one line of the table: a folder, or the files directly in the open
-// folder.
+// folder. Where those are open, it is one of them, and id the folder that has it.
 type row struct {
 	id    tree.ID
 	files bool
+	file  bool
 	name  string
 	sizes tree.Sizes
 	// grew is its growth in each period.
@@ -601,6 +680,14 @@ type rowCache struct {
 	// files are the largest files right in a folder, which the scan only adds up.
 	// They are asked for when their row is selected, and nil until they are there.
 	files map[tree.ID]*filesMsg
+	// listed are the rows of those files, in one order.
+	listed map[tree.ID]listing
+}
+
+// listing is the rows of the files of a folder.
+type listing struct {
+	order sortBy
+	rows  []row
 }
 
 // rowsKey is one folder in one order.
@@ -609,8 +696,56 @@ type rowsKey struct {
 	order sortBy
 }
 
-// rows are the open folder's folders, in the order asked for, and its files.
-func (m model) rows() []row { return m.rowsOf(m.dir()) }
+// rows are the open folder's folders, in the order asked for, and its files as one row, or
+// those files where they are open.
+func (m model) rows() []row {
+	if m.inFiles {
+		return m.fileRows(m.dir())
+	}
+	return m.rowsOf(m.dir())
+}
+
+// fileRows are the files right in a folder, or none until they were read.
+func (m model) fileRows(dir tree.ID) []row {
+	if m.res == nil || m.cache == nil {
+		return nil
+	}
+	// Another scan has other folders under the same IDs.
+	m.rowsOf(dir)
+	got := m.cache.files[dir]
+	if got == nil {
+		return nil
+	}
+	if l, ok := m.cache.listed[dir]; ok && l.order == m.order {
+		return l.rows
+	}
+	list := make([]row, 0, len(got.list))
+	at := m.folderPath(dir)
+	for _, f := range got.list {
+		if len(m.gone) > 0 && m.isGone(scan.Join(at, f.Name)) {
+			continue
+		}
+		r := row{id: dir, file: true, name: f.Name, grew: make([]tree.Growth, len(periods))}
+		r.sizes = tree.Sizes{Disk: ledger.Exactly(f.Disk), Apparent: ledger.Exactly(f.Length), Freed: ledger.Exactly(f.Disk), Inodes: ledger.Exactly(1)}
+		// With another name somewhere the space stays.
+		if f.Links > 1 {
+			r.sizes.Freed = ledger.Exactly(0)
+		}
+		for i, p := range periods {
+			since := m.started.Add(-p)
+			switch {
+			case f.Born.After(since):
+				r.grew[i].New = ledger.Exactly(f.Disk)
+			case f.Written.After(since):
+				r.grew[i].Written = ledger.Exactly(f.Disk)
+			}
+		}
+		list = append(list, r)
+	}
+	m.inOrder(list)
+	m.cache.listed[dir] = listing{m.order, list}
+	return list
+}
 
 // rowsOf are a folder's rows, from the cache when it has them: a tree does
 // not change after its scan, so they only change with the order.
@@ -624,7 +759,7 @@ func (m model) rowsOf(dir tree.ID) []row {
 	}
 	// Another scan has other folders under the same IDs.
 	if c.res != m.res {
-		*c = rowCache{m.res, map[rowsKey][]row{}, map[tree.ID][]grownRow{}, map[tree.ID][]tree.ID{}, map[tree.ID]*filesMsg{}}
+		*c = rowCache{m.res, map[rowsKey][]row{}, map[tree.ID][]grownRow{}, map[tree.ID][]tree.ID{}, map[tree.ID]*filesMsg{}, map[tree.ID]listing{}}
 	}
 	k := rowsKey{dir, m.order}
 	if r, ok := c.rows[k]; ok {
@@ -640,8 +775,16 @@ func (m model) sorted(dir tree.ID) []row {
 	t := m.res.Tree
 	first, n := t.Children(dir)
 	list := make([]row, 0, n+1)
+	at := ""
+	if len(m.gone) > 0 {
+		at = m.folderPath(dir)
+	}
 	for i := range n {
 		id := first + tree.ID(i)
+		// Deleted since the scan.
+		if at != "" && m.isGone(scan.Join(at, string(t.Name(id)))) {
+			continue
+		}
 		list = append(list, row{id: id, name: string(t.Name(id)), sizes: t.Sizes(id), grew: growth(t, id)})
 	}
 	// The files right in it are one row, when it has any.
@@ -652,6 +795,12 @@ func (m model) sorted(dir tree.ID) []row {
 		}
 		list = append(list, row{id: dir, files: true, sizes: own, grew: g})
 	}
+	m.inOrder(list)
+	return list
+}
+
+// inOrder sorts rows in the order asked for.
+func (m model) inOrder(list []row) {
 	slices.SortFunc(list, func(a, b row) int {
 		switch m.order {
 		case byNew:
@@ -676,7 +825,6 @@ func (m model) sorted(dir tree.ID) []row {
 		}
 		return cmp.Or(cmp.Compare(least(b.sizes.Disk), least(a.sizes.Disk)), cmp.Compare(a.name, b.name))
 	})
-	return list
 }
 
 // growth is a folder's growth since each of periods.
@@ -694,7 +842,7 @@ func (m model) selected() (row, bool) {
 	if len(rows) == 0 {
 		return row{}, false
 	}
-	return rows[min(m.sel[m.dir()], len(rows)-1)], true
+	return rows[min(m.sel[m.at()], len(rows)-1)], true
 }
 
 // rate is how fast the disk filled in the last ten seconds, in bytes a second, and

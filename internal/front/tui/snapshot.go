@@ -16,7 +16,7 @@ func Snapshot(b Backend, top string, w, h int, dark bool, keys []string) (string
 	m.width, m.height, m.th = w, h, NewTheme(dark)
 	// measure, look and readUsage change the model they are called on, so
 	// each is called before the model is handed to step.
-	cmd := m.measure()
+	cmd := m.measure(false)
 	m = step(m, cmd)
 	m = step(m, m.findDisk())
 	// step leaves the read the disk asks for untaken: the reads below are
@@ -48,17 +48,24 @@ func Snapshot(b Backend, top string, w, h int, dark bool, keys []string) (string
 		if m.mode == modeNow && m.watch == nil {
 			m = step(m, cmd)
 		}
-		// A scan again is measured before the next key.
-		if m.scanning {
+		// A scan again is measured before the next key, and so are the review of what is
+		// marked and the deletion.
+		if m.busy() {
 			m = step(m, cmd)
 		}
+		m = withFiles(m)
 	}
-	// The files of a row come a moment after it is selected, and a frame waits for them.
-	if r, ok := m.selected(); ok && r.files && m.mode == modeMain {
-		delete(m.cache.files, r.id)
+	return withFiles(m).View().Content, nil
+}
+
+// withFiles waits for the files of the open folder, where their row is selected or they are open:
+// they come a moment after that.
+func withFiles(m model) model {
+	if r, ok := m.selected(); m.mode == modeMain && (m.inFiles || ok && r.files) && m.cache.files[m.dir()] == nil {
+		delete(m.cache.files, m.dir())
 		m = step(m, m.askFiles())
 	}
-	return m.View().Content, nil
+	return m
 }
 
 // step runs a command and gives its message to the model, once: what the

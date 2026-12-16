@@ -48,6 +48,12 @@ func (m model) View() tea.View {
 		body = m.nowView()
 	case m.mode == modeHelp:
 		body = m.helpView()
+	case m.mode == modeReview:
+		body = m.reviewView()
+	case m.mode == modeDelete:
+		body = m.deleteView()
+	case m.mode == modeDeleted:
+		body = m.deletedView()
 	default:
 		body = m.mainView()
 	}
@@ -125,6 +131,8 @@ func (m model) where() string {
 		return i18n.T("tui.key.now")
 	case modeHelp:
 		return i18n.T("tui.key.help")
+	case modeReview, modeDelete, modeDeleted:
+		return i18n.T("tui.delete")
 	}
 	return ""
 }
@@ -136,7 +144,7 @@ func (m model) header() string {
 	sep := Fg(t.Faint).Render("  ·  ")
 	name := t.Chip("duxt") + " " + Fg(t.Ink).Render(version.Short())
 	spin := ""
-	if m.scanning || m.mode == modeNow && m.watchErr == nil {
+	if m.busy() || m.mode == modeNow && m.watchErr == nil {
 		// Braille dots turn: a turning circle would echo the chip.
 		spin = " " + Fg(t.Muted).Render(string(spinner[m.ticks%len(spinner)]))
 	}
@@ -179,6 +187,11 @@ func (m model) header() string {
 		return line(n, right)
 	}
 	return line(max(room(nil), 1), nil)
+}
+
+// busy reports whether something runs whose end changes the screen.
+func (m model) busy() bool {
+	return m.scanning || m.mode == modeDelete || m.mode == modeReview && m.del.plan == nil && m.del.err == nil
 }
 
 // leastPlace is the room that a cut path has at least beside the right side.
@@ -268,6 +281,9 @@ func (m model) mainView() string {
 				status = " " + Fg(t.Warn).Render(note) + Fg(t.Faint).Render("  ·  ") + style.Render(text)
 			}
 		}
+		if len(m.marks) > 0 {
+			status = m.markedLine()
+		}
 		return m.page(left, status, m.keys())
 	}
 	// The right pane keeps a cell at the edge, as the header and its rule.
@@ -285,6 +301,9 @@ func (m model) mainView() string {
 		}
 		body[i] = " " + fit(l, lw) + "  " + m.paneRule() + " " + r
 	}
+	if len(m.marks) > 0 {
+		return m.page(body, m.markedLine(), m.keys())
+	}
 	return m.page(body, m.statusLine(), m.keys())
 }
 
@@ -294,7 +313,7 @@ func (m model) tableRows() int {
 	// The table takes what it needs, up to two thirds of the pane when the
 	// list of growth under it has something to say.
 	most := m.bodyHeight() - 1
-	if len(m.grown(m.dir(), 1)) > 0 && m.bodyHeight() >= 16 {
+	if !m.inFiles && len(m.grown(m.dir(), 1)) > 0 && m.bodyHeight() >= 16 {
 		most = m.bodyHeight()*2/3 - 1
 	}
 	// More rows than fit leave a line for "... and N more".
@@ -344,24 +363,40 @@ func (m model) leftPane(w, h int) []string {
 		}
 		return lipgloss.NewStyle().Foreground(t.Ink).Bold(true).Render(text) + Fg(t.Ink).Render("↓")
 	}
-	lines := []string{"  " + title(fitRight(i18n.T("col.disk"), c.size), byDisk) + " " + title(fitRight(i18n.T("tui.col.new"), c.size), byNew) + " " + bar + title(i18n.T("col.name"), byName)}
+	name := i18n.T("col.name")
+	if m.inFiles {
+		name = i18n.T("tui.col.file")
+	}
+	lines := []string{"  " + title(fitRight(i18n.T("col.disk"), c.size), byDisk) + " " + title(fitRight(i18n.T("tui.col.new"), c.size), byNew) + " " + bar + title(name, byName)}
+	if len(rows) == 0 && m.inFiles {
+		return append(lines, m.noFiles(dir, w)...)
+	}
 	if len(rows) == 0 {
 		return append(lines, m.nothing(dir, w)...)
 	}
 	shown := m.tableRows()
-	off := min(m.off[dir], max(len(rows)-shown, 0))
-	// A screen made smaller can leave the selection below the rows shown.
-	sel := m.sel[dir]
+	off := min(m.off[m.at()], max(len(rows)-shown, 0))
+	// A screen made smaller can leave the selection below the rows shown, and a folder
+	// that was deleted below the last one.
+	sel := min(m.sel[m.at()], len(rows)-1)
 	off = max(min(max(off, sel-shown+1), sel), 0)
 	for i := off; i < min(off+shown, len(rows)); i++ {
 		r := rows[i]
 		line := m.tableRow(r, c, whole)
-		if i == m.sel[dir] {
-			line = highlight(Fg(t.Mark).Render("▌")+line[1:], t.Selected, w)
+		sign := m.sign(r)
+		if i == sel {
+			line = highlight(Fg(t.Mark).Render("▌")+sign+line[2:], t.Selected, w)
+		} else {
+			line = " " + sign + line[2:]
 		}
 		lines = append(lines, line)
 	}
-	if more := len(rows) - off - shown; more > 0 {
+	more := len(rows) - off - shown
+	if m.inFiles {
+		// Those that were not listed by name are more as well.
+		more = max(int(least(m.res.Tree.Files(dir).Inodes))-m.goneFiles(dir)-off-shown, more)
+	}
+	if more > 0 {
 		lines = append(lines, "  "+Fg(t.Muted).Render(i18n.TN("tui.more", more, report.Count(int64(more)))))
 	}
 	// Under the table, where it grew, to the depth one folder holds it, with the
@@ -374,7 +409,7 @@ func (m model) leftPane(w, h int) []string {
 				return append(append(lines, ""), list...)
 			}
 		}
-		if grown := m.grown(dir, room); len(grown) > 0 {
+		if grown := m.grown(dir, room); len(grown) > 0 && !m.inFiles {
 			lines = append(lines, "", "  "+Fg(t.Muted).Render(fitRight(i18n.T("tui.written"), c.size))+"  "+Fg(t.Muted).Render(fitRight(i18n.T("tui.new"), c.size))+"  "+head.Render(i18n.T("tui.new-day")))
 			for _, g := range grown {
 				lines = append(lines, "  "+m.written(g.written, c.size)+"  "+m.made(g.made, c.size)+"  "+report.Middle(visible.Text(g.path), w-2*c.size-6))
@@ -428,6 +463,33 @@ func (m model) nothing(dir tree.ID, w int) []string {
 	return []string{"", "  " + Fg(t.Muted).Render(fit(i18n.T("tui.empty"), w-2))}
 }
 
+// noFiles is what stands in the place of the files of a folder that were not read yet, or
+// could not be.
+func (m model) noFiles(dir tree.ID, w int) []string {
+	t := m.th
+	switch got := m.cache.files[dir]; {
+	case got == nil:
+		return []string{"", "  " + Fg(t.Muted).Render(fit("...", w-2))}
+	case got.err != nil:
+		return []string{"", "  " + Fg(t.Warn).Render(fit(i18n.T("tui.refused", visible.Text(reason(got.err))), w-2))}
+	}
+	return []string{"", "  " + Fg(t.Muted).Render(fit(i18n.T("tui.empty"), w-2))}
+}
+
+// goneFiles is how many of the listed files of a folder were deleted since the scan.
+func (m model) goneFiles(dir tree.ID) (n int) {
+	if len(m.gone) == 0 || m.cache.files[dir] == nil {
+		return 0
+	}
+	at := m.folderPath(dir)
+	for _, f := range m.cache.files[dir].list {
+		if m.isGone(scan.Join(at, f.Name)) {
+			n++
+		}
+	}
+	return n
+}
+
 // refused is why a folder could not be read at all. ok is false when it was.
 func (m model) refused(dir tree.ID) (why string, ok bool) {
 	if m.res == nil || m.res.Tree.Why(dir)&ledger.Unreadable == 0 {
@@ -471,7 +533,11 @@ func (m model) tableRow(r row, c columns, whole int64) string {
 	if c.bar > 0 {
 		bar = t.Bar(c.bar, whole, Part{least(r.sizes.Disk) - min(made, least(r.sizes.Disk)), t.Muted}, Part{min(made, least(r.sizes.Disk)), t.Mark}) + " "
 	}
-	name := Fg(t.Ink).Render(fit(report.Middle(visible.Text(r.name)+"/", c.name), c.name))
+	shown := visible.Text(r.name)
+	if !r.file {
+		shown += "/"
+	}
+	name := Fg(t.Ink).Render(fit(report.Middle(shown, c.name), c.name))
 	if r.files {
 		n := least(r.sizes.Inodes)
 		name = Fg(t.Muted).Render(fit(i18n.TN("tui.files", int(n), report.Count(n)), c.name))
@@ -509,14 +575,20 @@ func (m model) grown(dir tree.ID, n int) []grownRow {
 	rows := largest(m.rowsOf(dir), max(n, mostGrown), less, func(r row) bool {
 		return !r.files && least(r.grew[day].New)+least(r.grew[day].Written) > 0
 	})
-	list := make([]grownRow, len(rows))
-	for i, r := range rows {
+	list := make([]grownRow, 0, len(rows))
+	for _, r := range rows {
+		var one grownRow
 		way := t.Deepest(r.id, grew)
 		for _, id := range way {
-			list[i].path += string(t.Name(id)) + "/"
+			one.path += string(t.Name(id)) + "/"
+		}
+		// Deleted since the scan.
+		if len(m.gone) > 0 && m.isGone(m.folderPath(way[len(way)-1])) {
+			continue
 		}
 		g := t.Grew(way[len(way)-1], at)
-		list[i].made, list[i].written = g.New, g.Written
+		one.made, one.written = g.New, g.Written
+		list = append(list, one)
 	}
 	// In the order of the numbers shown: the folder that one was followed down to
 	// can have less than the one it began with.
@@ -560,8 +632,11 @@ func (m model) details(w, h int) []string {
 	title := lipgloss.NewStyle().Bold(true).Foreground(t.Ink)
 	head := lipgloss.NewStyle().Bold(true).Foreground(t.Muted)
 	name := visible.Text(r.name) + "/"
-	if r.files {
+	switch {
+	case r.files:
 		name = i18n.T("tui.files-in", visible.Text(m.openName()))
+	case r.file:
+		name = visible.Text(r.name)
 	}
 	lines := []string{title.Render(fit(name, w))}
 	// The sentence: what it grew in the last day, or since when it did not. A long
@@ -633,7 +708,7 @@ func (m model) details(w, h int) []string {
 	// opening it would show.
 	if r.files {
 		lines = append(lines, m.largestFiles(r.id, w, h-1-len(lines)-1)...)
-	} else {
+	} else if !r.file {
 		lines = append(lines, m.inside(r.id, w, h-1-len(lines)-1)...)
 	}
 	// Where it is, at the bottom of the pane.
@@ -659,6 +734,16 @@ func (m model) inside(id tree.ID, w, n int) []string {
 		return nil
 	}
 	kids := m.largestIn(id, n)
+	// What was deleted since the scan is not in it any more.
+	if len(m.gone) > 0 {
+		kids = slices.DeleteFunc(slices.Clone(kids), func(k tree.ID) bool { return m.isGone(m.folderPath(k)) })
+		if count <= n {
+			count = len(kids)
+		}
+		if len(kids) == 0 {
+			return nil
+		}
+	}
 	lines := []string{lipgloss.NewStyle().Bold(true).Foreground(m.th.Muted).Render(i18n.TN("tui.inside", count, report.Count(int64(count))))}
 	for i, k := range kids {
 		if len(lines) == n-1 && i < count-1 {
@@ -751,7 +836,7 @@ func (m model) verdict(r row) (string, lipgloss.Style) {
 		// another thing than a refusal, and that another than a file whose
 		// size cannot be.
 		switch refusal, none := m.refused(r.id); {
-		case none && !r.files:
+		case none && !r.files && !r.file:
 			return i18n.T("tui.refused", refusal), warn
 		case why&ledger.Interrupted != 0:
 			return i18n.T("tui.stopped"), warn
@@ -819,6 +904,10 @@ func (m model) statusLine() string {
 		s += "  ·  " + i18n.TN("tui.elsewhere", elsewhere, report.Count(int64(elsewhere)))
 	}
 	s += "  ·  " + i18n.T("tui.at", m.started.Format("15:04:05"))
+	if m.scanning {
+		// The sizes above what was deleted are those of before.
+		s = i18n.T("tui.again", report.Count(m.progress.Inodes.Load()))
+	}
 	line := " " + Fg(t.Muted).Render(s)
 	if note := m.unwhole(); note != "" {
 		line += Fg(t.Muted).Render("  ·  ") + Fg(t.Warn).Render(note)
@@ -830,6 +919,20 @@ func (m model) statusLine() string {
 func (m model) keys() string {
 	var keys [][2]string
 	switch m.mode {
+	case modeReview:
+		keys = [][2]string{{"esc", i18n.T("tui.key.back")}, {"q", i18n.T("tui.key.quit")}}
+		if m.del.plan == nil {
+			break
+		}
+		keys = slices.Insert(keys, 0, [2]string{"↑↓", i18n.T("tui.key.select")}, [2]string{"d", i18n.T("tui.key.unmark")})
+		// The key that deletes is named when it does.
+		if m.del.typed == word {
+			keys = slices.Insert(keys, 0, [2]string{"⏎", i18n.T("tui.key.delete")})
+		}
+	case modeDelete:
+		keys = [][2]string{{"esc", i18n.T("tui.key.stop")}, {"q", i18n.T("tui.key.quit")}}
+	case modeDeleted:
+		keys = [][2]string{{"esc", i18n.T("tui.key.back")}, {"q", i18n.T("tui.key.quit")}}
 	case modeScan:
 		esc := i18n.T("tui.key.so-far")
 		// A scan again can be given up, and the one before it is there.
@@ -852,21 +955,30 @@ func (m model) keys() string {
 		}
 		if m.res != nil && len(m.rows()) == 0 {
 			keys = [][2]string{{"n", i18n.T("tui.key.now")}, {"r", i18n.T("tui.key.again")}, {"?", i18n.T("tui.key.help")}, {"q", i18n.T("tui.key.quit")}}
-			if len(m.stack) > 1 {
+			if len(m.stack) > 1 || m.inFiles {
 				keys = slices.Insert(keys, 0, [2]string{"←", i18n.T("tui.key.back")})
+			}
+			if len(m.marks) > 0 {
+				keys = slices.Insert(keys, 0, [2]string{"c", i18n.T("tui.key.review")})
 			}
 			break
 		}
 		keys = [][2]string{{"↑↓", i18n.T("tui.key.select")}, {"→", i18n.T("tui.key.open")}, {"←", i18n.T("tui.key.back")},
 			{"s", i18n.T("tui.key.sort")}, {"n", i18n.T("tui.key.now")}, {"r", i18n.T("tui.key.again")},
 			{"?", i18n.T("tui.key.help")}, {"q", i18n.T("tui.key.quit")}}
+		if !m.readOnly {
+			keys = slices.Insert(keys, 3, [2]string{"d", i18n.T("tui.key.mark")})
+		}
+		if len(m.marks) > 0 {
+			keys = slices.Insert(keys, 0, [2]string{"c", i18n.T("tui.key.review")})
+		}
 	}
 	return m.keyBar(keys)
 }
 
 // dropOrder is which keys leave the key line first when it does not fit. The
 // help screen lists them all.
-var dropOrder = []string{"↑↓", "r", "s", "←", "→", "n"}
+var dropOrder = []string{"↑↓", "r", "s", "←", "→", "n", "d"}
 
 // keyBar joins keycaps to fit the width, dropping the least needed first.
 func (m model) keyBar(keys [][2]string) string {
@@ -910,29 +1022,19 @@ func (m model) scanView() string {
 	if p == nil {
 		p = &scan.Progress{}
 	} else {
-		took = m.b.Now().Sub(m.started).Round(time.Second)
+		took = m.b.Now().Sub(m.began).Round(time.Second)
 	}
 	so := report.Count(p.Inodes.Load()) + "  ·  " + units.Show(p.Disk.Load())
 	if took >= time.Second {
 		so += "  ·  " + report.Ago(took)
 	}
-	// One block in the middle of the screen, with its lines at one edge. Each
-	// centered on its own would jump about as the folder being read changes.
 	w := min(m.width-8, 72)
-	lines := []string{
+	return m.middle([]string{
 		lipgloss.NewStyle().Bold(true).Foreground(t.Ink).Render(report.Middle(i18n.T("tui.measuring", visible.Text(m.shown)), w)),
 		Fg(t.Muted).Render(fit(i18n.T("tui.so-far", so), w)),
 		"",
 		Fg(t.Muted).Render(report.Middle(visible.Text(p.Where()), w)),
-	}
-	body := make([]string, m.bodyHeight())
-	top := max((len(body)-len(lines))/2, 0)
-	for i, l := range lines {
-		if top+i < len(body) {
-			body[top+i] = strings.Repeat(" ", (m.width-w)/2) + l
-		}
-	}
-	return m.page(body, "", m.keys())
+	}, w)
 }
 
 // fullIn is the time until free bytes are gone at r bytes a second, when it is soon. Ten

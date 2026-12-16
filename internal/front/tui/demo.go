@@ -3,14 +3,19 @@ package tui
 import (
 	"context"
 	"fmt"
+	"io/fs"
+	pathpkg "path"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
 	"github.com/kanggu12/du-xt/internal/core/tree"
 	"github.com/kanggu12/du-xt/internal/engine/now"
+	"github.com/kanggu12/du-xt/internal/engine/remove"
 	"github.com/kanggu12/du-xt/internal/engine/scan"
+	"github.com/kanggu12/du-xt/internal/machine/files"
 	"github.com/kanggu12/du-xt/internal/machine/mounts"
 )
 
@@ -26,6 +31,10 @@ type Demo struct {
 	// they see has become.
 	looks    int
 	uploaded int64
+	// gone are the paths that were deleted from it. Nothing of this computer ever is.
+	gone []string
+	// freed is the space that came back with them.
+	freed int64
 }
 
 // NewDemo returns the demo at a fixed time.
@@ -107,7 +116,7 @@ var demos sync.Map
 
 // Scan builds the demo's tree with the moments asked for.
 func (d *Demo) Scan(_ context.Context, path string, o scan.Options, p *scan.Progress) (*scan.Result, error) {
-	key := fmt.Sprint(path, d.At.UnixNano(), o.Since)
+	key := fmt.Sprint(path, d.At.UnixNano(), o.Since, d.gone)
 	made, ok := demos.Load(key)
 	if !ok {
 		made, _ = demos.LoadOrStore(key, d.build(path, o))
@@ -123,7 +132,7 @@ func (d *Demo) Scan(_ context.Context, path string, o scan.Options, p *scan.Prog
 // build makes the demo's tree.
 func (d *Demo) build(path string, o scan.Options) *tree.Tree {
 	at := d.At.UnixNano()
-	s := srv()
+	s := without(srv(), path, d.gone)
 	t := tree.New(tree.Entry{Name: []byte(path), Folder: true, Disk: 4 * kb, Born: at - int64(400*24*time.Hour)}, tree.Options{Since: o.Since, Files: true})
 	var fill func(id tree.ID, n node)
 	fill = func(id tree.ID, n node) {
@@ -149,6 +158,108 @@ func (d *Demo) build(path string, o scan.Options) *tree.Tree {
 	return t
 }
 
+// without is a folder of the demo after some paths were deleted.
+func without(n node, at string, gone []string) node {
+	for _, f := range demoFiles[at] {
+		if slices.Contains(gone, at+"/"+f.Name) {
+			n.files, n.count = n.files-f.Disk, n.count-1
+		}
+	}
+	folders := n.folders
+	n.folders = nil
+	for _, f := range folders {
+		if in := at + "/" + f.name; !slices.Contains(gone, in) {
+			n.folders = append(n.folders, without(f, in, gone))
+		}
+	}
+	return n
+}
+
+// Look is what `duxt delete` would say of some paths of the demo.
+func (d *Demo) Look(ctx context.Context, paths []string, p *scan.Progress) (*remove.Plan, error) {
+	r, err := d.Scan(ctx, "/srv", scan.Options{}, p)
+	if err != nil {
+		return nil, err
+	}
+	at := d.At.Add(time.Duration(d.ticks) * time.Second)
+	var items []*remove.Item
+	for _, path := range paths {
+		it := &remove.Item{Given: path, Path: path, Kind: remove.File, Err: fs.ErrNotExist}
+		n, found := srv(), true
+		id := tree.Top
+		for _, name := range strings.Split(strings.TrimPrefix(path, "/srv/"), "/") {
+			i := slices.IndexFunc(n.folders, func(f node) bool { return f.name == name })
+			if found = i >= 0; !found {
+				break
+			}
+			n = n.folders[i]
+			first, count := r.Tree.Children(id)
+			for j := range count {
+				if string(r.Tree.Name(first+tree.ID(j))) == name {
+					id = first + tree.ID(j)
+				}
+			}
+		}
+		if found {
+			it.Kind, it.Err, it.Sizes, it.Written = remove.Folder, nil, r.Tree.Sizes(id), at.Add(-n.latest())
+		}
+		dir, name := pathpkg.Split(path)
+		for _, f := range demoFiles[strings.TrimSuffix(dir, "/")] {
+			if f.Name == name {
+				it.Err, it.Written = nil, at.Add(-30*24*time.Hour)
+				it.Sizes = tree.Sizes{Disk: ledger.Exactly(f.Disk), Apparent: ledger.Exactly(f.Disk), Freed: ledger.Exactly(f.Disk), Inodes: ledger.Exactly(1)}
+			}
+		}
+		switch path {
+		// The log is written to all the time.
+		case "/srv/www", "/srv/www/logs", "/srv/www/logs/access.log":
+			it.Programs = []remove.Program{{PID: 2481, Name: "java", Files: 1}}
+		// Its files are linked into the containers.
+		case "/srv/docker/overlay2", "/srv/docker":
+			it.Err, it.Where = files.ErrMounted, "/srv/docker/overlay2/8f1c/merged"
+		}
+		items = append(items, it)
+	}
+	disk, _ := d.Disk("/srv")
+	before, _ := d.Usage(disk)
+	return remove.MadeUp(items, disk, before, at), nil
+}
+
+// latest is how long ago the last of its files was written.
+func (n node) latest() time.Duration {
+	last := n.written
+	for _, f := range n.folders {
+		last = min(last, f.latest())
+	}
+	return last
+}
+
+// Delete takes what a plan has out of the demo. It touches no file.
+func (d *Demo) Delete(_ context.Context, plan *remove.Plan, p *remove.Progress) *remove.Result {
+	r := &remove.Result{Took: 1900 * time.Millisecond}
+	for _, it := range plan.Going() {
+		d.gone = append(d.gone, it.Path)
+		r.Gone = append(r.Gone, it)
+		r.Items += least(it.Sizes.Inodes)
+		r.Disk += least(it.Sizes.Disk)
+		// The log that a program writes to keeps its space until that closes it.
+		if len(it.Programs) > 0 {
+			r.Held = append(r.Held, remove.Held{Path: "/srv/www/logs/access.log", Disk: 2 * gb, By: it.Programs})
+		}
+	}
+	p.Items.Store(r.Items)
+	p.Disk.Store(r.Disk)
+	for _, disk := range plan.Disks {
+		disk.After = disk.Before
+		disk.After.Free += least(plan.Freed())
+		for _, h := range r.Held {
+			disk.After.Free -= h.Disk
+		}
+		d.freed += disk.After.Free - disk.Before.Free
+	}
+	return r
+}
+
 // Disk is the demo's filesystem.
 func (d *Demo) Disk(path string) (mounts.Disk, error) {
 	return mounts.Disk{Path: path, Mount: "/srv", Type: "ext4", Source: "/dev/sdb1"}, nil
@@ -168,16 +279,17 @@ var demoFiles = map[string][]scan.LargestFile{
 
 // Files lists the files of the demo that have names.
 func (d *Demo) Files(_ context.Context, path string, n int) ([]scan.LargestFile, error) {
-	list := slices.Clone(demoFiles[path])
+	list := slices.DeleteFunc(slices.Clone(demoFiles[path]), func(f scan.LargestFile) bool { return slices.Contains(d.gone, path+"/"+f.Name) })
 	for i := range list {
 		list[i].Born = d.At.Add(-90 * 24 * time.Hour)
+		list[i].Written, list[i].Length, list[i].Links = list[i].Born, list[i].Disk, 1
 	}
 	return list[:min(n, len(list))], nil
 }
 
 // Usage fills the demo's disk by 2 MB a second of its clock.
 func (d *Demo) Usage(mounts.Disk) (mounts.Usage, error) {
-	grew := int64(d.ticks) * 2 * mb
+	grew := int64(d.ticks)*2*mb - d.freed
 	return mounts.Usage{Used: demoUsed + grew, Free: demoFree - grew, Size: demoUsed + demoFree}, nil
 }
 

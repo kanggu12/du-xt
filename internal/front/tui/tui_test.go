@@ -43,6 +43,15 @@ var screens = map[string][]string{
 	"help":          {"?"},
 	"help scrolled": {"?", "pgdown", "down"},
 	"scan again":    {"r"},
+	"marks":         {"d", "down", "down", "d"},
+	"files":         {"end", "up", "up", "right"},
+	"a file marked": {"end", "up", "up", "right", "d", "down"},
+	"in a mark":     {"d", "right"},
+	"review":        {"d", "down", "down", "d", "c"},
+	"what stays":    {"d", "down", "down", "d", "c", "down", "y"},
+	"the word":      {"end", "up", "up", "up", "up", "up", "d", "c", "y", "e", "s"},
+	"deleted":       {"end", "up", "up", "up", "up", "up", "d", "c", "y", "e", "s", "enter"},
+	"less":          {"d", "c", "y", "e", "s", "enter", "esc"},
 }
 
 // frameOf draws one frame of the demo.
@@ -291,7 +300,7 @@ func screenOf(t *testing.T, b Backend, w, h int) model {
 	t.Helper()
 	m := newModel(context.Background(), b, "/srv")
 	m.width, m.height = w, h
-	cmd := m.measure()
+	cmd := m.measure(false)
 	m = step(m, cmd)
 	if m.res == nil {
 		t.Fatal("not measured")
@@ -520,7 +529,7 @@ func TestTheFirstFrameComesBeforeAnything(t *testing.T) {
 func TestTheScanShowsItsProgress(t *testing.T) {
 	m := newModel(context.Background(), NewDemo(), "/srv")
 	m.width, m.height = 100, 24
-	_ = m.measure()
+	_ = m.measure(false)
 	m.progress.Inodes.Store(1234)
 	frame := ansi.Strip(m.View().Content)
 	if !strings.Contains(frame, "Measuring /srv") || !strings.Contains(frame, "1,234") {
@@ -706,7 +715,7 @@ func TestEscKeepsTheScanThatWasThere(t *testing.T) {
 	}
 	// Esc in the first scan shows what there is of it.
 	first := newModel(context.Background(), NewDemo(), "/srv")
-	cmd = first.measure()
+	cmd = first.measure(false)
 	first, _ = press(t, first, "esc")
 	if first.mode != modeScan {
 		t.Error("left the first scan with nothing to show")

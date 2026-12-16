@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/kanggu12/du-xt/internal/engine/now"
+	"github.com/kanggu12/du-xt/internal/engine/remove"
 	"github.com/kanggu12/du-xt/internal/engine/scan"
 	"github.com/kanggu12/du-xt/internal/machine/mounts"
 )
@@ -22,6 +23,10 @@ type Backend interface {
 	Usage(d mounts.Disk) (mounts.Usage, error)
 	// Watch watches the filesystem of a folder for a while, as `duxt now`.
 	Watch(ctx context.Context, path string, o now.Options) (*now.Result, error)
+	// Look measures what is to be deleted and finds what has to stay, as `duxt delete`.
+	Look(ctx context.Context, paths []string, p *scan.Progress) (*remove.Plan, error)
+	// Delete deletes what a plan has.
+	Delete(ctx context.Context, plan *remove.Plan, p *remove.Progress) *remove.Result
 	// Now is the time. The demo's stands still.
 	Now() time.Time
 }
@@ -65,6 +70,16 @@ func (Machine) Usage(d mounts.Disk) (mounts.Usage, error) { return d.Usage() }
 // Watch watches a filesystem, as `duxt now` does.
 func (Machine) Watch(ctx context.Context, path string, o now.Options) (*now.Result, error) {
 	return now.Run(ctx, path, o, &now.Progress{})
+}
+
+// Look measures what is to be deleted, whatever the options leave out of the screen.
+func (m Machine) Look(ctx context.Context, paths []string, p *scan.Progress) (*remove.Plan, error) {
+	return remove.Look(ctx, paths, remove.Options{Readers: m.Options.Readers}, p)
+}
+
+// Delete deletes what a plan has.
+func (Machine) Delete(ctx context.Context, plan *remove.Plan, p *remove.Progress) *remove.Result {
+	return plan.Delete(ctx, p)
 }
 
 // Now is the time.

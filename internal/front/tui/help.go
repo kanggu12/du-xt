@@ -3,6 +3,7 @@ package tui
 import (
 	"image/color"
 	"math"
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -97,10 +98,15 @@ func (m model) helpLines() []string {
 		{"→ ⏎", i18n.T("tui.help.open"), "duxt FOLDER"},
 		{"← ⌫", i18n.T("tui.help.up"), ""},
 		{"s", i18n.T("tui.help.sort"), ""},
+		{"d", i18n.T("tui.help.mark"), ""},
+		{"c", i18n.T("tui.help.review"), "duxt delete PATH"},
 		{"n", i18n.T("tui.help.now"), "duxt now FOLDER"},
 		{"r", i18n.T("tui.help.again"), ""},
 		{"esc", i18n.T("tui.help.back"), ""},
 		{"q", i18n.T("tui.help.quit"), ""},
+	}
+	if m.readOnly {
+		keys = slices.DeleteFunc(keys, func(k [3]string) bool { return k[0] == "d" || k[0] == "c" })
 	}
 	// The keys as caps, as in the key line, then what they do and the
 	// command that shows the same.
@@ -127,6 +133,9 @@ func (m model) helpLines() []string {
 		{"≥", i18n.T("tui.help.least")},
 		{"~", i18n.T("tui.help.unknown")},
 		{i18n.T("tui.help.full-word"), i18n.T("tui.help.full")},
+	}
+	if !m.readOnly {
+		words = append(words, [2]string{markSign + " " + markedIn, i18n.T("tui.help.signs")})
 	}
 	watch := [][2]string{
 		{i18n.T("col.grew"), i18n.T("tui.help.grew")},

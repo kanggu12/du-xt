@@ -2,6 +2,7 @@
 
 - [Its parts](#its-parts)
 - [Keys](#keys)
+- [Deleting](#deleting)
 - [What fills the disk now](#what-fills-the-disk-now)
 - [Which disk it shows](#which-disk-it-shows)
 - [Options](#options)
@@ -40,14 +41,35 @@ the table. The smallest terminal it draws in has 40 columns and 12 rows.
 | Key | What it does | The same as |
 |:---|:---|:---|
 | <kbd>↑</kbd> <kbd>↓</kbd> <kbd>PgUp</kbd> <kbd>PgDn</kbd> <kbd>Home</kbd> <kbd>End</kbd> | select | |
-| <kbd>→</kbd> or <kbd>Enter</kbd> | open the selected folder | `duxt FOLDER` |
+| <kbd>→</kbd> or <kbd>Enter</kbd> | open the selected folder, or the list of the files right in it | `duxt FOLDER` |
 | <kbd>←</kbd> or <kbd>Backspace</kbd> | go back up | |
 | <kbd>s</kbd> | sort by space, by what is new, or by name | |
+| <kbd>d</kbd> | [mark](#deleting) the selected entry to delete it, or take the mark off | |
+| <kbd>c</kbd> | show what is marked, to delete it | `duxt delete PATH` |
 | <kbd>n</kbd> | what fills the disk now | `duxt now FOLDER` |
 | <kbd>r</kbd> | measure again, and come back to the folder that is open | |
 | <kbd>?</kbd> | the keys, and what the numbers are | |
 | <kbd>Esc</kbd> | back from the help and from what fills the disk now; while it measures, show what was measured so far, or keep the scan before | `--time-limit` |
 | <kbd>q</kbd> | quit | |
+
+## Deleting
+
+It takes three steps, and only the last one deletes.
+
+1. **Mark.** <kbd>d</kbd> puts a `✗` at the selected folder. For a file, open the row of the files, such as `(3 files)`,
+   with <kbd>→</kbd> and mark it there. Marks stay while you go through other folders, sort or measure again. A folder
+   with a marked one in it has a `•`, and what is in a marked folder has a gray `✗`.
+2. **Look.** <kbd>c</kbd> measures everything that is marked again and lists it: its size, what comes back, when it was
+   last written to, and the programs that have files in it open. What cannot be deleted is in the list with the reason,
+   and stays. <kbd>d</kbd> takes an entry out of the list, and <kbd>Esc</kbd> goes back.
+3. **Type `yes`,** and press <kbd>Enter</kbd>. <kbd>Esc</kbd> stops the deletion; what was deleted until then stays
+   deleted.
+
+After it the screen says what is gone, how much is free, what could not be deleted and why, and which deleted files
+programs still hold open. Then the folders are measured again, while the table stays.
+
+What it deletes and refuses is what [`duxt delete`](commands.md#duxt-delete) does. `--read-only` opens a screen
+without these keys.
 
 ## What fills the disk now
 
@@ -75,6 +97,7 @@ snapshots are left out of `/`, and the free space is that of the whole disk.
 | Option | What it does |
 |:---|:---|
 | `--cross-file-system` | go into the other filesystems mounted inside too, as du does |
+| `--read-only` | take the keys away that delete |
 | `--theme dark` or `light` | the colors, for a terminal that does not tell its own |
 | `--exclude`, `-X`, `-j`, `--time-limit` | as for [every scan](commands.md#options-of-every-scan) |
 

@@ -92,6 +92,8 @@ type RemoveTable struct {
 	Width int
 	// Few is how many of those that stay are listed one by one, or 0 for all.
 	Few int
+	// Screen is set where there is no option to list them all.
+	Screen bool
 }
 
 // Plan writes what will be deleted and what cannot be.
@@ -176,6 +178,19 @@ func (t RemoveTable) Result(p *remove.Plan, r *remove.Result) {
 	if r.Stopped {
 		fmt.Fprintln(t.W, i18n.T("delete.stopped"))
 	}
+	// A command has the list above it still.
+	if t.Screen {
+		for i, it := range r.Gone {
+			if t.Few > 0 && i == t.Few && len(r.Gone) > t.Few+1 {
+				fmt.Fprintln(t.W, "  "+i18n.T("problem.lost", Count(int64(len(r.Gone)-i))))
+				break
+			}
+			fmt.Fprintln(t.W, "  "+ItemName(it))
+		}
+		if len(r.Gone) > 0 {
+			fmt.Fprintln(t.W)
+		}
+	}
 	for _, d := range p.Disks {
 		// On a large disk both can read the same.
 		at, before, now := visible.Text(cmp.Or(d.Mount, d.Path)), units.Show(d.Before.Free), units.Show(d.After.Free)
@@ -197,7 +212,7 @@ func (t RemoveTable) Result(p *remove.Plan, r *remove.Result) {
 		}
 		rest := int64(len(r.Left) - len(list) + r.More)
 		switch {
-		case rest > 0 && t.Few > 0:
+		case rest > 0 && t.Few > 0 && !t.Screen:
 			fmt.Fprintln(t.W, i18n.T("problem.more", Count(rest)))
 		case rest > 0:
 			fmt.Fprintln(t.W, i18n.T("problem.lost", Count(rest)))

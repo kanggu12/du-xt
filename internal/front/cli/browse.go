@@ -35,6 +35,7 @@ func newBrowse(s streams) *cobra.Command {
 		_ = f.MarkHidden(name)
 	}
 	f.StringVar(&sf.theme, "theme", "", i18n.T("help.browse.theme"))
+	f.BoolVar(&sf.readOnly, "read-only", false, i18n.T("help.browse.read-only"))
 	// For the tests and the README's pictures: one frame, written out.
 	f.StringVar(&sf.snapshot, "snapshot", "", "write one frame of `WxH` and end")
 	f.StringVar(&sf.keys, "keys", "", "with --snapshot, the keys to press first, like down,right")
@@ -72,7 +73,7 @@ func newBrowse(s streams) *cobra.Command {
 // alone has none of them.
 type screenFlags struct {
 	theme, snapshot, keys string
-	demo, cross           bool
+	demo, cross, readOnly bool
 }
 
 // browse opens the screen on a folder, or writes one frame of it.
@@ -120,7 +121,7 @@ func browse(c *cobra.Command, s streams, top string, o scanOptions, sf screenFla
 	if !s.screen {
 		return errors.New(i18n.T("error.no-terminal"))
 	}
-	complete, err := tui.Run(c.Context(), b, top, tui.Options{Theme: sf.theme})
+	complete, err := tui.Run(c.Context(), b, top, tui.Options{Theme: sf.theme, ReadOnly: sf.readOnly})
 	if err != nil {
 		return err
 	}

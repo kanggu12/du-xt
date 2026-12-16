@@ -145,8 +145,9 @@ The screen stays on the disk the folder is on, as du -x does: its free space and
 how fast it fills are that disk's.`,
 	"help.browse.example": `  duxt browse /
   duxt browse --cross-file-system /data`,
-	"help.browse.cross": "go into the other filesystems mounted inside too, as du does",
-	"help.browse.theme": "the `name` of the colors, dark or light (default: what the terminal says)",
+	"help.browse.cross":     "go into the other filesystems mounted inside too, as du does",
+	"help.browse.read-only": "take the keys away that delete",
+	"help.browse.theme":     "the `name` of the colors, dark or light (default: what the terminal says)",
 
 	// What is wrong with a command line.
 	"help.delete.short": "Delete folders and files, after showing what goes",
@@ -348,8 +349,9 @@ du -x처럼 폴더가 있는 디스크만 봅니다. 남은 공간과 차는 속
 때문입니다.`,
 	"help.browse.example": `  duxt browse /
   duxt browse --cross-file-system /data`,
-	"help.browse.cross": "du처럼 안에 마운트된 다른 파일시스템에도 들어가기",
-	"help.browse.theme": "화면 색(`name`): dark나 light(기본값은 터미널이 알려 주는 대로)",
+	"help.browse.cross":     "du처럼 안에 마운트된 다른 파일시스템에도 들어가기",
+	"help.browse.read-only": "지우는 키 없애기",
+	"help.browse.theme":     "화면 색(`name`): dark나 light(기본값은 터미널이 알려 주는 대로)",
 
 	"help.delete.short": "지워질 것을 보여 준 뒤 폴더와 파일 지우기",
 	"help.delete.long": `지워질 것을 보여 준 뒤 폴더와 파일을 지웁니다.

@@ -1,0 +1,721 @@
+package tui
+
+import (
+	"cmp"
+	"context"
+	"path"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/kanggu12/du-xt/internal/core/tree"
+	"github.com/kanggu12/du-xt/internal/core/units"
+	"github.com/kanggu12/du-xt/internal/core/visible"
+	"github.com/kanggu12/du-xt/internal/engine/remove"
+	"github.com/kanggu12/du-xt/internal/engine/scan"
+	"github.com/kanggu12/du-xt/internal/front/i18n"
+	"github.com/kanggu12/du-xt/internal/front/report"
+)
+
+// Deleting takes three steps here, and only the last one deletes. Entries are marked in the
+// table, which touches nothing. The review measures them again and shows what goes and what
+// has to stay. There the word is typed, and Enter then deletes what the review showed.
+
+// word is what has to be typed. It is the same in every language, as in `duxt delete`.
+const word = "yes"
+
+// mark is an entry that is to be deleted.
+type mark struct {
+	path string
+	// disk is the space it has in the table, for the sum of the marks.
+	disk int64
+	file bool
+}
+
+// deletion is the state of the review and of what comes after it.
+type deletion struct {
+	// plan is what the review shows, and nil while it is measured. err is why there is none.
+	plan *remove.Plan
+	err  error
+	// look is how far the measuring is, and stop ends it, and later the deletion.
+	look *scan.Progress
+	stop context.CancelFunc
+	// round counts the reviews. What one that was left finds is let go.
+	round int
+	// sel and off are the selected item and the first one shown.
+	sel, off int
+	// typed is as much of the word as was typed.
+	typed string
+	// progress is how far the deletion is, since when, and result how it went.
+	progress *remove.Progress
+	since    time.Time
+	result   *remove.Result
+}
+
+// Messages of the deletion.
+type (
+	// plannedMsg is a plan that was asked for in a round.
+	plannedMsg struct {
+		plan  *remove.Plan
+		err   error
+		round int
+	}
+	// deletedMsg is how a deletion went.
+	deletedMsg struct{ r *remove.Result }
+)
+
+// rowPath is the path of a row of the open folder.
+func (m model) rowPath(r row) string { return scan.Join(m.folderPath(m.dir()), r.name) }
+
+// folderPath is the path of a folder of the tree, as it is asked of the system.
+func (m model) folderPath(id tree.ID) string {
+	var names []string
+	for ; id != tree.Top; id = m.res.Tree.Parent(id) {
+		names = append(names, string(m.res.Tree.Name(id)))
+	}
+	at := m.res.Path
+	for i := len(names) - 1; i >= 0; i-- {
+		at = scan.Join(at, names[i])
+	}
+	return at
+}
+
+// covers reports whether a path is another one, or is in it.
+func covers(over, at string) bool {
+	return at == over || strings.HasPrefix(at, strings.TrimSuffix(over, "/")+"/")
+}
+
+// markOf is the mark that an entry goes with: its own, or that of a folder it is in.
+func (m model) markOf(at string) (one mark, ok bool) {
+	for _, k := range m.marks {
+		if covers(k.path, at) {
+			return k, true
+		}
+	}
+	return mark{}, false
+}
+
+// isGone reports whether an entry was deleted since the scan.
+func (m model) isGone(at string) bool {
+	for _, over := range m.gone {
+		if covers(over, at) {
+			return true
+		}
+	}
+	return false
+}
+
+// toggle marks the selected entry, or takes its mark off.
+func (m *model) toggle() {
+	r, ok := m.selected()
+	// The row of the files is many: they are marked one by one, in their list.
+	if !ok || r.files || m.readOnly {
+		return
+	}
+	at := m.rowPath(r)
+	if one, marked := m.markOf(at); marked {
+		// What is in a marked folder goes with it, and has no mark of its own to take off.
+		if one.path == at {
+			m.unmark(at)
+		}
+		return
+	}
+	// Those in it go with it from now on.
+	kept := make([]mark, 0, len(m.marks)+1)
+	for _, k := range m.marks {
+		if !covers(at, k.path) {
+			kept = append(kept, k)
+		}
+	}
+	m.marks = append(kept, mark{path: at, disk: least(r.sizes.Disk), file: r.file})
+}
+
+// unmark takes a mark off.
+func (m *model) unmark(at string) {
+	kept := make([]mark, 0, len(m.marks))
+	for _, k := range m.marks {
+		if k.path != at {
+			kept = append(kept, k)
+		}
+	}
+	m.marks = kept
+}
+
+// refreshMarks gives the marks the sizes of a new scan, and drops those whose folder it did
+// not find.
+func (m *model) refreshMarks() {
+	if m.res == nil {
+		return
+	}
+	var kept []mark
+	for _, k := range m.marks {
+		id, ok := m.find(k.path)
+		switch {
+		case k.file:
+			// A scan does not keep files. The folder it is in has to be there.
+			_, ok = m.find(k.path[:strings.LastIndexByte(k.path, '/')+1])
+		case ok:
+			k.disk = least(m.res.Tree.Sizes(id).Disk)
+		}
+		// One that was stopped does not know of all folders.
+		if ok || m.res.Left > 0 {
+			kept = append(kept, k)
+		}
+	}
+	m.marks = kept
+}
+
+// find is the folder at a path in the tree.
+func (m model) find(at string) (tree.ID, bool) {
+	rest, ok := strings.CutPrefix(at, m.res.Path)
+	if !ok {
+		return 0, false
+	}
+	t, id := m.res.Tree, tree.Top
+	for name := range strings.SplitSeq(strings.Trim(rest, "/"), "/") {
+		if name == "" {
+			continue
+		}
+		first, n := t.Children(id)
+		found := false
+		for i := range n {
+			if child := first + tree.ID(i); string(t.Name(child)) == name {
+				id, found = child, true
+				break
+			}
+		}
+		if !found {
+			return 0, false
+		}
+	}
+	return id, true
+}
+
+// review measures what is marked, in the background.
+func (m *model) review() tea.Cmd {
+	ctx, cancel := context.WithCancel(m.ctx)
+	p := &scan.Progress{}
+	m.mode = modeReview
+	m.del = deletion{look: p, stop: cancel, round: m.del.round + 1}
+	paths := make([]string, len(m.marks))
+	for i, k := range m.marks {
+		paths[i] = k.path
+	}
+	b, round := m.b, m.del.round
+	return func() tea.Msg {
+		plan, err := b.Look(ctx, paths, p)
+		cancel()
+		return plannedMsg{plan, err, round}
+	}
+}
+
+// planned takes a plan. One of a review that was left is closed, and nothing can come of it.
+func (m model) planned(msg plannedMsg) model {
+	if m.mode != modeReview || msg.round != m.del.round {
+		if msg.plan != nil {
+			msg.plan.Close()
+		}
+		return m
+	}
+	m.del.plan, m.del.err = msg.plan, msg.err
+	return m
+}
+
+// endReview lets go of the plan, and of one that is still being made.
+func (m *model) endReview() {
+	if m.del.stop != nil {
+		m.del.stop()
+	}
+	if m.del.plan != nil {
+		m.del.plan.Close()
+	}
+	m.del = deletion{round: m.del.round + 1}
+}
+
+// reviewKey handles a key in the review.
+func (m model) reviewKey(k string) (tea.Model, tea.Cmd) {
+	plan := m.del.plan
+	switch k {
+	case "q":
+		m.endReview()
+		m.end()
+		return m, tea.Quit
+	case "esc", "left":
+		m.endReview()
+		m.mode = modeMain
+		return m, nil
+	}
+	// Until all of it is shown no other key does anything: one that was pressed ahead of the
+	// list is no answer to it.
+	if plan == nil || len(plan.Items) == 0 {
+		return m, nil
+	}
+	n := len(plan.Items)
+	switch k {
+	case "up":
+		m.del.sel = max(m.del.sel-1, 0)
+	case "down":
+		m.del.sel = min(m.del.sel+1, n-1)
+	case "pgup":
+		m.del.sel = max(m.del.sel-m.reviewRows(), 0)
+	case "pgdown":
+		m.del.sel = min(m.del.sel+m.reviewRows(), n-1)
+	case "home":
+		m.del.sel = 0
+	case "end":
+		m.del.sel = n - 1
+	case "d":
+		// It stays. The word was for another list.
+		it := plan.Items[m.del.sel]
+		m.unmark(it.Given)
+		plan.Drop(it)
+		m.del.typed = ""
+		m.del.sel = max(min(m.del.sel, len(plan.Items)-1), 0)
+		if len(plan.Items) == 0 {
+			m.endReview()
+			m.mode = modeMain
+		}
+	case "backspace":
+		m.del.typed = m.del.typed[:max(len(m.del.typed)-1, 0)]
+	case "enter":
+		if m.del.typed == word && len(plan.Going()) > 0 {
+			cmd := m.carryOut()
+			return m, cmd
+		}
+	default:
+		// Only the next letter of the word counts. Keys that are held down or hit by
+		// mistake spell nothing.
+		if at := len(m.del.typed); at < len(word) && k == word[at:at+1] && len(plan.Going()) > 0 {
+			m.del.typed += k
+		}
+	}
+	m.del.off = scrolled(m.del.off, m.del.sel, m.reviewRows())
+	return m, nil
+}
+
+// scrolled is the first row to show, so that the selected one is among them.
+func scrolled(off, sel, shown int) int {
+	return max(min(off, sel), sel-shown+1, 0)
+}
+
+// carryOut deletes what the review shows.
+func (m *model) carryOut() tea.Cmd {
+	// A scan that still runs would find some of it and some not.
+	if m.scanning {
+		m.stop()
+		m.scanning = false
+		m.scans++
+	}
+	ctx, cancel := context.WithCancel(m.ctx)
+	p := &remove.Progress{}
+	m.mode = modeDelete
+	m.del.progress, m.del.stop, m.del.since = p, cancel, m.b.Now()
+	b, plan := m.b, m.del.plan
+	return func() tea.Msg {
+		r := b.Delete(ctx, plan, p)
+		cancel()
+		return deletedMsg{r}
+	}
+}
+
+// deleted takes the end of a deletion: what is gone leaves the table at once.
+func (m model) deleted(msg deletedMsg) model {
+	m.del.result, m.mode = msg.r, modeDeleted
+	for _, it := range msg.r.Gone {
+		m.gone = append(m.gone[:len(m.gone):len(m.gone)], it.Given)
+	}
+	// All that was asked for is done, and what stays is told.
+	m.marks = nil
+	if m.cache != nil {
+		clear(m.cache.rows)
+		clear(m.cache.grown)
+		clear(m.cache.inside)
+		clear(m.cache.listed)
+	}
+	// The folder that is open can be gone, with one above it.
+	for len(m.stack) > 1 && m.isGone(m.folderPath(m.dir())) {
+		m.stack, m.inFiles = m.stack[:len(m.stack)-1], false
+	}
+	return m
+}
+
+// deleteKey handles a key while it deletes. It can be stopped, and nothing else.
+func (m model) deleteKey(k string) (tea.Model, tea.Cmd) {
+	switch k {
+	case "esc":
+		m.del.stop()
+	case "q":
+		m.del.stop()
+		m.end()
+		return m, tea.Quit
+	}
+	return m, nil
+}
+
+// deletedKey handles a key of the page with the result.
+func (m model) deletedKey(k string) (tea.Model, tea.Cmd) {
+	switch k {
+	case "q":
+		m.end()
+		return m, tea.Quit
+	case "esc", "enter", "left", "backspace":
+		m.del = deletion{round: m.del.round + 1}
+		m.mode = modeMain
+		m.move(0, len(m.rows()))
+		// The sizes of the folders above are those of before, so all is measured again,
+		// while the table stays.
+		cmd := m.measure(true)
+		return m, cmd
+	}
+	return m, nil
+}
+
+// markedLine is the status line while something is marked.
+func (m model) markedLine() string {
+	t := m.th
+	var sum int64
+	for _, k := range m.marks {
+		sum += k.disk
+	}
+	n := len(m.marks)
+	line := " " + lipgloss.NewStyle().Bold(true).Foreground(t.Bad).Render(markSign+" "+i18n.TN("tui.marked", n, report.Count(int64(n)), units.Show(sum)))
+	// The key line has the key as well, so this goes where there is no room.
+	if next := Fg(t.Faint).Render("  ·  ") + Fg(t.Muted).Render(i18n.T("tui.marked-next")); ansi.StringWidth(line+next) < m.width {
+		line += next
+	}
+	return line
+}
+
+// markSign stands before a marked entry, and markedIn before one with marked ones in it.
+const markSign, markedIn = "✗", "•"
+
+// sign is what stands before a row: that it is to be deleted, that it goes with a folder it
+// is in, or that something in it is to be deleted.
+func (m model) sign(r row) string {
+	t := m.th
+	if len(m.marks) == 0 {
+		return " "
+	}
+	at := m.folderPath(m.dir())
+	if !r.files {
+		at = scan.Join(at, r.name)
+	}
+	switch one, ok := m.markOf(at); {
+	case ok && one.path == at && !r.files:
+		return Fg(t.Bad).Render(markSign)
+	case ok:
+		return Fg(t.Muted).Render(markSign)
+	}
+	for _, k := range m.marks {
+		// The row of the files is for the files right in the folder.
+		if r.files && k.file && k.path[:strings.LastIndexByte(k.path, '/')+1] == strings.TrimSuffix(at, "/")+"/" || !r.files && covers(at, k.path) {
+			return Fg(t.Bad).Render(markedIn)
+		}
+	}
+	return " "
+}
+
+// reviewRows is how many items the review shows at once: all but the title, the heads, the
+// line about the disk and the empty ones around them.
+func (m model) reviewRows() int { return max(m.bodyHeight()-6, 1) }
+
+// reviewWidth is the width of the list of the review.
+func (m model) reviewWidth() int {
+	if m.width < wide {
+		return m.width - 2
+	}
+	return m.width * 55 / 100
+}
+
+// reviewView is what is to be deleted: the list, the selected item beside it, and the line
+// in which the word is typed.
+func (m model) reviewView() string {
+	t := m.th
+	if m.del.err != nil {
+		return m.page(m.failed(m.shown, m.del.err), "", m.keys())
+	}
+	h, lw := m.bodyHeight(), m.reviewWidth()
+	left := m.reviewList(lw)
+	body := make([]string, h)
+	var right []string
+	if m.width >= wide {
+		right = m.reviewDetails(m.width-lw-6, h)
+	}
+	for i := range body {
+		l, r := "", ""
+		if i < len(left) {
+			l = left[i]
+		}
+		if i < len(right) {
+			r = right[i]
+		}
+		body[i] = " " + l
+		if m.width >= wide {
+			body[i] = " " + fit(l, lw) + "  " + m.paneRule() + " " + r
+		}
+	}
+	plan := m.del.plan
+	status := ""
+	switch {
+	case plan == nil:
+		so := report.Count(m.del.look.Inodes.Load()) + "  ·  " + units.Show(m.del.look.Disk.Load())
+		status = Fg(t.Muted).Render(i18n.T("tui.reviewing", so))
+	case len(plan.Going()) == 0:
+		status = Fg(t.Warn).Render(i18n.T("tui.none-goes"))
+	default:
+		n := least(plan.Inodes())
+		ask := i18n.TN("delete.ask", int(n), report.Count(n))
+		if ansi.StringWidth(ask)+len(word)+3 > m.width {
+			ask = i18n.T("tui.ask")
+		}
+		// What is typed stands in the letters that are still to come.
+		rest := word[len(m.del.typed):]
+		status = lipgloss.NewStyle().Bold(true).Foreground(t.Ink).Render(ask) +
+			lipgloss.NewStyle().Bold(true).Foreground(t.Bad).Render(m.del.typed) +
+			Fg(t.Faint).Render(strings.Repeat("_", len(rest)))
+	}
+	return m.page(body, " "+status, m.keys())
+}
+
+// reviewList is the items with their numbers, and what comes back.
+func (m model) reviewList(w int) []string {
+	t, plan := m.th, m.del.plan
+	head := lipgloss.NewStyle().Bold(true).Foreground(t.Muted)
+	title := lipgloss.NewStyle().Bold(true).Foreground(t.Ink)
+	// The columns that have room, with the name last.
+	const size, last = 7, 14
+	withFreed, withLast := w >= 60, w >= 44
+	columns := func(disk, freed, written, name string) string {
+		line := "  " + disk + "  "
+		if withFreed {
+			line += freed + "  "
+		}
+		if withLast {
+			line += written + "  "
+		}
+		return line + name
+	}
+	nameW := w - ansi.StringWidth(columns(strings.Repeat(" ", size), strings.Repeat(" ", size), strings.Repeat(" ", last), ""))
+	heads := columns(head.Render(fitRight(i18n.T("col.disk"), size)), head.Render(fitRight(i18n.T("col.freed"), size)), head.Render(fit(i18n.T("col.last"), last)), head.Render(i18n.T("col.name")))
+	shown := m.reviewRows()
+	if plan == nil {
+		// Measured again, the sizes are of now. Until then only the names are certain.
+		n := len(m.marks)
+		lines := []string{title.Render(i18n.TN("tui.review", n, report.Count(int64(n)))), "", heads}
+		for i, k := range m.marks {
+			if i == shown {
+				break
+			}
+			blank := Fg(t.Faint).Render(fitRight("·", size))
+			lines = append(lines, columns(blank, blank, strings.Repeat(" ", last), Fg(t.Muted).Render(report.Middle(visible.Text(k.path), nameW))))
+		}
+		return lines
+	}
+	n := len(plan.Going())
+	lines := []string{title.Render(i18n.TN("tui.review", n, report.Count(int64(n)))), "", heads}
+	off := scrolled(m.del.off, m.del.sel, shown)
+	for i := off; i < min(off+shown, len(plan.Items)); i++ {
+		it := plan.Items[i]
+		c := t.Ink
+		var line string
+		switch {
+		case it.Err != nil:
+			// In place of its numbers, that it stays.
+			stays := i18n.T("tui.stays")
+			wide := ansi.StringWidth(columns(strings.Repeat(" ", size), strings.Repeat(" ", size), strings.Repeat(" ", last), "")) - 4
+			line = "  " + Fg(t.Warn).Render(fit(stays, wide)) + "  " + Fg(t.Muted).Render(report.Middle(report.ItemName(it), nameW))
+		case it.In != "":
+			blank := strings.Repeat(" ", size)
+			line = columns(blank, blank, strings.Repeat(" ", last), Fg(t.Muted).Render(report.Middle(report.ItemName(it), nameW)))
+		default:
+			if _, exact := it.Sizes.Disk.Exact(); !exact {
+				c = t.Warn
+			}
+			name := report.ItemName(it)
+			// One that a program uses says so in the list too.
+			if len(it.Programs) > 0 {
+				note := " " + i18n.T("delete.open", report.Opened(it.Programs))
+				if room := nameW - ansi.StringWidth(note); room >= min(ansi.StringWidth(name), 12) {
+					name = Fg(t.Ink).Render(report.Middle(name, room)) + Fg(t.Warn).Render(note)
+				} else {
+					name = Fg(t.Warn).Render(report.Middle(name, nameW))
+				}
+			} else {
+				name = Fg(t.Ink).Render(report.Middle(name, nameW))
+			}
+			line = columns(Fg(c).Render(fitRight(report.Size(it.Sizes.Disk), size)), Fg(c).Render(fitRight(report.Size(it.Sizes.Freed), size)),
+				Fg(t.Muted).Render(fit(report.When(it.Written, plan.At), last)), name)
+		}
+		if i == m.del.sel {
+			line = highlight(Fg(t.Bad).Render("▌")+line[1:], t.Selected, w)
+		}
+		lines = append(lines, line)
+	}
+	if more := len(plan.Items) - off - shown; more > 0 {
+		lines = append(lines, "  "+Fg(t.Muted).Render(i18n.TN("tui.more", more, report.Count(int64(more)))))
+	} else {
+		lines = append(lines, "")
+	}
+	// What the disk has then. All are on the one that the screen shows, unless it was
+	// told to go into others.
+	if n > 0 {
+		for _, d := range plan.Disks {
+			lines = append(lines, Fg(t.Muted).Render(fit(i18n.T("tui.comes-back", report.Size(d.Freed), visible.Text(cmp.Or(d.Mount, d.Path)), units.Show(d.Before.Free)), w)))
+			break
+		}
+	}
+	// On a narrow screen this is all there is of the selected one.
+	if m.width < wide {
+		text, style := m.itemSentence(plan.Items[min(m.del.sel, len(plan.Items)-1)])
+		lines = append(lines, style.Render(fit(text, w)))
+	}
+	return lines
+}
+
+// itemSentence says what matters most of an item.
+func (m model) itemSentence(it *remove.Item) (string, lipgloss.Style) {
+	t := m.th
+	warn := Fg(t.Warn).Bold(true)
+	switch {
+	case it.Err != nil:
+		return i18n.T("tui.stays-as", report.Reason(it.Err, it.Where)), warn
+	case it.In != "":
+		return i18n.T("tui.goes-with", visible.Text(it.In)), Fg(t.Muted)
+	case len(it.Programs) > 0:
+		return i18n.T("tui.in-use", report.Opened(it.Programs)), warn
+	case it.Unread > 0:
+		return i18n.TN("delete.unread", it.Unread, report.Count(int64(it.Unread))), warn
+	}
+	return i18n.T("tui.last-written", report.When(it.Written, m.del.plan.At)), Fg(t.Muted)
+}
+
+// reviewDetails is the selected item: what it is, its sizes, and the programs that use it.
+func (m model) reviewDetails(w, h int) []string {
+	t, plan := m.th, m.del.plan
+	if plan == nil || len(plan.Items) == 0 {
+		return nil
+	}
+	it := plan.Items[min(m.del.sel, len(plan.Items)-1)]
+	title := lipgloss.NewStyle().Bold(true).Foreground(t.Ink)
+	head := lipgloss.NewStyle().Bold(true).Foreground(t.Muted)
+	name := visible.Text(path.Base(it.Path))
+	if it.Kind == remove.Folder && it.Err == nil {
+		name += "/"
+	}
+	lines := []string{title.Render(fit(name, w))}
+	text, style := m.itemSentence(it)
+	said := strings.Split(ansi.Wordwrap(text, w, ""), "\n")
+	if len(said) > 2 {
+		said = []string{said[0], strings.Join(said[1:], " ")}
+	}
+	for i := range 2 {
+		line := ""
+		if i < len(said) {
+			line = style.Render(fit(said[i], w))
+		}
+		lines = append(lines, line)
+	}
+	if it.Goes() {
+		number := func(label, value string, known bool) {
+			c := t.Ink
+			if !known {
+				c = t.Warn
+			}
+			lines = append(lines, "  "+Fg(t.Muted).Render(fit(label, labelW))+Fg(c).Render(fitRight(value, barAt-2-labelW-2)))
+		}
+		exact := func(_ int64, ok bool) bool { return ok }
+		items := report.Count(least(it.Sizes.Inodes))
+		if !exact(it.Sizes.Inodes.Exact()) {
+			items = "≥" + items
+		}
+		lines = append(lines, head.Render(fit(i18n.T("tui.measured-now"), w)))
+		number(i18n.T("tui.disk"), report.Size(it.Sizes.Disk), exact(it.Sizes.Disk.Exact()))
+		number(i18n.T("tui.length"), report.Size(it.Sizes.Apparent), exact(it.Sizes.Apparent.Exact()))
+		number(i18n.T("tui.freed"), report.Size(it.Sizes.Freed), exact(it.Sizes.Freed.Exact()))
+		number(i18n.T("tui.items"), items, exact(it.Sizes.Inodes.Exact()))
+		// Where the sentence says something else. It can be wider than a number.
+		if len(it.Programs) > 0 || it.Unread > 0 {
+			when := report.When(it.Written, plan.At)
+			lines = append(lines, "  "+Fg(t.Muted).Render(fit(i18n.T("tui.written-last"), labelW))+Fg(t.Ink).Render(fitRight(when, max(barAt-2-labelW-2, ansi.StringWidth(when)))))
+		}
+		if len(it.Programs) > 0 {
+			lines = append(lines, "", head.Render(fit(i18n.T("tui.programs"), w)))
+			for i, p := range it.Programs {
+				if len(lines) >= h-2 {
+					lines = append(lines, "  "+Fg(t.Muted).Render(i18n.TN("tui.more", len(it.Programs)-i, report.Count(int64(len(it.Programs)-i)))))
+					break
+				}
+				lines = append(lines, "  "+Fg(t.Ink).Render(fit(report.Opened([]remove.Program{p}), min(24, w-14)))+"  "+Fg(t.Muted).Render(i18n.TN("tui.open-files", p.Files, report.Count(int64(p.Files)))))
+			}
+		}
+		if plan.Unseen > 0 && len(lines) < h-3 {
+			lines = append(lines, "")
+			for _, l := range strings.Split(ansi.Wordwrap(i18n.TN("now.refused", plan.Unseen, report.Count(int64(plan.Unseen))), w, ""), "\n") {
+				lines = append(lines, Fg(t.Muted).Render(l))
+			}
+		}
+	}
+	for len(lines) < h-1 {
+		lines = append(lines, "")
+	}
+	return append(lines[:max(h-1, 0)], Fg(t.Muted).Render(report.Middle(visible.Text(it.Path), w)))
+}
+
+// deleteView is the screen while it deletes: one block in the middle, as while it measures.
+func (m model) deleteView() string {
+	t, p := m.th, m.del.progress
+	whole := least(m.del.plan.Inodes())
+	done := p.Items.Load()
+	so := i18n.T("tui.deleted-so-far", report.Count(done), report.Count(whole), units.Show(p.Disk.Load()))
+	if took := m.b.Now().Sub(m.del.since).Round(time.Second); took >= time.Second {
+		so += "  ·  " + report.Ago(took)
+	}
+	w := min(m.width-8, 72)
+	return m.middle([]string{
+		lipgloss.NewStyle().Bold(true).Foreground(t.Ink).Render(fit(i18n.T("tui.deleting"), w)),
+		Fg(t.Muted).Render(fit(so, w)),
+		t.Bar(w, whole, Part{done, t.Bad}),
+		Fg(t.Muted).Render(report.Middle(visible.Text(p.Where()), w)),
+	}, w)
+}
+
+// middle is a page with one block of lines in the middle of the screen, at one edge. Each
+// centered on its own would jump about as the last line changes.
+func (m model) middle(lines []string, w int) string {
+	body := make([]string, m.bodyHeight())
+	top := max((len(body)-len(lines))/2, 0)
+	for i, l := range lines {
+		if top+i < len(body) {
+			body[top+i] = strings.Repeat(" ", (m.width-w)/2) + l
+		}
+	}
+	return m.page(body, "", m.keys())
+}
+
+// deletedView is how it went, as `duxt delete` writes it.
+func (m model) deletedView() string {
+	t, h := m.th, m.bodyHeight()
+	var body []string
+	// As many of what stays as there is room for.
+	for few := max(h, 2); few >= 1; few-- {
+		var b strings.Builder
+		report.RemoveTable{W: &b, Width: m.width - 2, Few: few, Screen: true}.Result(m.del.plan, m.del.result)
+		body = nil
+		for i, l := range strings.Split(strings.TrimRight(b.String(), "\n"), "\n") {
+			style := Fg(t.Ink)
+			if i == 0 {
+				style = style.Bold(true)
+			}
+			for _, part := range strings.Split(ansi.Wordwrap(l, m.width-2, ""), "\n") {
+				body = append(body, " "+style.Render(part))
+			}
+		}
+		if len(body) <= h {
+			break
+		}
+	}
+	return m.page(body, "", m.keys())
+}
