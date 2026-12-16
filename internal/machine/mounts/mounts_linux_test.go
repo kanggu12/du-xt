@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -158,5 +159,19 @@ func TestAFolderBelowAClosedOneIsFound(t *testing.T) {
 	defer os.Chmod(above, 0o700)
 	if d, err := Find("."); err != nil || d.Mount == "" {
 		t.Errorf("%+v, %v", d, err)
+	}
+}
+
+func TestWhatIsMountedInAFolderIsFound(t *testing.T) {
+	table := []Mount{{Point: "/"}, {Point: "/data"}, {Point: "/data/in"}, {Point: "/data/in/deep"}, {Point: "/database"}}
+	for path, want := range map[string]string{
+		"/data":         "/data/in /data/in/deep",
+		"/data/in/deep": "",
+		"/dat":          "",
+		"/":             "/data /data/in /data/in/deep /database",
+	} {
+		if got := strings.Join(Below(table, path), " "); got != want {
+			t.Errorf("in %s: %q, want %q", path, got, want)
+		}
 	}
 }

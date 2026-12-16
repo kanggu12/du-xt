@@ -46,6 +46,17 @@ func within(path, point string) bool {
 	return point == "/" || path == point || strings.HasPrefix(path, point+"/")
 }
 
+// Below are the places in a folder where something is mounted. path is from the root and
+// without links, as the table has them.
+func Below(table []Mount, path string) (points []string) {
+	for _, m := range table {
+		if m.Point != path && within(m.Point, path) {
+			points = append(points, m.Point)
+		}
+	}
+	return points
+}
+
 // below is the rest of a path that is within point, without a slash in front.
 func below(path, point string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(path, strings.TrimSuffix(point, "/")), "/")
