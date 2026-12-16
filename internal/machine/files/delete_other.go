@@ -15,6 +15,9 @@ type Target struct{ Entry tree.Entry }
 // Aim fails: folders are read on Linux only.
 func Aim(string, []string) (*Target, error) { return nil, errors.ErrUnsupported }
 
+// Room is one, as there is none to find.
+func Room() int { return 1 }
+
 // Close does nothing.
 func (*Target) Close() {}
 

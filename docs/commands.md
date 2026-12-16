@@ -375,6 +375,8 @@ is, as everywhere: with `current` a link to `v2`, `current/cache` is `v2/cache`,
   at another place. That can be in a container or a service that runs, as with `docker run -v`: it is named then.
   Without `sudo` those of other users may not be seen;
 - what is locked with `chattr +i` or `+a`, and what is in a folder you may not write to;
+- everything on a filesystem that the system does not list as mounted, as in a `chroot` to a folder that is none: what
+  else shows it is not known there;
 - `.`, `..` and `/`. There is no default: `duxt delete` alone is an error.
 
 | Option | What it does |

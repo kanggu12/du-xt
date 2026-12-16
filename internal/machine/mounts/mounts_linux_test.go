@@ -234,6 +234,15 @@ func TestAPlaceIsTheSameByEachWay(t *testing.T) {
 	if a != b || a == c || a != (Place{8, "/data/home/me"}) {
 		t.Errorf("%v, %v and %v", a, b, c)
 	}
+	// What was deleted is not what has its name now. Of a server's folder that is not sure.
+	for kind, shown := range map[string]bool{"ext4": false, "nfs4": true} {
+		if got := a.ShownBy(Mount{FS: 8, Root: "/data/home/me//deleted", Type: kind}); got != shown {
+			t.Errorf("a deleted one on %s: %v", kind, got)
+		}
+	}
+	if !a.ShownBy(Mount{FS: 8, Root: "/data/home/me/in", Type: "ext4"}) {
+		t.Error("one in it is not shown")
+	}
 	if p, ok := PlaceOf(table, 3, "/data"); ok {
 		t.Errorf("on no mount: %v", p)
 	}

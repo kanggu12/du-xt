@@ -433,12 +433,30 @@ func TestAMountWithNoNameIsSeen(t *testing.T) {
 	}
 }
 
+// TestTheMountsAreReadAfterThePaths is for a filesystem that is mounted when somebody goes there.
+func TestTheMountsAreReadAfterThePaths(t *testing.T) {
+	tr := fstree.New(t)
+	tr.File("a/file", 1)
+	open := false
+	set(t, &mounted, func() ([]mounts.Mount, error) {
+		fds, _ := filepath.Glob("/proc/self/fd/*")
+		for _, fd := range fds {
+			to, _ := os.Readlink(fd)
+			open = open || to == tr.Path
+		}
+		return mounts.Whole()
+	})
+	if it := look(t, tr, "a").Items[0]; it.Err != nil || !open {
+		t.Errorf("%v, open %v", it.Err, open)
+	}
+}
+
 // TestWithoutItsMountNothingGoes has a table of mounts that lacks the one of the files, and none.
 func TestWithoutItsMountNothingGoes(t *testing.T) {
 	tr := fstree.New(t)
 	tr.File("a/file", 1)
 	set(t, &mounted, func() ([]mounts.Mount, error) { return []mounts.Mount{{ID: -1, Root: "/", Point: "/"}}, nil })
-	if it := look(t, tr, "a").Items[0]; it.Err != files.ErrMoved {
+	if it := look(t, tr, "a").Items[0]; it.Err != ErrUnlisted {
 		t.Errorf("%v", it.Err)
 	}
 	odd := errors.New("a mount that cannot be read")
@@ -919,10 +937,11 @@ func TestSharedSpaceComesBackAtMost(t *testing.T) {
 // that are too many stay, and nobody waits for them.
 func TestMorePathsThanOpenFiles(t *testing.T) {
 	tr := fstree.New(t)
+	// A folder is read as well, with the others open.
 	var names []string
 	for i := range 100 {
 		names = append(names, fmt.Sprintf("f%d", i))
-		tr.File(names[i], 1)
+		tr.File(names[i]+"/in/file", 1)
 	}
 	var was syscall.Rlimit
 	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &was); err != nil {

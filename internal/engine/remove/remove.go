@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
@@ -127,26 +128,38 @@ type Options struct {
 // mounted, or a ctx that ended: there is no plan then. What cannot be deleted is in the plan,
 // with the reason. Close the plan at the end.
 func Look(ctx context.Context, paths []string, o Options, p *scan.Progress) (*Plan, error) {
-	table, err := mounted()
-	if err != nil {
-		return nil, err
-	}
 	plan := &Plan{At: time.Now()}
-	needed, apart := needed(), others()
+	needed := needed()
+	// Each keeps a folder open until the end, and the scans need some as well.
+	room := files.Room()
 	for _, path := range paths {
-		it := aim(path, o.Top, needed)
+		it := &Item{Given: path, Path: path, Err: syscall.EMFILE}
+		if room > 0 {
+			it = aim(path, o.Top, needed)
+		}
+		if it.target != nil {
+			room--
+		}
 		plan.Items = append(plan.Items, it)
 		if ctx.Err() != nil {
 			plan.Close()
 			return nil, ctx.Err()
 		}
+	}
+	// After the paths were opened: some filesystems are mounted when somebody goes there.
+	table, err := mounted()
+	if err != nil {
+		plan.Close()
+		return nil, err
+	}
+	apart := others()
+	for _, it := range plan.Items {
 		if it.Err != nil {
 			continue
 		}
-		// One whose mount went by now is not where it was.
 		var ok bool
 		if it.place, ok = mounts.PlaceOf(table, it.target.Mount(), it.Path); !ok {
-			it.Err = files.ErrMoved
+			it.Err = ErrUnlisted
 		}
 	}
 	// What is above comes first, so that it is known whether it goes when one in it is

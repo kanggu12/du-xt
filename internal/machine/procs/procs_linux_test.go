@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kanggu12/du-xt/internal/machine/mounts"
+	"github.com/kanggu12/du-xt/internal/testutil/apart"
 )
 
 // mine finds the files this test holds open below dir.
@@ -177,5 +178,24 @@ func TestLoopsAreTheFilesBehindDisks(t *testing.T) {
 	}
 	if got := loopsIn(filepath.Join(dir, "nothing")); len(got) != 0 {
 		t.Errorf("%q", got)
+	}
+}
+
+// TestOneOfEachSetOfMounts runs as a user who may not see which set a program of root has.
+func TestOneOfEachSetOfMounts(t *testing.T) {
+	if !apart.Stranger(t) {
+		return
+	}
+	own, err := mounts.Table("self")
+	if err != nil || len(own) == 0 {
+		t.Fatalf("%d mounts, %v", len(own), err)
+	}
+	seen := map[int]int{own[0].ID: os.Getpid()}
+	for _, o := range Others() {
+		if first := o.Mounts[0].ID; seen[first] != 0 {
+			t.Errorf("%d has the mounts of %d", o.PID, seen[first])
+		} else {
+			seen[first] = o.PID
+		}
 	}
 }

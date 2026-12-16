@@ -29,6 +29,9 @@ var (
 	// ErrInUse is for one that a program with mounts of its own has in them, or something in
 	// it: a container, or a service.
 	ErrInUse = errors.New("a container or a service has it mounted")
+	// ErrUnlisted is for one on a mount that the system does not list, as in a chroot. Where
+	// else it is shown is not known then.
+	ErrUnlisted = errors.New("its filesystem is not among those the system lists as mounted")
 )
 
 // system are the folders of ErrSystem. One that is not on this system is passed over.

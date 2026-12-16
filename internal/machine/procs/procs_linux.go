@@ -201,12 +201,16 @@ func Others() (found []Apart) {
 	}
 	// The first program of a container is the one that it is known by.
 	slices.Sort(pids)
-	seen := map[string]bool{viewOf("/proc/self").space: true}
+	seen := map[string]bool{viewOf("/proc/self").space: true, firstMount("self"): true}
 	for _, pid := range pids {
 		name := strconv.Itoa(pid)
 		// Who may not see which set a program of another user has can still read what is in it.
+		// There can be thousands with the same one, so only its first line is read each time.
 		space, _ := os.Readlink("/proc/" + name + "/ns/mnt")
-		if space != "" && seen[space] {
+		if space == "" {
+			space = firstMount(name)
+		}
+		if space == "" || seen[space] {
 			continue
 		}
 		// One that ended by now has none.
@@ -216,6 +220,19 @@ func Others() (found []Apart) {
 		}
 	}
 	return found
+}
+
+// firstMount is the number of the first mount in a program's table, which no other set has.
+func firstMount(pid string) string {
+	f, err := os.Open("/proc/" + pid + "/mountinfo")
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b := make([]byte, 64)
+	n, _ := f.Read(b)
+	id, _, _ := strings.Cut(string(b[:n]), " ")
+	return id
 }
 
 // list reads the names in a folder.

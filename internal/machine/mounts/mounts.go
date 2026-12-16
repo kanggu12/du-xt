@@ -96,7 +96,19 @@ func PlaceOf(table []Mount, id int, path string) (p Place, ok bool) {
 }
 
 // ShownBy reports whether a mount shows the folder, or one in it.
-func (p Place) ShownBy(m Mount) bool { return m.FS == p.FS && within(m.Root, p.Inside) }
+func (p Place) ShownBy(m Mount) bool { return m.FS == p.FS && within(m.Root, p.Inside) && !m.gone() }
+
+// gone reports whether what the mount shows was deleted, as the kernel writes behind its path.
+// Something else can have the name by now, and the mount does not show that.
+func (m Mount) gone() bool {
+	// Only for kinds that change on this machine alone: elsewhere the kernel can write it of a
+	// folder that it has to look up again.
+	switch m.Type {
+	case "bcachefs", "btrfs", "ext2", "ext3", "ext4", "f2fs", "overlay", "tmpfs", "xfs":
+		return strings.HasSuffix(m.Root, "//deleted")
+	}
+	return false
+}
 
 // below is the rest of a path that is within point, without a slash in front.
 func below(path, point string) string {

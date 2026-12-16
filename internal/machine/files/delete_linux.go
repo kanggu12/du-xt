@@ -75,6 +75,16 @@ func Aim(top string, names []string) (*Target, error) {
 	return t, nil
 }
 
+// Room is how many targets there may be at once. Each has a folder open, and half of what this
+// program may have open is left for the folders that are read.
+func Room() int {
+	var l unix.Rlimit
+	if err := unix.Getrlimit(unix.RLIMIT_NOFILE, &l); err != nil {
+		return 512
+	}
+	return int(min(l.Cur/2, 1<<20))
+}
+
 // look finds out what the name is, and whether it can be deleted.
 func (t *Target) look() error {
 	fd, err := t.open(unix.O_PATH)
