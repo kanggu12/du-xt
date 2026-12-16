@@ -130,3 +130,11 @@ jobs:
           cp dist/*.tar.gz dist/*-checksums.txt "$RUNNER_TEMP/rel/$v/"
           DUXT_BASE_URL="file://$RUNNER_TEMP/rel" DUXT_BIN_DIR="$RUNNER_TEMP/bin" sh build/installers/linux-installer.sh
           "$RUNNER_TEMP/bin/duxt" version | grep -qF "duxt $v "
+          # On a full disk the install fails, and the duxt that is there goes on working.
+          mkdir "$RUNNER_TEMP/small"
+          sudo mount -t tmpfs -o "size=20m,uid=$(id -u)" tmpfs "$RUNNER_TEMP/small"
+          cp "$RUNNER_TEMP/bin/duxt" "$RUNNER_TEMP/small/"
+          head -c 20m /dev/zero > "$RUNNER_TEMP/small/fill" 2>/dev/null || true
+          if DUXT_BASE_URL="file://$RUNNER_TEMP/rel" DUXT_BIN_DIR="$RUNNER_TEMP/small" sh build/installers/linux-installer.sh; then exit 1; fi
+          "$RUNNER_TEMP/small/duxt" version | grep -qF "duxt $v "
+          test "$(ls -A "$RUNNER_TEMP/small" | tr '\n' ' ')" = "duxt fill "

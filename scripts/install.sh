@@ -74,11 +74,13 @@ name="du-xt-${version#v}-linux-$arch"
 archive="$name.tar.gz"
 sums="du-xt-${version#v}-checksums.txt"
 tmp=$(mktemp -d)
-# The download goes away however the script ends. A signal also stops the
-# install there, with the status a shell gives for it.
-trap 'rm -rf "$tmp"' EXIT
-trap 'rm -rf "$tmp"; exit 130' INT
-trap 'rm -rf "$tmp"; exit 143' TERM
+# The new binary is written under this name first, beside the one it replaces.
+new="$bin_dir/.duxt.$$"
+# The download goes away however the script ends, and a binary that is not whole.
+# A signal also stops the install there, with the status a shell gives for it.
+trap 'rm -rf "$tmp"; rm -f "$new"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 say "downloading $archive"
 # shellcheck disable=SC2086 # the options are words of their own
@@ -99,7 +101,11 @@ fi
 # Only the binary, out of the archive's folder.
 tar -xzf "$tmp/$archive" -C "$tmp" "$name/duxt"
 mkdir -p "$bin_dir"
-install -m 0755 "$tmp/$name/duxt" "$bin_dir/duxt"
+# mv would put it into a folder of that name, and say nothing.
+[ ! -d "$bin_dir/duxt" ] || fail "$bin_dir/duxt is a folder; set DUXT_BIN_DIR to install somewhere else"
+# On a full disk this fails, and the duxt that is there stays.
+install -m 0755 "$tmp/$name/duxt" "$new" || fail "could not write to $bin_dir"
+mv -f "$new" "$bin_dir/duxt" || fail "could not write $bin_dir/duxt"
 say "installed $bin_dir/duxt"
 
 # Tell people when the binary is not on their PATH yet.
