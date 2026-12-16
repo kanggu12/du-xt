@@ -230,19 +230,6 @@ func (t RemoveTable) Result(p *remove.Plan, r *remove.Result) {
 	if r.Stopped {
 		fmt.Fprintln(t.W, i18n.T("delete.stopped"))
 	}
-	// A command has the list above it still.
-	if t.Screen {
-		for i, it := range r.Gone {
-			if t.Few > 0 && i == t.Few && len(r.Gone) > t.Few+1 {
-				fmt.Fprintln(t.W, "  "+i18n.T("problem.lost", Count(int64(len(r.Gone)-i))))
-				break
-			}
-			fmt.Fprintln(t.W, "  "+ItemName(it))
-		}
-		if len(r.Gone) > 0 {
-			fmt.Fprintln(t.W)
-		}
-	}
 	for _, d := range p.Disks {
 		// On a large disk both can read the same.
 		at, before, now := visible.Text(cmp.Or(d.Mount, d.Path)), units.Show(d.Before.Free), units.Show(d.After.Free)
@@ -252,39 +239,70 @@ func (t RemoveTable) Result(p *remove.Plan, r *remove.Result) {
 			fmt.Fprintln(t.W, i18n.T("delete.now-free", at, before, now))
 		}
 	}
-	if len(r.Held) > 0 {
-		var sum, rest int64
-		var lines []line
-		for i, h := range r.Held {
-			sum += h.Disk
-			if t.Few > 0 && i >= t.Few && len(r.Held) > t.Few+1 {
-				rest += h.Disk
-				continue
-			}
-			lines = append(lines, line{[]string{units.Show(h.Disk), Opened(h.By)}, visible.Text(h.Path), ""})
-		}
-		fmt.Fprintln(t.W)
-		fmt.Fprintln(t.W, i18n.T("now.held", units.Show(sum)))
-		layWhole(t.W, t.Width, []column{{true, 0}, {false, 1}}, lines)
-		if n := len(r.Held) - len(lines); n > 0 {
-			fmt.Fprintln(t.W, i18n.T("table.more", Count(int64(n)), units.Show(rest)))
-		}
+	if !t.Screen {
+		t.held(r)
+		// Last, as that is next to the prompt.
+		t.left(r)
+		return
 	}
-	// Last, as that is next to the prompt.
-	if len(r.Left) > 0 {
-		list := r.Left
-		if t.Few > 0 && len(list) > t.Few+1 {
-			list = list[:t.Few]
+	// A screen starts at the first line, so what there is to know comes before the names of what
+	// is gone. A command has those in the list above it still.
+	t.left(r)
+	t.held(r)
+	if len(r.Gone) == 0 {
+		return
+	}
+	fmt.Fprintln(t.W)
+	fmt.Fprintln(t.W, i18n.T("delete.gone"))
+	for i, it := range r.Gone {
+		if t.Few > 0 && i == t.Few && len(r.Gone) > t.Few+1 {
+			fmt.Fprintln(t.W, "  "+i18n.T("problem.lost", Count(int64(len(r.Gone)-i))))
+			break
 		}
-		fmt.Fprintln(t.W)
-		fmt.Fprintln(t.W, i18n.T("delete.left"))
-		for _, l := range list {
-			fmt.Fprintf(t.W, "  %s: %s\n", visible.Exact(l.Path), Reason(l.Err, ""))
+		fmt.Fprintln(t.W, "  "+ItemName(it))
+	}
+}
+
+// held lists the deleted files that programs hold open, whose space comes back later.
+func (t RemoveTable) held(r *remove.Result) {
+	if len(r.Held) == 0 {
+		return
+	}
+	var sum, rest int64
+	var lines []line
+	for i, h := range r.Held {
+		sum += h.Disk
+		if t.Few > 0 && i >= t.Few && len(r.Held) > t.Few+1 {
+			rest += h.Disk
+			continue
 		}
-		// No word of --errors: nobody should delete once more for a list.
-		if rest := int64(len(r.Left) - len(list) + r.More); rest > 0 {
-			fmt.Fprintln(t.W, i18n.T("problem.lost", Count(rest)))
-		}
+		lines = append(lines, line{[]string{units.Show(h.Disk), Opened(h.By)}, visible.Text(h.Path), ""})
+	}
+	fmt.Fprintln(t.W)
+	fmt.Fprintln(t.W, i18n.T("now.held", units.Show(sum)))
+	layWhole(t.W, t.Width, []column{{true, 0}, {false, 1}}, lines)
+	if n := len(r.Held) - len(lines); n > 0 {
+		fmt.Fprintln(t.W, i18n.T("table.more", Count(int64(n)), units.Show(rest)))
+	}
+}
+
+// left lists what could not be deleted.
+func (t RemoveTable) left(r *remove.Result) {
+	if len(r.Left) == 0 {
+		return
+	}
+	list := r.Left
+	if t.Few > 0 && len(list) > t.Few+1 {
+		list = list[:t.Few]
+	}
+	fmt.Fprintln(t.W)
+	fmt.Fprintln(t.W, i18n.T("delete.left"))
+	for _, l := range list {
+		fmt.Fprintf(t.W, "  %s: %s\n", visible.Exact(l.Path), Reason(l.Err, ""))
+	}
+	// No word of --errors: nobody should delete once more for a list.
+	if rest := int64(len(r.Left) - len(list) + r.More); rest > 0 {
+		fmt.Fprintln(t.W, i18n.T("problem.lost", Count(rest)))
 	}
 }
 

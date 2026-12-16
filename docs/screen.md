@@ -72,8 +72,8 @@ It takes three steps, and only the last one deletes.
   </picture>
 </p>
 
-After it the screen says what is gone, how much is free, which deleted files programs still hold open, and what could
-not be deleted and why. <kbd>↑</kbd> <kbd>↓</kbd> go through it where it is longer than the screen. Then the folders are
+After it the screen says how much is free, what could not be deleted and why, which deleted files programs still hold
+open, and what is gone. <kbd>↑</kbd> <kbd>↓</kbd> go through it where it is longer than the screen. Then the folders are
 measured again, while the table stays.
 
 What it deletes and refuses is what [`duxt delete`](commands.md#duxt-delete) does. `--read-only` opens a screen

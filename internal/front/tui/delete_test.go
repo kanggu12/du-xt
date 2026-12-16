@@ -628,8 +628,8 @@ func TestEachDiskIsInTheReview(t *testing.T) {
 // lost is the demo with a deletion that leaves many files.
 type lost struct{ *Demo }
 
-func (lost) Delete(context.Context, *remove.Plan, *remove.Progress) *remove.Result {
-	r := &remove.Result{Items: 100, Disk: 5 << 20}
+func (lost) Delete(_ context.Context, plan *remove.Plan, _ *remove.Progress) *remove.Result {
+	r := &remove.Result{Items: 100, Disk: 5 << 20, Gone: plan.Going()}
 	for i := range 30 {
 		r.Left = append(r.Left, remove.Left{Path: fmt.Sprintf("/srv/backup/a name that takes more than a line of a narrow screen/%d", i), Err: errors.New("no")})
 	}
@@ -644,6 +644,11 @@ func TestTheWholeResultCanBeRead(t *testing.T) {
 	m := run(t, screenOf(t, lost{NewDemo()}, smallestW, smallestH), "d", "c", "y", "e", "s", "enter")
 	if s := text(m); m.mode != modeDeleted || !strings.Contains(s, "Deleted 100 files") || !strings.Contains(s, "scroll") || strings.Contains(s, "held3") {
 		t.Fatalf("mode %v\n%s", m.mode, s)
+	}
+	// What there is to know stands before the names of what is gone.
+	all := ansi.Strip(strings.Join(m.resultLines(), "\n"))
+	if free, left, held, gone := strings.Index(all, "free"), strings.Index(all, "Could not be deleted"), strings.Index(all, "held0"), strings.Index(all, "What is gone:"); free < 0 || left < free || held < left || gone < held {
+		t.Errorf("free at %d, left at %d, held at %d, gone at %d\n%s", free, left, held, gone, all)
 	}
 	seen := text(m)
 	for range len(m.resultLines()) {
