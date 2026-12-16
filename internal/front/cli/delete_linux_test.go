@@ -109,6 +109,20 @@ func TestDeleteForScripts(t *testing.T) {
 			t.Errorf("%s: exit %d, want %d; left %q, want %q\n%s%s", c.args, code, c.code, got, c.rest, out, errOut)
 		}
 	}
+	// A * gives the name of a file as an option.
+	for _, name := range []string{"--yes", "--yes=true"} {
+		dir := folder(t)
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if code, _, errOut := call(t, dir, 0, "delete", name, "a", "b.txt"); code != exitUsage || left(t, dir) != name+" a b.txt link" || !strings.Contains(errOut, "has the name --yes") {
+			t.Errorf("%s: exit %d, left %q, %s", name, code, left(t, dir), errOut)
+		}
+		// As a path it is one.
+		if code, _, errOut := call(t, dir, 0, "delete", "-n", "./"+name); code != exitDone {
+			t.Errorf("./%s: exit %d, %s", name, code, errOut)
+		}
+	}
 	// An empty path, as of a variable that is not set.
 	dir := folder(t)
 	if code, _, errOut := call(t, dir, 0, "delete", "--yes", "a", ""); code != exitUsage || left(t, dir) != "a b.txt link" {

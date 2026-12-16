@@ -169,6 +169,7 @@ filesystem mounted in them are refused. Links are deleted and not followed.`,
 	"help.delete.errors": "list everything that could not be deleted",
 	"usage.delete-what":  "delete needs the path of a folder or a file",
 	"usage.delete-both":  "only one of --dry-run and --yes",
+	"usage.delete-named": "a file here has the name --yes, and * gives it as the option; ./* does not",
 	"usage.delete-json":  "--json does not ask, so it needs --yes or --dry-run",
 	"usage.delete-ask":   "delete asks in a terminal only; --yes deletes without asking, and --dry-run shows what would go",
 
@@ -371,6 +372,7 @@ du -x처럼 폴더가 있는 디스크만 봅니다. 남은 공간과 차는 속
 	"help.delete.errors": "지우지 못한 것을 모두 보여 줌",
 	"usage.delete-what":  "delete 뒤에는 폴더나 파일의 경로를 적습니다",
 	"usage.delete-both":  "--dry-run과 --yes 중 하나만 쓸 수 있습니다",
+	"usage.delete-named": "이름이 --yes인 파일이 여기 있어 *가 그 이름을 옵션으로 넘깁니다. ./*로 적으면 파일로 읽습니다",
 	"usage.delete-json":  "--json은 묻지 않으므로 --yes나 --dry-run이 있어야 합니다",
 	"usage.delete-ask":   "delete는 터미널에서만 묻습니다. --yes는 묻지 않고 지우고, --dry-run은 보여 주기만 합니다",
 

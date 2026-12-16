@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -46,6 +47,8 @@ func newDelete(s streams) *cobra.Command {
 			}
 		}
 		switch {
+		case yes && named("--yes"):
+			return usage(i18n.T("usage.delete-named"))
 		case dry && yes:
 			return usage(i18n.T("usage.delete-both"))
 		case asJSON && !dry && !yes:
@@ -113,6 +116,13 @@ func newDelete(s streams) *cobra.Command {
 		return nil
 	}
 	return c
+}
+
+// named reports whether a file in the current folder is called like an option, as --yes or
+// --yes=true. A * gives its name as one, and nobody would be asked.
+func named(option string) bool {
+	found, _ := filepath.Glob(option + "*")
+	return len(found) > 0
 }
 
 // confirmed asks for the word. Anything else is a no, as are Ctrl-C and the end of the input.
