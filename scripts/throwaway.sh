@@ -5,7 +5,8 @@
 #   scripts/throwaway.sh                         the tests that delete
 #   scripts/throwaway.sh --mounts                the same with those that mount something
 #   scripts/throwaway.sh go test ./internal/...  any other command
-#   scripts/throwaway.sh python3 _work/tools/mutate.py   changes that a test has to notice
+#
+# Files that git ignores stay behind, but for the folders named in ALSO.
 #
 # The container gets no folder of this machine, not even to read, and no more rights than
 # Docker gives by itself. With --mounts it may also make namespaces, in which a test mounts
@@ -19,11 +20,11 @@ if [ "${1-}" = --mounts ]; then calls=unconfined; shift; fi
 version=$(sed -n 's/^toolchain go//p' go.mod)
 files=$(mktemp)
 trap 'rm -f "$files"' EXIT
-# The files as they are now, also those not yet added, and the local tools. What was deleted
-# and not yet committed is left out.
+# The files as they are now, also those not yet added. What was deleted and not yet committed
+# is left out.
 {
   git ls-files -co --exclude-standard
-  for d in _work/tools _work/mut; do if [ -d $d ]; then find $d -type f; fi; done
+  for d in ${ALSO-}; do find "$d" -type f; done
 } | while IFS= read -r f; do if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\n' "$f"; fi; done > "$files"
 tar -c -T "$files" | docker run --rm -i \
   --security-opt no-new-privileges --security-opt "seccomp=$calls" --memory 8g --pids-limit 4096 \
