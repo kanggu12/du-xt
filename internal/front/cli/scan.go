@@ -126,7 +126,7 @@ func (o *scanOptions) each(ctx context.Context, paths []string, s streams, done 
 		}
 		if ctx.Err() != nil {
 			unstarted++
-			failed(path, errors.New(i18n.T("error.stopped")))
+			failed(path, i18n.E("error.stopped"))
 			continue
 		}
 		var p scan.Progress

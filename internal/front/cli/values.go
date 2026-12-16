@@ -75,9 +75,9 @@ func unusable(name string, err error) error {
 	var version snap.VersionError
 	switch {
 	case errors.As(err, &version):
-		return errors.New(i18n.T("error.version", name, int(version)))
+		return i18n.E("error.version", name, int(version))
 	case errors.Is(err, snap.ErrDamaged):
-		return errors.New(i18n.T("error.damaged", name))
+		return i18n.E("error.damaged", name)
 	}
 	return err
 }

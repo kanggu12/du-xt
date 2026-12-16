@@ -12,6 +12,7 @@ import (
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
 	"github.com/kanggu12/du-xt/internal/engine/scan"
+	"github.com/kanggu12/du-xt/internal/front/i18n"
 )
 
 // schema is the version of the JSON format. It goes up when a field is removed or
@@ -64,7 +65,7 @@ func JSON(w io.Writer, r *scan.Result, c Choice, limit *Limit) {
 func JSONError(w io.Writer, path string, err error) {
 	fmt.Fprintf(w, `{"schema":%d,`, schema)
 	named(w, "top", path)
-	fmt.Fprintf(w, `,"complete":false,"error":%s,"folders":[]}`+"\n", value(text(err.Error())))
+	fmt.Fprintf(w, `,"complete":false,"error":%s,"folders":[]}`+"\n", value(text(i18n.Plain(err))))
 }
 
 // named writes a path as a field, and its bytes as a second one when they are not

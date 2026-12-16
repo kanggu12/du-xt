@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -25,6 +26,7 @@ import (
 	"github.com/kanggu12/du-xt/internal/core/units"
 	"github.com/kanggu12/du-xt/internal/engine/scan"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
+	"github.com/kanggu12/du-xt/internal/front/report"
 	"github.com/kanggu12/du-xt/internal/testutil/fstree"
 )
 
@@ -173,6 +175,8 @@ func TestCommandLines(t *testing.T) {
 		{"-j x a", exitUsage, "", "-j is a number of jobs above 0"},
 		{"-j 0 a", exitUsage, "", "above 0"},
 		{"--json=yes a", exitUsage, "", "--json: takes no value"},
+		{"--all=false a", exitUsage, "", "--all: takes no value"},
+		{"check --max=1 --json=false a", exitUsage, "", "--json: takes no value"},
 		{"help nonsense", exitUsage, "", "there is no command nonsense"},
 		{"help grew", exitDone, "what grew in the last day", ""},
 		{"grew --since soon a", exitUsage, "", "Try 'duxt grew --help'."},
@@ -183,6 +187,18 @@ func TestCommandLines(t *testing.T) {
 		{"check --max=102400 a", exitOver, "a: 104K, over the limit of 102400", ""},
 		{"diff --from gone a", exitIncomplete, "", "gone"},
 		{"diff --from b.txt a", exitIncomplete, "", "b.txt: not a saved scan"},
+		// A variable that is not set is no wish for what comes without the option.
+		{"diff --from= a", exitUsage, "", "a file with an empty name"},
+		{"diff --from b.txt --to=", exitUsage, "", "a file with an empty name"},
+		{"save --output= a", exitUsage, "", "a file with an empty name"},
+		// What is there cannot be written to.
+		{"save -o a a", exitIncomplete, "", "cannot write a: is a directory"},
+		{"save -o b.txt/x a", exitIncomplete, "", "cannot write b.txt/x: not a directory"},
+		// Every command has an object for a program, also when there is nothing to tell.
+		{"diff --json gone", exitIncomplete, `"top":"gone","complete":false,"error":"stat gone: no such file or directory","folders":[]}`, "cannot read gone"},
+		{"diff --json --from b.txt a", exitIncomplete, `"complete":false,"error":"b.txt: not a saved scan`, "b.txt: not a saved scan"},
+		{"diff --json --since soon a", exitUsage, "", "not a time"},
+		{"now --json gone", exitIncomplete, `"path":"gone","complete":false,"error":"`, "cannot read gone"},
 	} {
 		t.Run(c.args, func(t *testing.T) {
 			code, out, errOut := call(t, dir, 0, strings.Fields(c.args)...)
@@ -740,5 +756,44 @@ func TestTheDocsHaveEveryCommandAndOption(t *testing.T) {
 	}
 	if seen < 60 {
 		t.Errorf("only %d options were looked for", seen)
+	}
+}
+
+// TestErrorsForProgramsAreInOneLanguage has the same JSON in each, and people their own.
+func TestErrorsForProgramsAreInOneLanguage(t *testing.T) {
+	dir := folder(t)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	defer i18n.Set(i18n.English)
+	for _, args := range [][]string{{"--json", "--time-limit=1ns", "a"}, {"diff", "--json", "a"}, {"diff", "--json", "--from", "b.txt", "a"}} {
+		i18n.Set(i18n.English)
+		_, english, _ := call(t, dir, 0, args...)
+		i18n.Set(i18n.Korean)
+		_, korean, said := call(t, dir, 0, args...)
+		if english != korean || !strings.Contains(english, `"error":"`) {
+			t.Errorf("%q: %q in Korean, %q in English", args, korean, english)
+		}
+		if !strings.ContainsFunc(said, func(r rune) bool { return unicode.Is(unicode.Hangul, r) }) {
+			t.Errorf("%q says %q", args, said)
+		}
+	}
+}
+
+// TestTheRestOfWhatGrewHasBoth leaves files out that are new, and some that are older and were
+// written to.
+func TestTheRestOfWhatGrewHasBoth(t *testing.T) {
+	made, written := tree.Entry{Born: 5, Written: 5, Disk: 4096}, tree.Entry{Born: 1, Written: 5, Disk: 8192}
+	tr := tree.New(tree.Entry{Name: []byte("top"), Folder: true, Born: 1, Written: 5, Disk: 512}, tree.Options{Since: []int64{3}})
+	c := tr.Contents()
+	for i, e := range []tree.Entry{made, made, made, written, written} {
+		e.Name = []byte{byte('a' + i)}
+		c.Add(e, i < 2 || i == 3)
+	}
+	tr.Fill(tree.Top, &c)
+	tr.Finish(ledger.Interrupted)
+	var out bytes.Buffer
+	p := report.Period{Since: time.Unix(0, 3), Now: time.Unix(0, 6)}
+	report.GrewTable{W: &out, Rows: 1, Period: p}.Add(&scan.Result{Path: "top", Tree: tr, Dropped: 2})
+	if want := "... and 4 more, 8.0K new and 16.0K written\n"; !strings.Contains(out.String(), want) {
+		t.Errorf("no %q in\n%s", want, out.String())
 	}
 }

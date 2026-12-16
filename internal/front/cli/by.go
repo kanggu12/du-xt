@@ -23,7 +23,7 @@ func newBy(s streams) *cobra.Command {
 	f := c.Flags()
 	f.SortFlags = false
 	o.ownFlags(f)
-	f.BoolVar(&asJSON, "json", false, i18n.T("help.json"))
+	f.BoolVar(&asJSON, "json", false, i18n.T("help.json-each"))
 	f.BoolVar(&asCSV, "csv", false, i18n.T("help.csv"))
 	c.RunE = func(c *cobra.Command, args []string) error {
 		if len(args) == 0 || args[0] != "owner" && args[0] != "group" {

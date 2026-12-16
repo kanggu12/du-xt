@@ -38,6 +38,10 @@ func newSave(s streams) *cobra.Command {
 		if len(paths) > 1 {
 			return usage(i18n.T("usage.one-folder", "save"))
 		}
+		// A variable that is not set, most of the time.
+		if f.Changed("output") && out == "" {
+			return usage(i18n.T("usage.empty-file"))
+		}
 		if err := o.prepare(); err != nil {
 			return err
 		}

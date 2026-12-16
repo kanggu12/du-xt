@@ -327,6 +327,13 @@ func NowJSON(w io.Writer, r *now.Result) {
 	io.WriteString(w, "}\n")
 }
 
+// NowJSONError writes a folder that could not be watched, in the same form.
+func NowJSONError(w io.Writer, path string, err error) {
+	fmt.Fprintf(w, `{"schema":%d,`, schema)
+	named(w, "path", path)
+	fmt.Fprintf(w, `,"complete":false,"error":%s,"files":[],"held":[]}`+"\n", value(text(i18n.Plain(err))))
+}
+
 // nowFiles writes files as a list.
 func nowFiles(w io.Writer, files []now.File) {
 	io.WriteString(w, "[")

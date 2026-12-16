@@ -22,6 +22,10 @@ The [exit code](commands.md#exit-codes) is the same in every form.
 Each command writes one object on one line, and `duxt`, `grew`, `by` and `check` one for each folder given. The examples
 here are broken up and shortened for reading.
 
+When nothing could be measured, as with a folder that is not there, the object has `"complete": false` and an `error`.
+In that of `delete` each item has its own `error`, and `doctor` has one beside each answer that it lacks, such as
+`space_error`. Errors are in English in every language. A wrong command line, with exit code 2, writes no object.
+
 **A size is a range.** An exact one has the same `min` and `max`. When part could not be measured, the unknown end is
 `null`, and `why` has the reasons:
 

@@ -62,15 +62,25 @@ func newDelete(s streams) *cobra.Command {
 		hide := show(s, &look)
 		p, err := remove.Look(c.Context(), args, remove.Options{}, &look)
 		hide()
-		if errors.Is(err, context.Canceled) {
-			fmt.Fprintln(s.err, "duxt:", i18n.T("delete.nothing"))
-			return exitError(exitIncomplete)
-		}
+		out, flush := buffered(s)
 		if err != nil {
+			stopped := errors.Is(err, context.Canceled)
+			if stopped {
+				err = i18n.E("error.stopped")
+			}
+			if asJSON {
+				report.RemoveJSONError(out, dry, err)
+			}
+			if err := flush(); err != nil {
+				return err
+			}
+			if stopped {
+				fmt.Fprintln(s.err, "duxt:", i18n.T("delete.nothing"))
+				return exitError(exitIncomplete)
+			}
 			return err
 		}
 		defer p.Close()
-		out, flush := buffered(s)
 		t := report.RemoveTable{W: out, Width: s.outWidth, Few: few}
 		if all {
 			t.Few = 0

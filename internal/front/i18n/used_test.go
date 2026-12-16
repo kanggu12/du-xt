@@ -14,7 +14,7 @@ import (
 // Every text the program asks for has to be in the catalog, and the other way
 // round.
 func TestEveryKeyIsUsed(t *testing.T) {
-	call := regexp.MustCompile(`i18n\.TN?\(\s*"([^"]+)"`)
+	call := regexp.MustCompile(`i18n\.(?:TN?|E)\(\s*"([^"]+)"`)
 	used := map[string]bool{}
 	err := filepath.WalkDir("..", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {

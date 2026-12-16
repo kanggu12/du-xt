@@ -386,6 +386,11 @@ func RemoveJSON(w io.Writer, p *remove.Plan, dry bool, r *remove.Result) {
 	io.WriteString(w, "]}}\n")
 }
 
+// RemoveJSONError writes that nothing could be looked at, in the same form.
+func RemoveJSONError(w io.Writer, dry bool, err error) {
+	fmt.Fprintf(w, `{"schema":%d,"dry_run":%v,"complete":false,"error":%s,"items":[],"deleted":null}`+"\n", schema, dry, value(text(i18n.Plain(err))))
+}
+
 // appendPrograms adds programs as a list.
 func appendPrograms(to []byte, by []remove.Program) []byte {
 	to = append(to, '[')

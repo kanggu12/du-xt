@@ -50,10 +50,16 @@ func newNow(s streams) *cobra.Command {
 		hide := showWatch(s, &p, disk, watch)
 		r, err := now.Run(c.Context(), paths[0], now.Options{For: watch}, &p)
 		hide()
+		out, flush := buffered(s)
 		if err != nil {
+			if asJSON {
+				report.NowJSONError(out, paths[0], err)
+			}
+			if err := flush(); err != nil {
+				return err
+			}
 			return err
 		}
-		out, flush := buffered(s)
 		if asJSON {
 			report.NowJSON(out, r)
 		} else {

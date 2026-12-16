@@ -84,7 +84,7 @@ func OwnedJSONError(w io.Writer, path string, group bool, err error) {
 	if group {
 		by = "group"
 	}
-	fmt.Fprintf(w, `,"complete":false,"error":%s,"by":%q,"owners":[]}`+"\n", value(text(err.Error())), by)
+	fmt.Fprintf(w, `,"complete":false,"error":%s,"by":%q,"owners":[]}`+"\n", value(text(i18n.Plain(err))), by)
 }
 
 // OwnedJSON writes one folder as one object on one line.
