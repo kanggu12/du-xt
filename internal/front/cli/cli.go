@@ -65,7 +65,12 @@ type streams struct {
 	// it, so the screen can open and a question be asked. The tests set it for
 	// questions alone.
 	screen bool
+	// dumb is set for a terminal that only adds text. A question can be asked there.
+	dumb bool
 }
+
+// draws reports whether the screen can open.
+func (s streams) draws() bool { return s.screen && !s.dumb }
 
 // rows is how many entries a table shows: what fits in the terminal with the
 // other lines it has, or all of them in a file or a pipe.
@@ -83,9 +88,9 @@ func Execute() int {
 	s.outWidth, s.outHeight = size(os.Stdout)
 	s.errWidth, _ = size(os.Stderr)
 	s.screen = s.outWidth > 0 && term.IsTerminal(os.Stdin.Fd())
-	// Such a terminal only adds text: no line of progress can be written over there.
-	if os.Getenv("TERM") == "dumb" {
-		s.errWidth = 0
+	// No line of progress can be written over there either.
+	if term := os.Getenv("TERM"); term == "" || term == "dumb" {
+		s.dumb, s.errWidth = true, 0
 	}
 	return run(os.Args[1:], s)
 }

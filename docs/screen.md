@@ -109,6 +109,6 @@ snapshots are left out of `/`, and the free space is that of the whole disk.
 | `--theme dark` or `light` | the colors, for a terminal that does not tell its own |
 | `--exclude`, `-X`, `-j`, `--time-limit` | as for [every scan](commands.md#options-of-every-scan) |
 
-The screen ends with the exit code of its last scan, as `duxt FOLDER` would. Without a terminal `duxt browse` ends with
-an error, and `duxt` alone writes lines as du does. The words follow the locale, in English or Korean, and
-`DUXT_LANG=en` or `ko` sets them.
+The screen ends with the exit code of its last scan, as `duxt FOLDER` would. Without a terminal, or in one that only
+adds text (`TERM=dumb`), `duxt browse` ends with an error, and `duxt` alone writes what `duxt .` does. The words follow
+the locale, in English or Korean, and `DUXT_LANG=en` or `ko` sets them.

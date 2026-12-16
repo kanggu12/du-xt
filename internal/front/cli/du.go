@@ -111,7 +111,7 @@ func (o *duOptions) which(s tree.Sizes) ledger.Bytes {
 // run measures the folders given and writes them.
 func (o *duOptions) run(c *cobra.Command, args []string, s streams) error {
 	// duxt alone in a terminal is the screen, with the options it takes.
-	if len(args) == 0 && s.screen && c.Flags().NFlag() == 0 {
+	if len(args) == 0 && s.draws() && c.Flags().NFlag() == 0 {
 		if err := o.prepare(); err != nil {
 			return err
 		}

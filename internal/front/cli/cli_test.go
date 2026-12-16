@@ -797,3 +797,20 @@ func TestTheRestOfWhatGrewHasBoth(t *testing.T) {
 		t.Errorf("no %q in\n%s", want, out.String())
 	}
 }
+
+// TestATerminalThatOnlyAddsTextHasNoScreen runs what opens the screen in one: duxt alone writes
+// the table, and browse says that it cannot. A question can still be asked there.
+func TestATerminalThatOnlyAddsTextHasNoScreen(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, c := range []struct {
+		args string
+		code int
+		want string
+	}{{"", exitDone, "ITEMS  NAME\n"}, {"browse", exitIncomplete, "needs a terminal"}} {
+		var out bytes.Buffer
+		s := streams{out: &out, err: &out, outWidth: 80, outHeight: 24, screen: true, dumb: true}
+		if code := run(strings.Fields(c.args), s); code != c.code || !strings.Contains(out.String(), c.want) {
+			t.Errorf("duxt %s: exit %d\n%s", c.args, code, out.String())
+		}
+	}
+}

@@ -118,7 +118,7 @@ func browse(c *cobra.Command, s streams, top string, o scanOptions, sf screenFla
 		_, err = fmt.Fprintln(s.out, frame)
 		return err
 	}
-	if !s.screen {
+	if !s.draws() {
 		return errors.New(i18n.T("error.no-terminal"))
 	}
 	complete, err := tui.Run(c.Context(), b, top, tui.Options{Theme: sf.theme, ReadOnly: sf.readOnly})
