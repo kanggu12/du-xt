@@ -19,8 +19,8 @@
 </p>
 
 1. **The disk.** Its free space, how fast it filled in the last ten seconds, and when it is full, if that is within a
-   day. The time is counted at the lower rate of the last ten seconds and the last minute. With no space free it says
-   `full`.
+   day. The time is counted at the lower rate of the last ten seconds and the last minute, and only once the disk has
+   grown for a few seconds in a row, or again and again. With no space free it says `full`.
 2. **The open folder,** the largest entry first. NEW 1D is the space of the files made in the last day. The bar is each
    entry's share of the open folder, with what is new in blue.
 3. **What grew in the last day,** each line followed down to the folder that has nearly all of the growth. *new* is the

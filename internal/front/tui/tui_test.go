@@ -970,6 +970,35 @@ func TestAFullDiskIsTheLoudestState(t *testing.T) {
 	if header := ansi.Strip(m.header()); !strings.Contains(header, "full in 4 hours") {
 		t.Errorf("all that is known: %q", header)
 	}
+	// 3 MB written once, soon after the screen was opened, with 180 MB free.
+	for wrote := range 11 {
+		for seen := wrote + 2; seen <= 12; seen++ {
+			m.samples = nil
+			for i := range seen {
+				used := int64(0)
+				if i > wrote {
+					used = 3 << 20
+				}
+				m.samples = append(m.samples, sample{time.Unix(int64(i), 0), used, 180 << 20})
+			}
+			if header := ansi.Strip(m.header()); strings.Contains(header, "full in") {
+				t.Errorf("written once after %d seconds, seen after %d: %q", wrote, seen-1, header)
+			}
+		}
+	}
+	// The same in a screen that was open for long, and 3 MB every twenty seconds.
+	for wrote := range 60 {
+		for _, every := range []int{100, 20} {
+			m.samples = nil
+			for i := range 61 {
+				m.samples = append(m.samples, sample{time.Unix(int64(i), 0), int64((i-wrote-1+100)/every) * 3 << 20, 180 << 20})
+			}
+			header := ansi.Strip(m.header())
+			if growing := strings.Contains(header, "K/s"); strings.Contains(header, "full in") != (growing && every == 20) {
+				t.Errorf("written after %d seconds, and each %d: %q", wrote, every, header)
+			}
+		}
+	}
 }
 
 // TestTheSentencesOfTheNowScreenAreWhole reads them at narrow widths in both languages: they

@@ -891,6 +891,39 @@ func (m model) selected() (row, bool) {
 // whether that is known.
 func (m model) rate() (float64, bool) { return m.rateOver(10 * time.Second) }
 
+// steady is the lowest rate in the thirds of the last ten seconds. What was written once is in
+// one of them, or on the edge of two, so that it is 0 then.
+func (m model) steady() float64 {
+	last := m.samples[max(len(m.samples)-11, 0):]
+	n := len(last) - 1
+	if n < 3 {
+		return 0
+	}
+	var rates [3]float64
+	for i := range rates {
+		a, b := last[n*i/3], last[n*(i+1)/3]
+		if secs := b.at.Sub(a.at).Seconds(); secs > 0 {
+			rates[i] = float64(b.used-a.used) / secs
+		}
+	}
+	return max(slices.Min(rates[:]), 0)
+}
+
+// grewBefore reports whether the disk filled in the minute before the last ten seconds as well.
+func (m model) grewBefore() bool {
+	last := m.samples[len(m.samples)-1].at
+	from, to := m.samples[0], m.samples[0]
+	for _, s := range m.samples {
+		switch ago := last.Sub(s.at); {
+		case ago >= time.Minute:
+			from, to = s, s
+		case ago >= 10*time.Second:
+			to = s
+		}
+	}
+	return to.used > from.used
+}
+
 // rateOver is how fast it filled in a time up to now, or since the screen was opened.
 func (m model) rateOver(back time.Duration) (float64, bool) {
 	if len(m.samples) < 3 {

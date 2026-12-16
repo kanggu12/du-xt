@@ -226,9 +226,16 @@ func (m model) status() (right []string, urgent bool) {
 	}
 	right = append(right, Fg(t.Mark).Render(i18n.T("tui.filling", units.Show(int64(r)))))
 	// At the lower of the two rates: a program that writes for a moment does not fill
-	// the disk, and would make the loudest word of the screen come and go.
+	// the disk, and would make the loudest word of the screen come and go. In the first
+	// minute both are of the same time, and the rate has to last for a few seconds. After
+	// that it can also come again and again.
 	if longer, ok := m.rateOver(time.Minute); ok {
 		r = min(r, longer)
+	}
+	if steady := m.steady(); m.samples[len(m.samples)-1].at.Sub(m.samples[0].at) < 55*time.Second {
+		r = min(r, steady)
+	} else if steady == 0 && !m.grewBefore() {
+		r = 0
 	}
 	if left, ok := fullIn(free, r); ok {
 		return append(right, bad.Render(i18n.T("tui.full-in", report.Ago(max(left, time.Second))))), true
