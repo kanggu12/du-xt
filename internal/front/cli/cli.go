@@ -83,6 +83,10 @@ func Execute() int {
 	s.outWidth, s.outHeight = size(os.Stdout)
 	s.errWidth, _ = size(os.Stderr)
 	s.screen = s.outWidth > 0 && term.IsTerminal(os.Stdin.Fd())
+	// Such a terminal only adds text: no line of progress can be written over there.
+	if os.Getenv("TERM") == "dumb" {
+		s.errWidth = 0
+	}
 	return run(os.Args[1:], s)
 }
 
@@ -149,24 +153,44 @@ func newRoot(s streams, args []string) *cobra.Command {
 	root.SetVersionTemplate("duxt {{.Version}}\n")
 	// Only a wrong option reaches this: every other error comes from RunE.
 	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error { return usage(wrongOption(root, c, args, err)) })
-	// The completion command is left out until there is a release to install.
+	// The completion command is left out: its pages are cobra's own, and in English alone.
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.AddCommand(newBrowse(s), newNow(s), newGrew(s), newSave(s), newDiff(s), newBy(s), newCheck(s), newDelete(s), newDoctor(s), newVersion())
 	// cobra adds these two with words of its own.
 	root.InitDefaultHelpCmd()
 	for _, c := range root.Commands() {
 		if c.Name() == "help" {
-			c.Short, c.Run, c.RunE = i18n.T("help.help"), nil, help
+			c.Short, c.Long, c.Run, c.RunE = i18n.T("help.help"), "", nil, help
 		}
 		c.DisableFlagsInUseLine = true
 		c.InitDefaultHelpFlag()
 		if f := c.Flags().Lookup("help"); f != nil {
 			f.Usage = i18n.T("help.flag")
 		}
+		c.Flags().VisitAll(bare)
 	}
+	root.Flags().VisitAll(bare)
 	root.DisableFlagsInUseLine = true
 	root.SetUsageTemplate(usagePage())
 	return root
+}
+
+// noValue is an option without a value. pflag would take --all=false for it being left out.
+type noValue struct{ pflag.Value }
+
+// Set refuses every value but the one that pflag has for none.
+func (v noValue) Set(s string) error {
+	if s != "true" {
+		return errors.New(i18n.T("usage.no-value"))
+	}
+	return v.Value.Set(s)
+}
+
+// bare makes an option without a value refuse one.
+func bare(f *pflag.Flag) {
+	if f.Value.Type() == "bool" {
+		f.Value = noValue{f.Value}
+	}
 }
 
 // help is `duxt help COMMAND`. cobra's own shows the main page for a command that is not
