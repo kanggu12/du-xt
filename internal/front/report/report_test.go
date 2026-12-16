@@ -13,6 +13,7 @@ import (
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
 	"github.com/kanggu12/du-xt/internal/core/tree"
+	"github.com/kanggu12/du-xt/internal/engine/remove"
 	"github.com/kanggu12/du-xt/internal/engine/scan"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 )
@@ -206,6 +207,17 @@ func TestCount(t *testing.T) {
 	for n, want := range map[int64]string{0: "0", 999: "999", 1000: "1,000", 1234567: "1,234,567"} {
 		if got := Count(n); got != want {
 			t.Errorf("%d: %q, want %q", n, got, want)
+		}
+	}
+}
+
+// TestADiskInAFileHasNoNumber names those who use a file: programs by their number, and a disk
+// whose content is the file by its name alone.
+func TestADiskInAFileHasNoNumber(t *testing.T) {
+	loop, java := remove.Program{Name: "loop3", Files: 1}, remove.Program{PID: 2481, Name: "java", Files: 1}
+	for want, by := range map[string][]remove.Program{"loop3": {loop}, "java 2481": {java}, "java 2481 +1": {java, loop}, "? 7": {{PID: 7}}} {
+		if got := Opened(by); got != want {
+			t.Errorf("%q, want %q", got, want)
 		}
 	}
 }

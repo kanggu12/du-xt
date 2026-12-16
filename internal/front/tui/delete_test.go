@@ -572,8 +572,16 @@ func TestTheWholeResultCanBeRead(t *testing.T) {
 			t.Errorf("%q is never seen", want)
 		}
 	}
-	if end := text(m); text(run(t, m, "pgdown")) != end || text(run(t, m, "up")) == end || text(run(t, m, "home", "end")) != end || !strings.Contains(text(run(t, m, "home")), "Deleted 100") {
+	if end := text(m); text(run(t, m, "pgdown")) != end || text(run(t, m, "pgdown", "up")) == end || text(run(t, m, "up")) == end || text(run(t, m, "home", "end")) != end || !strings.Contains(text(run(t, m, "home")), "Deleted 100") {
 		t.Error("it goes past the end")
+	}
+	// It starts at its first line, however far down the list before it was.
+	m = run(t, screenOf(t, lost{NewDemo()}, smallestW, smallestH), "d", "down", "d", "down", "down", "d", "down", "d", "c", "end")
+	if m.del.off == 0 {
+		t.Fatal("the list does not scroll")
+	}
+	if s := text(run(t, m, "y", "e", "s", "enter")); !strings.Contains(s, "Deleted 100 files") {
+		t.Errorf("%s", s)
 	}
 	// Where all of it fits, nothing scrolls.
 	m = run(t, screenOf(t, NewDemo(), 120, 32), "d", "c", "y", "e", "s", "enter")
@@ -595,6 +603,48 @@ func TestKeysWithNoEffectAreNotNamed(t *testing.T) {
 		last := lines[len(lines)-1]
 		if strings.Contains(last, " mark") != c.mark || strings.Contains(last, " open") != c.open {
 			t.Errorf("after %q: %s", c.keys, last)
+		}
+	}
+}
+
+// long is the demo with plans of many folders, whose paths differ in the middle.
+type long struct{ *Demo }
+
+func (long) Look(context.Context, string, []string, *scan.Progress) (*remove.Plan, error) {
+	var items []*remove.Item
+	for i := range 40 {
+		at := fmt.Sprintf("/srv/%s/%02d/%s", strings.Repeat("folder-", 8), i, strings.Repeat("in-it-", 6))
+		items = append(items, &remove.Item{Given: at, Path: at})
+	}
+	p := remove.MadeUp(items, mounts.Disk{Path: "/srv", Mount: "/srv"}, mounts.Usage{}, time.Now())
+	p.Unseen = 1
+	return p, nil
+}
+
+// TestTheSelectedPathIsWhole goes through paths that are longer than the list is wide. All that
+// stands under the list has to be on the screen as well.
+func TestTheSelectedPathIsWhole(t *testing.T) {
+	for _, size := range [][2]int{{60, 24}, {80, 24}, {120, 30}} {
+		m := run(t, screenOf(t, long{NewDemo()}, size[0], size[1]), "d", "c")
+		for range 7 {
+			m = run(t, m, "down")
+		}
+		s, at := text(m), m.del.plan.Items[7].Path
+		// The path is over several lines, on the right of a wide screen.
+		var lines strings.Builder
+		for _, l := range strings.Split(s, "\n") {
+			if i := strings.LastIndex(l, "│"); i >= 0 {
+				l = l[i+len("│"):]
+			}
+			lines.WriteString(strings.TrimSpace(l))
+		}
+		if !strings.Contains(lines.String(), at) {
+			t.Errorf("%v: %s is nowhere whole\n%s", size, at, s)
+		}
+		for _, want := range []string{"/srv: ", "more", "1 program could not be looked at", "Type yes to delete"} {
+			if !strings.Contains(strings.Join(strings.Fields(s), " "), want) {
+				t.Errorf("%v: %q is missing\n%s", size, want, s)
+			}
 		}
 	}
 }

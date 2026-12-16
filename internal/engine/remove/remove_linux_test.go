@@ -485,6 +485,11 @@ func TestProgramsAreSeen(t *testing.T) {
 	open("it/other")
 	open("beside")
 	open("it/before")
+	// In its memory as well, it is one file still.
+	mapped, err := syscall.Mmap(int(log.Fd()), 0, 4096, syscall.PROT_READ, syscall.MAP_SHARED)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Remove(filepath.Join(tr.Path, "it/before")); err != nil {
 		t.Fatal(err)
 	}
@@ -504,6 +509,9 @@ func TestProgramsAreSeen(t *testing.T) {
 		t.Errorf("held: %+v", h)
 	}
 	log.Close()
+	if err := syscall.Munmap(mapped); err != nil {
+		t.Fatal(err)
+	}
 	// A file that is made there later is open, and not deleted.
 	tr.File("it/new", 10)
 	open("it/new")
@@ -656,26 +664,85 @@ func TestWhatIsNeededIsMetInside(t *testing.T) {
 	}
 }
 
+// TestADiskInAFileIsInUse has the file of a disk such as loop0 in the folder. No program has it
+// open.
+func TestADiskInAFileIsInUse(t *testing.T) {
+	tr := fstree.New(t)
+	tr.File("a/disk.img", 1)
+	tr.File("b/file", 1)
+	set(t, &loops, func() map[string]string {
+		return map[string]string{"loop3": filepath.Join(tr.Path, "a/disk.img"), "loop4": filepath.Join(tr.Path, "ab")}
+	})
+	p := look(t, tr, "a", "b")
+	if by := p.Items[0].Programs; len(by) != 1 || by[0] != (Program{Name: "loop3", Files: 1}) || len(p.Items[1].Programs) != 0 {
+		t.Errorf("%+v, %+v", by, p.Items[1].Programs)
+	}
+}
+
+// TestWhatWasNotReadIsAPart has one folder that cannot be read, in one of two. Without that one,
+// all that was measured comes back.
+func TestWhatWasNotReadIsAPart(t *testing.T) {
+	if !apart.Stranger(t) {
+		return
+	}
+	tr := fstree.New(t)
+	tr.File("a/hidden/file", 1)
+	tr.File("b/file", 50_000)
+	tr.Mode("a/hidden", 0)
+	defer tr.Mode("a/hidden", 0o755)
+	p := look(t, tr, "a", "b")
+	// It can be deleted if it is empty, so it is not one that cannot.
+	if it := p.Items[0]; it.Unread != 1 || it.Fixed != 0 || !it.Part() || p.Items[1].Part() {
+		t.Errorf("%+v", it)
+	}
+	if _, most := p.Disks[0].Back(); !most {
+		t.Error("all of it is said to come back")
+	}
+	// An empty folder that is closed can go, and of the others the first one is told.
+	tr.File("c/1shut/file", 1)
+	tr.File("c/2shut/file", 1)
+	tr.Dir("c/0empty")
+	for _, name := range []string{"c/0empty", "c/1shut", "c/2shut"} {
+		tr.Mode(name, 0o555)
+		defer tr.Mode(name, 0o755)
+	}
+	if it := look(t, tr, "c").Items[0]; it.Fixed != 2 || it.FixedAt != filepath.Join(tr.Path, "c/1shut") {
+		t.Errorf("c: %d at %s", it.Fixed, it.FixedAt)
+	}
+	p.Drop(p.Items[0])
+	if size, most := p.Disks[0].Back(); most != p.Disks[0].Shares() || size != p.Items[0].Sizes.Freed {
+		t.Errorf("%v, at most %v", size, most)
+	}
+}
+
 // TestWhatIsLockedIsTold locks one file in a folder, and a folder with all that is in it.
 func TestWhatIsLockedIsTold(t *testing.T) {
 	tr := fstree.At(t, apart.Memory(t))
 	for _, name := range []string{"a/one", "a/shut/file", "a/shut/other", "a/shut/sub/goes", "b/file", "b/open"} {
 		tr.File(name, 10)
 	}
-	for _, name := range []string{"a/shut", "b/file"} {
+	tr.File("b/last", 10)
+	// Nothing is in the first one, so nothing stays in it.
+	tr.Dir("c/0empty")
+	tr.File("c/1locked", 10)
+	for _, name := range []string{"a/shut", "b/file", "b/last", "c/0empty", "c/1locked"} {
 		apart.Lock(t, filepath.Join(tr.Path, name), apart.Unchangeable)
 	}
-	p := look(t, tr, "a", "b", "a/one")
+	p := look(t, tr, "a", "b", "a/one", "c")
 	// The folder itself and the three names in it, and the first of them.
 	if it := p.Items[0]; it.Fixed != 4 || it.FixedAt != filepath.Join(tr.Path, "a/shut") || !it.Part() {
 		t.Errorf("a: %d at %s", it.Fixed, it.FixedAt)
 	}
-	if it := p.Items[1]; it.Fixed != 1 || it.FixedAt != filepath.Join(tr.Path, "b/file") || !it.Part() {
+	if it := p.Items[3]; it.Fixed != 2 || it.FixedAt != filepath.Join(tr.Path, "c/0empty") {
+		t.Errorf("c: %d at %s", it.Fixed, it.FixedAt)
+	}
+	if it := p.Items[1]; it.Fixed != 2 || it.FixedAt != filepath.Join(tr.Path, "b/file") || !it.Part() {
 		t.Errorf("b: %d at %s", it.Fixed, it.FixedAt)
 	}
-	// As many stay as were told.
+	// As many stay as were told. The folder a/shut does as well, for what is in it, and that is not
+	// told once more.
 	r := p.Delete(t.Context(), &Progress{})
-	if len(r.Left) != 4 || r.Items != 3 || len(r.Gone) != 0 {
+	if len(r.Left) != 7 || r.Items != 3 || len(r.Gone) != 0 {
 		t.Errorf("%d gone, left %+v", r.Items, r.Left)
 	}
 }

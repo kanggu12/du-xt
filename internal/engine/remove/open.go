@@ -102,6 +102,9 @@ func (p *Plan) places(o procs.Open) (paths []string) {
 	return paths
 }
 
+// loops are the disks whose content is a file.
+var loops = procs.Loops
+
 // programs finds who has files open in what goes.
 func (p *Plan) programs() {
 	p.gone = map[openFile]bool{}
@@ -121,7 +124,7 @@ func (p *Plan) programs() {
 	for u, n := range count {
 		u.it.Programs = append(u.it.Programs, Program{u.pid, procs.Name(u.pid), n})
 	}
-	for name, path := range procs.Loops() {
+	for name, path := range loops() {
 		for _, it := range p.Items {
 			if it.Goes() && within(path, map[string]bool{it.Path: true}) != "" {
 				it.Programs = append(it.Programs, Program{Name: name, Files: 1})
