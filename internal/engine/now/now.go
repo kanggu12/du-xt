@@ -103,6 +103,16 @@ func (r *Result) Account() ledger.Account {
 	}
 }
 
+// slack is how far the times of a filesystem can be behind the clock: the kernel gives them in
+// steps of a few milliseconds.
+const slack = int64(20 * time.Millisecond)
+
+// isNew reports whether a file that an event says was made is a new one. A hard link to an older
+// file tells the same, and takes no space.
+func isNew(c *fanwatch.Change, st found, start int64) bool {
+	return c.Made && (st.born == 0 || st.born >= start-slack)
+}
+
 // key says which file it is. A filesystem gives the inode number of a deleted file to the
 // next one that is made, often at once, so when it was made is a part of it. That is 0
 // where it is not recorded.
@@ -275,13 +285,19 @@ func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, err
 	if err != nil {
 		return nil, err
 	}
-	r.add(files, changes, start.UnixNano())
+	end := time.Now()
+	// Sub goes by a clock that nobody sets, and UnixNano by the other one.
+	r.add(files, changes, behind(start.UnixNano(), end.UnixNano(), end.Sub(start)))
 	if r.After, err = disk.Usage(); err != nil {
 		return nil, err
 	}
 	r.Took = time.Since(start)
 	return r, nil
 }
+
+// behind is the start of a watch on the clock of its end, in nanoseconds since 1970. A clock that
+// was set back meanwhile gives a new file an earlier time than the start had.
+func behind(start, end int64, took time.Duration) int64 { return start + min(end-start-int64(took), 0) }
 
 // errOpenOnly is why fanotify did not watch when it was left out.
 var errOpenOnly = errorString("left out")
@@ -342,7 +358,7 @@ func (r *Result) add(files map[key]*seen, changes map[string]*fanwatch.Change, s
 			at[p] = st
 			// A file that was made there is a new one, also when nothing but the
 			// inode number says which it is.
-			if !changes[p].Made {
+			if !isNew(changes[p], st, start) {
 				path[st.key] = p
 			}
 		}
@@ -376,24 +392,24 @@ func (r *Result) add(files map[key]*seen, changes map[string]*fanwatch.Change, s
 		if !ok || !(c.Made || c.Written || c.Moved) {
 			continue
 		}
-		s := files[st.key]
+		s, made := files[st.key], isNew(c, st, start)
 		if s == nil {
-			// An older file that was only moved here did not grow.
-			if !c.Made && !c.Written && (st.born == 0 || st.born < start) {
+			// An older file that was only moved or linked here did not grow.
+			if !made && !c.Written && (st.born == 0 || st.born < start) {
 				continue
 			}
 			// Otherwise it grew by at least what came after the first event,
 			// and at most by all of it.
-			s = &seen{path: path, first: st.disk, last: st.disk, born: st.born, links: st.links, made: c.Made}
+			s = &seen{path: path, first: st.disk, last: st.disk, born: st.born, links: st.links, made: made}
 			if c.Measured {
 				s.first = c.First
 			}
 			files[st.key] = s
 		}
-		// A rename writes nothing. For a file that nobody is known to have
-		// written, as one that was made under another name, it was most likely
-		// the same program.
-		if s.event = s.event || c.Made || c.Written; c.PID > 0 && (c.Made || c.Written || len(s.writers) == 0) {
+		// A rename or a link writes nothing. For a file that grew and that nobody is
+		// known to have written, as one that was made under another name, it was most
+		// likely the same program.
+		if s.event = s.event || made || c.Written; c.PID > 0 && (made || c.Written || len(s.writers) == 0 && s.grew(start) != ledger.Exactly(0)) {
 			s.add(Proc{c.PID, c.Name}, true)
 		}
 	}

@@ -233,7 +233,74 @@ func TestWhatTheLooksKnowIsKept(t *testing.T) {
 	}
 }
 
+// TestALinkToAnOlderFileIsNotNew has the events of cp -al and of a program that puts a file in
+// place by a link: one more name of a file that was there takes no space, and neither do the new
+// names of files that are only read.
+func TestALinkToAnOlderFileIsNotNew(t *testing.T) {
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	if err := os.WriteFile(at("older"), make([]byte, 80_000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(at("older"), at("link")); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := stat(at("older"))
+	if st.born == 0 {
+		t.Skip("this filesystem does not tell when a file was made")
+	}
+	hour := int64(time.Hour)
+	for _, c := range []struct {
+		about  string
+		files  map[key]*seen
+		change fanwatch.Change
+		start  int64
+		want   ledger.Bytes
+	}{
+		{"linked", nil, fanwatch.Change{Made: true}, st.born + hour, ledger.Exactly(0)},
+		{"linked, and a program reads it", map[key]*seen{st.key: {path: at("older"), first: st.disk, last: st.disk, born: st.born, links: 2, placed: true, readers: []Proc{{PID: 2, Name: "tar"}}}},
+			fanwatch.Change{Made: true}, st.born + hour, ledger.Exactly(0)},
+		{"renamed, and a program reads it", map[key]*seen{st.key: {path: at("older"), first: st.disk, last: st.disk, born: st.born, links: 2, placed: true, readers: []Proc{{PID: 2, Name: "tar"}}}},
+			fanwatch.Change{Moved: true}, st.born + hour, ledger.Exactly(0)},
+		// All that is known is that something was written.
+		{"linked and written", nil, fanwatch.Change{Made: true, Written: true}, st.born + hour, ledger.Between(0, st.disk, ledger.Rewritten)},
+		{"made", nil, fanwatch.Change{Made: true, Written: true}, st.born - hour, ledger.Exactly(st.disk)},
+		// The kernel's clock goes in steps.
+		{"made right after the start", nil, fanwatch.Change{Made: true, Written: true}, st.born + int64(5*time.Millisecond), ledger.Exactly(st.disk)},
+	} {
+		if c.files == nil {
+			c.files = map[key]*seen{}
+		}
+		c.change.PID, c.change.Name = 3, "cp"
+		var r Result
+		r.add(c.files, map[string]*fanwatch.Change{at("link"): &c.change}, c.start)
+		f, ok := find(r.Files, at("link"))
+		if !ok {
+			f.Grew = ledger.Exactly(0)
+		}
+		if len(r.Files) > 1 || f.Grew != c.want || ok && f.New != (c.want == ledger.Exactly(st.disk)) {
+			t.Errorf("%s: %+v, want %v", c.about, r.Files, c.want)
+		}
+	}
+}
+
 // TestAWatchEndsWhenItIsToldTo ends a watch of an hour at once, with a last look.
+// TestAClockThatIsSetBackMakesNothingOlder has a watch of ten seconds, by the clock on the wall and
+// by the one that nobody sets.
+func TestAClockThatIsSetBackMakesNothingOlder(t *testing.T) {
+	const s = int64(time.Second)
+	for end, want := range map[int64]int64{
+		110 * s:  100 * s,
+		111 * s:  100 * s,
+		50 * s:   40 * s,
+		3710 * s: 100 * s,
+	} {
+		if got := behind(100*s, end, 10*time.Second); got != want {
+			t.Errorf("from 100 to %d: %d, want %d", end/s, got/s, want/s)
+		}
+	}
+}
+
 func TestAWatchEndsWhenItIsToldTo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, end := context.WithCancel(t.Context())

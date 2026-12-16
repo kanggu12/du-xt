@@ -161,8 +161,9 @@ so are those of other users' programs. Lines below the table say so, and the exi
 looked at.
 
 The line below the table sets the files against what the filesystem itself counts, as `df` does. What they do not
-explain was written by files that were open only between two looks, or freed by files deleted in the watch. Btrfs counts
-what is written up to half a minute later, and a line says so when the files grew by more than the disk.
+explain was written by files that were open only between two looks, or freed in the watch: by files that were deleted,
+replaced by another one as `mv` does, or cut short before they were first seen. Btrfs counts what is written up to half
+a minute later, and a line says so when the files grew by more than the disk.
 
 ### What the names say
 
@@ -173,6 +174,8 @@ what is written up to half a minute later, and a line says so when the files gre
 - A program in a container, or a service with a `/tmp` of its own, sees its files at other paths. The table has the path
   here, or where there is none the path in the container, marked `(in a container)`. Containers that keep their changes
   on the disk, as Docker's overlay storage does, count as the disk.
+- A new hard link to an older file, as `cp -al`, `rsync --link-dest` and pnpm make them, takes no space and is not
+  listed.
 - Of a path longer than 4,096 bytes the kernel tells nothing. The table says that in its place.
 
 ## duxt grew

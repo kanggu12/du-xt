@@ -254,7 +254,8 @@ keeps the events and duxt reads them every tenth of a second: a program that mak
 takes a few percent longer meanwhile, and more without that pause. An older file is measured when its first event is
 read. Events about one name that wait together are merged into one, so a single event can say that a file was made,
 written and deleted, and whether it is there when the event is read tells the order. Writes without a close are not
-asked for: a busy program sends one for each write, and the open files show them.
+asked for: a busy program sends one for each write, and the open files show them. A hard link sends the same event as a
+new file, so when the file was made decides, where the filesystem tells it.
 
 An event names a folder by its handle, which stays the same when the folder, or one above it, gets another name. The
 paths are asked for when the watch ends, so what was unpacked into a folder is shown where it is in the end.
