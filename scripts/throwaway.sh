@@ -6,7 +6,8 @@
 #   scripts/throwaway.sh --mounts                the same with those that mount something
 #   scripts/throwaway.sh go test ./internal/...  any other command
 #
-# Files that git ignores stay behind, but for the folders named in ALSO.
+# Files that git ignores stay behind, but for the folders named in ALSO. IMAGE is another image
+# to run it in, which has Go: the image of Go itself is Debian, and the command is root there.
 #
 # The container gets no folder of this machine, not even to read, and no more rights than
 # Docker gives by itself. With --mounts it may also make namespaces, in which a test mounts
@@ -31,5 +32,5 @@ trap 'rm -f "$files"' EXIT
 tar -c -T "$files" | docker run --rm -i \
   --security-opt no-new-privileges --security-opt "seccomp=$calls" ${locks:+"$locks"} --memory 8g --pids-limit 4096 \
   -v duxt-go-mod:/go/pkg/mod -v duxt-go-cache:/root/.cache -e DUXT_THROWAWAY=1 \
-  "golang:$version-bookworm" \
+  "${IMAGE:-golang:$version-bookworm}" \
   sh -c 'mkdir /src && cd /src && tar -x && git init -q . && exec "$@"' sh "$@"
