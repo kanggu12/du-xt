@@ -664,12 +664,16 @@ func (t *Tree) Newest() int64 { return t.newest }
 // Own is the space of the top itself, without what is in it.
 func (t *Tree) Own() ledger.Bytes { return ledger.Exactly(t.top) }
 
-// OwnNew is how much of Own is new since a moment, as Grew has it.
-func (t *Tree) OwnNew(i int) ledger.Bytes {
-	if int(t.topAge.born) > i {
-		return ledger.Exactly(t.topAge.disk)
+// OwnGrew is Grew for Own.
+func (t *Tree) OwnGrew(i int) Growth {
+	g := Growth{New: ledger.Exactly(0), Written: ledger.Exactly(0)}
+	switch {
+	case int(t.topAge.born) > i:
+		g.New = ledger.Exactly(t.topAge.disk)
+	case int(t.topAge.touched) > i:
+		g.Written = ledger.Exactly(t.topAge.disk)
 	}
-	return ledger.Exactly(0)
+	return g
 }
 
 // Why lists what keeps a folder's sizes from being exact.

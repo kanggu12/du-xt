@@ -106,14 +106,16 @@ func (t GrewTable) Add(r *scan.Result) {
 	}
 	lay(t.W, t.Width, []column{{true, 0}, {true, 0}, {true, 2}, {false, 1}, {true, 3}}, lines)
 	if rest := ids[len(shown):]; len(rest)+r.Dropped > 0 {
-		var sum ledger.Bytes
+		var made, written ledger.Bytes
 		for _, id := range rest {
-			sum = sum.Plus(p.grew(tr, id).New)
+			g := p.grew(tr, id)
+			made, written = made.Plus(g.New), written.Plus(g.Written)
 		}
 		if r.Dropped > 0 {
-			sum = sum.Plus(tr.FilesGrew(tree.Top, p.At).New.Minus(tr.OwnNew(p.At)))
+			g, own := tr.FilesGrew(tree.Top, p.At), tr.OwnGrew(p.At)
+			made, written = made.Plus(g.New.Minus(own.New)), written.Plus(g.Written.Minus(own.Written))
 		}
-		fmt.Fprintln(t.W, i18n.T("table.more", Count(int64(len(rest)+r.Dropped)), Size(sum)))
+		fmt.Fprintln(t.W, i18n.T("grew.more", Count(int64(len(rest)+r.Dropped)), Size(made), Size(written)))
 	}
 	t.notes(r, top)
 }

@@ -22,6 +22,7 @@ var en = map[string]string{
 	// duxt grew.
 	"grew.since":   "Since %s (%s ago):",
 	"grew.nothing": "Nothing in %s was made or written since %s (%s ago).",
+	"grew.more":    "... and %s more, %s new and %s written",
 	"grew.written": "WRITTEN is the size of older files written to in the period. Each grew by anything from nothing to its whole size.",
 	"grew.undated": "Part of it is on a filesystem that does not record when files were made. New files there count as written.",
 
@@ -336,6 +337,7 @@ var ko = map[string]string{
 
 	"grew.since":   "%s 이후(%s 전부터):",
 	"grew.nothing": "%s에는 %s 이후(%s 전부터) 새로 생기거나 다시 쓴 것이 없습니다.",
+	"grew.more":    "... 외 %s개, 새 파일 %s, 다시 쓴 파일 %s",
 	"grew.written": "다시 쓴 파일은 그 기간에 쓰기가 있었던 예전 파일의 크기입니다. 늘어난 양은 0부터 그 크기까지입니다.",
 	"grew.undated": "만든 시각을 적지 않는 파일시스템이 섞여 있어, 그곳의 새 파일은 다시 쓴 파일로 셉니다.",
 
