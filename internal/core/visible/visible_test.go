@@ -18,6 +18,12 @@ func TestControlsAreWrittenOut(t *testing.T) {
 		// A direction override shows what follows backwards.
 		{"evil\u202egnp.exe", `evil\u202egnp.exe`},
 		{"a\u200fb\u061cc", `a\u200fb\u061cc`},
+		// Two names that look the same.
+		{"log\u200bs", `log\u200bs`},
+		{"\u3164", `\u3164`},
+		{"a\u00adb\ufeff\u2028", `a\u00adb\ufeff\u2028`},
+		// One emoji of several, which is seen.
+		{"👨\u200d👩\u200d👧", "👨\u200d👩\u200d👧"},
 	} {
 		if got := Text(c.in); got != c.want {
 			t.Errorf("Text(%q) = %q, want %q", c.in, got, c.want)

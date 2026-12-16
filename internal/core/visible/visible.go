@@ -1,7 +1,8 @@
 // Package visible makes file names safe to show. A name can hold anything but a
 // slash and a zero byte, and a terminal acts on some of it: an escape sequence
 // can write the clipboard, retitle the window or move the cursor, and a
-// direction override shows a name backwards. Each such character is written out
+// direction override shows a name backwards. Others cannot be seen at all, and two
+// names that differ in one look the same. Each such character is written out
 // instead, as \x1b or \u202e.
 package visible
 
@@ -13,7 +14,8 @@ import (
 
 // Text returns s with every control character written out: the C0 controls (line
 // breaks and tabs too), DEL, the C1 controls, the direction overrides and
-// isolates, and bytes that are not UTF-8. A name with none comes back as it is.
+// isolates, the characters that are not seen, and bytes that are not UTF-8. A name
+// with none comes back as it is.
 func Text(s string) string {
 	// Most names have nothing to write out, so they are not copied.
 	i := firstUnsafe(s)
@@ -37,7 +39,7 @@ func Text(s string) string {
 		// an escape sequence.
 		case r == utf8.RuneError && size == 1:
 			fmt.Fprintf(&b, `\x%02x`, c)
-		case unsafeRune(r):
+		case unsafeRune(r), unseen(r):
 			fmt.Fprintf(&b, `\u%04x`, r)
 		default:
 			b.WriteString(s[i : i+size])
@@ -59,7 +61,7 @@ func firstUnsafe(s string) int {
 			continue
 		}
 		r, size := utf8.DecodeRuneInString(s[i:])
-		if (r == utf8.RuneError && size == 1) || unsafeRune(r) {
+		if (r == utf8.RuneError && size == 1) || unsafeRune(r) || unseen(r) {
 			return i
 		}
 		i += size
@@ -74,4 +76,16 @@ func firstUnsafe(s string) int {
 func unsafeRune(r rune) bool {
 	return (r >= 0x80 && r <= 0x9f) || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) ||
 		r == 0x200e || r == 0x200f || r == 0x061c
+}
+
+// unseen reports the characters that take no room on a screen, or look like a space, and
+// that no name needs: the soft hyphen, the fillers of Hangul, the spaces of no width, and
+// the line and paragraph separators. The two joiners stay, as emojis and some scripts are
+// written with them.
+func unseen(r rune) bool {
+	switch r {
+	case 0x00ad, 0x115f, 0x1160, 0x180e, 0x200b, 0x2028, 0x2029, 0x2060, 0x3164, 0xfeff, 0xffa0:
+		return true
+	}
+	return false
 }
