@@ -141,7 +141,7 @@ func TestAFolderPutInItsPlaceStays(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(tr.Path, "kept/in/deep/file")); err != nil {
 		t.Error(err)
 	}
-	if s := text(m); !strings.Contains(s, "something else has this name by now") {
+	if s := text(m); !strings.Contains(strings.Join(strings.Fields(s), " "), "large: it is not the one that was looked at any more") {
 		t.Errorf("%s", s)
 	}
 }

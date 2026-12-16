@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -73,7 +74,9 @@ func newDelete(s streams) *cobra.Command {
 		if all {
 			t.Few = 0
 		}
+		// What is known to stay: one that was asked for, or something in one.
 		refused := len(p.Staying()) > 0
+		part := slices.ContainsFunc(p.Items, (*remove.Item).Part)
 		if !asJSON {
 			t.Plan(p)
 		}
@@ -83,12 +86,18 @@ func newDelete(s streams) *cobra.Command {
 			if asJSON {
 				report.RemoveJSON(s.out, p, true, nil)
 			}
-			if refused {
+			if refused || part {
 				return exitError(exitIncomplete)
 			}
 			return nil
-		case len(p.Going()) == 0, yes && refused:
+		case len(p.Going()) > 0 && yes && (refused || part):
 			// Nobody reads what stays before the others go, so none of them does.
+			if asJSON {
+				report.RemoveJSON(s.out, p, false, nil)
+			}
+			fmt.Fprintln(s.err, "duxt:", i18n.T("delete.nothing-yes"))
+			return exitError(exitIncomplete)
+		case len(p.Going()) == 0:
 			if asJSON {
 				report.RemoveJSON(s.out, p, false, nil)
 			}

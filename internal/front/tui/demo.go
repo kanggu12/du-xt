@@ -176,7 +176,7 @@ func without(n node, at string, gone []string) node {
 }
 
 // Look is what `duxt delete` would say of some paths of the demo.
-func (d *Demo) Look(ctx context.Context, paths []string, p *scan.Progress) (*remove.Plan, error) {
+func (d *Demo) Look(ctx context.Context, _ string, paths []string, p *scan.Progress) (*remove.Plan, error) {
 	r, err := d.Scan(ctx, "/srv", scan.Options{}, p)
 	if err != nil {
 		return nil, err

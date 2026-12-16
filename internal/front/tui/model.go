@@ -327,6 +327,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		// The word is for a list that is on the screen.
+		if m.tooSmall() {
+			m.del.typed = ""
+		}
 	case tea.BackgroundColorMsg:
 		if !m.themeFixed {
 			m.th = NewTheme(msg.IsDark())
@@ -414,9 +418,15 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // key handles a key press.
 func (m model) key(k string) (tea.Model, tea.Cmd) {
-	if k == "ctrl+c" {
+	// A deletion is stopped first, and what was deleted is told. The second time it ends at
+	// once, as a disk may not answer.
+	if k == "ctrl+c" && (m.mode != modeDelete || m.del.stopping) {
 		m.end()
 		return m, tea.Quit
+	}
+	// Nobody sees what a key would do on a screen that is too small to show it.
+	if m.tooSmall() && k != "q" && k != "esc" && k != "ctrl+c" {
+		return m, nil
 	}
 	switch m.mode {
 	case modeReview:

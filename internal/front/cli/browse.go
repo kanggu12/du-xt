@@ -111,7 +111,7 @@ func browse(c *cobra.Command, s streams, top string, o scanOptions, sf screenFla
 		if sf.keys != "" {
 			list = strings.Split(sf.keys, ",")
 		}
-		frame, err := tui.Snapshot(b, top, w, h, sf.theme != "light", list)
+		frame, err := tui.Snapshot(b, top, w, h, sf.theme != "light", sf.readOnly, list)
 		if err != nil {
 			return usageError{err}
 		}

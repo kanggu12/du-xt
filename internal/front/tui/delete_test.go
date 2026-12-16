@@ -3,16 +3,21 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/kanggu12/du-xt/internal/core/ledger"
+	"github.com/kanggu12/du-xt/internal/core/tree"
 	"github.com/kanggu12/du-xt/internal/engine/remove"
 	"github.com/kanggu12/du-xt/internal/engine/scan"
+	"github.com/kanggu12/du-xt/internal/machine/mounts"
 )
 
 // Nothing here can delete a file: the Backend is the demo, whose plans have nothing to delete.
@@ -28,12 +33,12 @@ type watched struct {
 	refuse error
 }
 
-func (w *watched) Look(ctx context.Context, paths []string, p *scan.Progress) (*remove.Plan, error) {
+func (w *watched) Look(ctx context.Context, top string, paths []string, p *scan.Progress) (*remove.Plan, error) {
 	w.looked = append(w.looked, paths)
 	if w.refuse != nil {
 		return nil, w.refuse
 	}
-	return w.Demo.Look(ctx, paths, p)
+	return w.Demo.Look(ctx, top, paths, p)
 }
 
 func (w *watched) Delete(ctx context.Context, plan *remove.Plan, p *remove.Progress) *remove.Result {
@@ -166,6 +171,9 @@ func TestOnlyTheWholeWordDeletes(t *testing.T) {
 		{"d down d c y e s d y e s enter", true},
 		// The last one was taken out.
 		{"d c d y e s enter", false},
+		// The space key types no letter, and neither does the one of another alphabet.
+		{"d c y space e s enter", false},
+		{"d c ㅛ ㄷ ㄴ enter", false},
 		// What cannot be deleted is not, whatever is typed.
 		{"down down d c y e s enter", false},
 	} {
@@ -229,11 +237,11 @@ func TestALateReviewIsLetGo(t *testing.T) {
 func TestWhatStaysIsInTheReview(t *testing.T) {
 	w := &watched{Demo: NewDemo()}
 	m := run(t, screenOf(t, w, 120, 32), "d", "down", "down", "d", "c")
-	if s := text(m); !strings.Contains(s, "1 entry to delete  ·  1 stays ") || !strings.Contains(s, "Type yes to delete 462 files and folders for good: ___") || !strings.Contains(s, "148G comes back on /srv, 18.0G free now.") {
+	if s := text(m); !strings.Contains(s, "1 entry to delete  ·  1 stays ") || !strings.Contains(s, "Type yes to delete 462 files and folders for good: ___") || !strings.Contains(s, "/srv: 18.0G free now, and 148G comes back.") {
 		t.Errorf("%s", s)
 	}
 	m = run(t, m, "down")
-	if s := text(m); !strings.Contains(s, "It stays: another filesystem is mounted in it") {
+	if s := text(m); !strings.Contains(s, "It stays: another filesystem is in it") {
 		t.Errorf("%s", s)
 	}
 	if m = run(t, m, "y", "e", "s", "enter"); m.mode != modeDeleted || len(w.deleted) != 1 || !slices.Equal(w.deleted[0], []string{"/srv/backup"}) {
@@ -241,7 +249,11 @@ func TestWhatStaysIsInTheReview(t *testing.T) {
 	}
 	// A program that writes into it is named, and what it holds then.
 	m = run(t, screenOf(t, w, 120, 32), "end", "up", "up", "up", "up", "up", "d", "c")
-	if s := text(m); !strings.Contains(s, "/srv/www/ (open in java 2481)") || !strings.Contains(s, "Open in java 2481.") {
+	if s := text(m); !strings.Contains(s, "/srv/www/ (java 2481)") || !strings.Contains(s, "In use by java 2481.") {
+		t.Errorf("%s", s)
+	}
+	// With more room for the name, the note is whole.
+	if s := text(run(t, screenOf(t, w, 160, 32), "end", "up", "up", "up", "up", "up", "d", "c")); !strings.Contains(s, "/srv/www/ (in use by java 2481)") {
 		t.Errorf("%s", s)
 	}
 	m = run(t, m, "y", "e", "s", "enter")
@@ -320,8 +332,15 @@ func (slow) Delete(ctx context.Context, plan *remove.Plan, p *remove.Progress) *
 	return &remove.Result{Items: 100, Disk: 5 << 20, Stopped: true}
 }
 
-// TestADeletionCanBeStopped presses Esc in the middle of one. Other keys do nothing then.
+// TestADeletionCanBeStopped presses Esc, q and Ctrl-C in the middle of one. Other keys do nothing
+// then.
 func TestADeletionCanBeStopped(t *testing.T) {
+	for _, k := range []string{"esc", "q", "ctrl+c"} {
+		t.Run(k, func(t *testing.T) { aDeletionCanBeStopped(t, k) })
+	}
+}
+
+func aDeletionCanBeStopped(t *testing.T, k string) {
 	m := screenOf(t, slow{NewDemo()}, 120, 32)
 	m = run(t, m, "d", "c")
 	m, cmd := press(t, m, "y", "e", "s", "enter")
@@ -333,7 +352,15 @@ func TestADeletionCanBeStopped(t *testing.T) {
 	if s := text(m); m.mode != modeDelete || !strings.Contains(s, "100 of 462 files and folders") {
 		t.Errorf("mode %v\n%s", m.mode, s)
 	}
-	m, _ = press(t, m, "esc")
+	m, quit := press(t, m, k)
+	// What is gone is told first, and q leaves the page with it.
+	if quit != nil {
+		t.Errorf("%s leaves the screen", k)
+	}
+	// Where the disk does not answer, the second Ctrl-C ends it.
+	if _, quit := press(t, m, "ctrl+c"); quit == nil {
+		t.Error("it cannot be left")
+	}
 	next, _ := m.Update(<-done)
 	m = next.(model)
 	if s := text(m); m.mode != modeDeleted || !strings.Contains(s, "Deleted 100 files and folders") || !strings.Contains(s, "stopped") {
@@ -428,5 +455,160 @@ func TestNoOtherWayToDelete(t *testing.T) {
 	}
 	if times < 20 {
 		t.Errorf("only %d deletions were tried", times)
+	}
+}
+
+// TestATooSmallScreenDeletesNothing makes the screen so small that only a line about that is on
+// it. Keys have no effect then that nobody sees.
+func TestATooSmallScreenDeletesNothing(t *testing.T) {
+	w := &watched{Demo: NewDemo()}
+	resize := func(m model, width, height int) model {
+		next, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: height})
+		return next.(model)
+	}
+	for _, size := range [][2]int{{smallestW - 1, 32}, {120, smallestH - 1}} {
+		m := resize(screenOf(t, w, 120, 32), size[0], size[1])
+		m = run(t, m, "d", "c", "y", "e", "s", "enter")
+		if len(m.marks)+len(w.looked)+len(w.deleted) > 0 {
+			t.Errorf("%v: marks %q, looked at %v, deleted %v", size, marked(m), w.looked, w.deleted)
+		}
+		// With the word typed before, and the list gone since.
+		m = run(t, resize(m, 120, 32), "d", "c", "y", "e", "s")
+		if m.del.typed != word {
+			t.Fatalf("typed %q", m.del.typed)
+		}
+		m = run(t, resize(m, size[0], size[1]), "enter")
+		m = run(t, resize(m, 120, 32), "enter")
+		if m.mode != modeReview || m.del.typed != "" || len(w.deleted) > 0 {
+			t.Errorf("%v: mode %v, typed %q, deleted %v", size, m.mode, m.del.typed, w.deleted)
+		}
+		// It can be left all the same.
+		if m = run(t, resize(m, size[0], size[1]), "esc"); m.mode != modeMain {
+			t.Errorf("%v: mode %v after esc", size, m.mode)
+		}
+		w.looked = nil
+	}
+}
+
+// TestALetterThatDoesNotCountSaysSo types in capitals, and with another alphabet on.
+func TestALetterThatDoesNotCountSaysSo(t *testing.T) {
+	const said = "only yes, in small letters"
+	for _, size := range [][2]int{{120, 32}, {80, 24}, {60, 16}, {smallestW, smallestH}} {
+		aLetterThatDoesNotCountSaysSo(t, run(t, screenOf(t, &watched{Demo: NewDemo()}, size[0], size[1]), "d", "c"), said)
+	}
+}
+
+func aLetterThatDoesNotCountSaysSo(t *testing.T, m model, said string) {
+	t.Helper()
+	for _, c := range []struct {
+		key  string
+		want bool
+	}{{"Y", true}, {"y", false}, {"ㄷ", true}, {"down", false}, {"x", true}, {"y", false}, {"e", false}, {"s", false}} {
+		m = run(t, m, c.key)
+		if got := strings.Contains(text(m), said); got != c.want {
+			t.Errorf("after %q: %v\n%s", c.key, got, text(m))
+		}
+	}
+}
+
+// parted is the demo with plans of more than one disk, of which something stays.
+type parted struct{ *Demo }
+
+func (parted) Look(context.Context, string, []string, *scan.Progress) (*remove.Plan, error) {
+	size := func(n int64) ledger.Bytes { return ledger.Exactly(n) }
+	one := remove.MadeUp([]*remove.Item{{
+		Given: "/srv/backup", Path: "/srv/backup", Fixed: 3, FixedAt: "/srv/backup/daily",
+		Sizes: tree.Sizes{Disk: size(8 << 20), Apparent: size(8 << 20), Freed: size(8 << 20), Inodes: size(40)},
+	}}, mounts.Disk{Path: "/srv", Mount: "/srv"}, mounts.Usage{Free: 1 << 30, Size: 4 << 30}, time.Now())
+	two := remove.MadeUp([]*remove.Item{{
+		Given: "/srv/mnt/b", Path: "/srv/mnt/b",
+		Sizes: tree.Sizes{Disk: size(3 << 20), Apparent: size(3 << 20), Freed: size(3 << 20), Inodes: size(2)},
+	}}, mounts.Disk{Path: "/srv/mnt", Mount: "/srv/mnt"}, mounts.Usage{Free: 2 << 30, Size: 4 << 30}, time.Now())
+	one.Items, one.Disks = append(one.Items, two.Items...), append(one.Disks, two.Disks...)
+	one.Unseen = 2
+	return one, nil
+}
+
+// TestEachDiskIsInTheReview marks on two disks, with something in one that has to stay.
+func TestEachDiskIsInTheReview(t *testing.T) {
+	for _, width := range []int{60, 80, 120, 160} {
+		m := run(t, screenOf(t, parted{NewDemo()}, width, 24), "d", "c")
+		s := strings.Join(strings.Fields(text(m)), " ")
+		for _, want := range []string{"/srv: 1.0G free now, and up to 8.0M comes back.", "/srv/mnt: 2.0G free now, and 3.0M comes back.", "3 files and folders cannot be deleted,", "≤8.0M", "2 programs could not be looked at"} {
+			if !strings.Contains(s, want) {
+				t.Errorf("%d wide: %q is missing\n%s", width, want, text(m))
+			}
+		}
+	}
+}
+
+// lost is the demo with a deletion that leaves many files.
+type lost struct{ *Demo }
+
+func (lost) Delete(context.Context, *remove.Plan, *remove.Progress) *remove.Result {
+	r := &remove.Result{Items: 100, Disk: 5 << 20}
+	for i := range 30 {
+		r.Left = append(r.Left, remove.Left{Path: fmt.Sprintf("/srv/backup/a name that takes more than a line of a narrow screen/%d", i), Err: errors.New("no")})
+	}
+	for i := range 4 {
+		r.Held = append(r.Held, remove.Held{Path: fmt.Sprintf("/srv/backup/held%d", i), Disk: 1 << 20, By: []remove.Program{{PID: 7, Name: "tail", Files: 1}}})
+	}
+	return r
+}
+
+// TestTheWholeResultCanBeRead scrolls through a result on the smallest screen.
+func TestTheWholeResultCanBeRead(t *testing.T) {
+	m := run(t, screenOf(t, lost{NewDemo()}, smallestW, smallestH), "d", "c", "y", "e", "s", "enter")
+	if s := text(m); m.mode != modeDeleted || !strings.Contains(s, "Deleted 100 files") || !strings.Contains(s, "scroll") || strings.Contains(s, "held3") {
+		t.Fatalf("mode %v\n%s", m.mode, s)
+	}
+	seen := text(m)
+	for range len(m.resultLines()) {
+		m = run(t, m, "down")
+		seen += text(m)
+	}
+	for _, want := range []string{"held0", "held3", "Could not be deleted", "screen/0: no", "screen/29: no"} {
+		if !strings.Contains(seen, want) {
+			t.Errorf("%q is never seen", want)
+		}
+	}
+	if end := text(m); text(run(t, m, "pgdown")) != end || text(run(t, m, "up")) == end || text(run(t, m, "home", "end")) != end || !strings.Contains(text(run(t, m, "home")), "Deleted 100") {
+		t.Error("it goes past the end")
+	}
+	// Where all of it fits, nothing scrolls.
+	m = run(t, screenOf(t, NewDemo(), 120, 32), "d", "c", "y", "e", "s", "enter")
+	if s := text(m); strings.Contains(s, "scroll") || text(run(t, m, "down")) != s {
+		t.Errorf("%s", s)
+	}
+}
+
+// TestKeysWithNoEffectAreNotNamed looks at the key line on a row that cannot be marked, and in a
+// list with nothing to open.
+func TestKeysWithNoEffectAreNotNamed(t *testing.T) {
+	m := screenOf(t, NewDemo(), 160, 32)
+	for _, c := range []struct {
+		keys       string
+		mark, open bool
+	}{{"home", true, true}, {"end up up", false, true}, {"right", true, false}} {
+		m = run(t, m, strings.Fields(c.keys)...)
+		lines := strings.Split(strings.TrimRight(text(m), "\n "), "\n")
+		last := lines[len(lines)-1]
+		if strings.Contains(last, " mark") != c.mark || strings.Contains(last, " open") != c.open {
+			t.Errorf("after %q: %s", c.keys, last)
+		}
+	}
+}
+
+// BenchmarkTheResult draws the page with as much as it lists.
+func BenchmarkTheResult(b *testing.B) {
+	m := newModel(b.Context(), NewDemo(), "/srv")
+	m.width, m.height, m.mode = 100, 30, modeDeleted
+	m.del.plan, _ = parted{}.Look(b.Context(), "", nil, nil)
+	m.del.result = &remove.Result{}
+	for i := range 10_000 {
+		m.del.result.Left = append(m.del.result.Left, remove.Left{Path: fmt.Sprintf("/srv/backup/some folder/another/%d", i), Err: errors.New("no")})
+	}
+	for b.Loop() {
+		_ = m.View()
 	}
 }

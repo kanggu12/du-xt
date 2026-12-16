@@ -57,7 +57,7 @@ var screens = map[string][]string{
 // frameOf draws one frame of the demo.
 func frameOf(t *testing.T, w, h int, dark bool, keys []string) string {
 	t.Helper()
-	frame, err := Snapshot(NewDemo(), "/srv", w, h, dark, keys)
+	frame, err := Snapshot(NewDemo(), "/srv", w, h, dark, false, keys)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,6 +314,9 @@ func press(t *testing.T, m model, keys ...string) (model, tea.Cmd) {
 	var cmd tea.Cmd
 	for _, k := range keys {
 		msg, err := snapshotKey(k)
+		if k == "ctrl+c" {
+			msg, err = tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}, nil
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -488,7 +491,7 @@ func TestHelpScrolls(t *testing.T) {
 
 // TestAWrongKeyIsSaid names a key the snapshot does not know.
 func TestAWrongKeyIsSaid(t *testing.T) {
-	if _, err := Snapshot(NewDemo(), "/srv", 80, 24, true, []string{"ctrl+nothing"}); err == nil {
+	if _, err := Snapshot(NewDemo(), "/srv", 80, 24, true, false, []string{"ctrl+nothing"}); err == nil {
 		t.Error("no error")
 	}
 }
@@ -503,7 +506,7 @@ func (failing) Scan(context.Context, string, scan.Options, *scan.Progress) (*sca
 
 // TestAFailedScanIsSaid shows the error of a scan.
 func TestAFailedScanIsSaid(t *testing.T) {
-	frame, err := Snapshot(failing{NewDemo()}, "/srv", 80, 24, true, nil)
+	frame, err := Snapshot(failing{NewDemo()}, "/srv", 80, 24, true, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -548,7 +551,7 @@ func TestTheMachineIsMeasured(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "big/inner/f"), make([]byte, 256<<10), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	frame, err := Snapshot(Machine{}, dir, 120, 30, true, []string{"right"})
+	frame, err := Snapshot(Machine{}, dir, 120, 30, true, false, []string{"right"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -657,7 +660,7 @@ func TestALookTheDiskShrankInHasNoRate(t *testing.T) {
 // TestATableTooLongSaysHowManyMore draws a folder with more subfolders than
 // the pane, none of them new: the last line says how many more there are.
 func TestATableTooLongSaysHowManyMore(t *testing.T) {
-	frame, err := Snapshot(broad{NewDemo(), 50}, "/srv", 120, 20, true, nil)
+	frame, err := Snapshot(broad{NewDemo(), 50}, "/srv", 120, 20, true, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

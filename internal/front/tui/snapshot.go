@@ -11,8 +11,13 @@ import (
 // measured, the disk read for some seconds of the backend's clock, then the
 // keys pressed in order. The tests read it, and the README's pictures are
 // made from it.
-func Snapshot(b Backend, top string, w, h int, dark bool, keys []string) (string, error) {
+//
+// Nobody reads the list of what goes before the next key is pressed here, so nothing but the
+// demo can be deleted from.
+func Snapshot(b Backend, top string, w, h int, dark, readOnly bool, keys []string) (string, error) {
 	m := newModel(context.Background(), b, top)
+	_, demo := b.(*Demo)
+	m.readOnly = readOnly || !demo
 	m.width, m.height, m.th = w, h, NewTheme(dark)
 	// measure, look and readUsage change the model they are called on, so
 	// each is called before the model is handed to step.
@@ -88,6 +93,7 @@ func snapshotKey(name string) (tea.KeyPressMsg, error) {
 		"up": tea.KeyUp, "down": tea.KeyDown, "left": tea.KeyLeft, "right": tea.KeyRight,
 		"enter": tea.KeyEnter, "esc": tea.KeyEscape, "backspace": tea.KeyBackspace,
 		"pgup": tea.KeyPgUp, "pgdown": tea.KeyPgDown, "home": tea.KeyHome, "end": tea.KeyEnd,
+		"space": tea.KeySpace,
 	}
 	if c, ok := codes[name]; ok {
 		return tea.KeyPressMsg{Code: c}, nil
@@ -95,5 +101,5 @@ func snapshotKey(name string) (tea.KeyPressMsg, error) {
 	if r := []rune(name); len(r) == 1 {
 		return tea.KeyPressMsg{Code: r[0], Text: name}, nil
 	}
-	return tea.KeyPressMsg{}, fmt.Errorf("no key %q: use up, down, left, right, enter, esc, backspace, pgup, pgdown, home, end, wait, or one letter", name)
+	return tea.KeyPressMsg{}, fmt.Errorf("no key %q: use up, down, left, right, enter, esc, backspace, pgup, pgdown, home, end, space, wait, or one letter", name)
 }

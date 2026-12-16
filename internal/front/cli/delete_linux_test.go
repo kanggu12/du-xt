@@ -93,13 +93,15 @@ func TestDeleteForScripts(t *testing.T) {
 		{"delete -n a gone", exitIncomplete, "a b.txt link", "gone: no such file", ""},
 		{"delete --yes a", exitDone, "b.txt link", "Deleted 2 files and folders", ""},
 		{"delete --yes a/ a/file a", exitDone, "b.txt link", "Deleted 2 files and folders", ""},
+		{"delete -n a a", exitDone, "a b.txt link", "/a was given twice.\n", ""},
+		{"delete -n a a/file", exitDone, "a b.txt link", "/a, and goes with it.\n", ""},
 		// The link and not the folder it leads to.
 		{"delete --yes link/", exitDone, "a b.txt", "Deleted 1 file or folder", ""},
 		{"delete --yes link/file", exitDone, "a b.txt link", "a/file\n", ""},
 		{"delete --yes a gone", exitIncomplete, "a b.txt link", "gone: no such file", "nothing was deleted"},
-		{"delete --yes a .", exitIncomplete, "a b.txt link", ".: not the name of a folder", "nothing was deleted"},
-		{"delete --yes a ..", exitIncomplete, "a b.txt link", "..: not the name of a folder", "nothing was deleted"},
-		{"delete --yes a /", exitIncomplete, "a b.txt link", "/: not the name of a folder", "nothing was deleted"},
+		{"delete --yes a .", exitIncomplete, "a b.txt link", ".: give it by its name", "nothing was deleted"},
+		{"delete --yes a ..", exitIncomplete, "a b.txt link", "..: give it by its name", "nothing was deleted"},
+		{"delete --yes a /", exitIncomplete, "a b.txt link", "/: the system needs it", "nothing was deleted: --yes deletes only when all of it can go"},
 		{"delete --yes a /usr", exitIncomplete, "a b.txt link", "/usr: the system needs it", "nothing was deleted"},
 		{"delete --yes --json a /usr", exitIncomplete, "a b.txt link", `"deleted":null`, "nothing was deleted"},
 	} {
@@ -193,7 +195,8 @@ func TestDeleteAsJSON(t *testing.T) {
 }
 
 // TestWhatStaysIsSaid is an ordinary user. What cannot be deleted is told with the reason, at
-// most a few, and all with --errors.
+// most a few, and all with --errors. It is told before the question as well, and nobody is asked
+// with --yes, so nothing goes then.
 func TestWhatStaysIsSaid(t *testing.T) {
 	if !apart.Stranger(t) {
 		return
@@ -206,15 +209,28 @@ func TestWhatStaysIsSaid(t *testing.T) {
 		tr.File("a/fine", 1)
 		tr.Mode("a/shut", 0o555)
 		defer tr.Mode("a/shut", 0o755)
-		args := []string{"delete", "--yes", "a"}
+		said := "20 files and folders cannot be deleted, and stay: " + tr.Path + "/a/shut\n"
+		for _, how := range []string{"--yes", "-n"} {
+			code, out, errOut := call(t, tr.Path, 0, "delete", how, "a")
+			if code != exitIncomplete || !strings.Contains(out, said) || !strings.Contains(out, "free, and up to ") || strings.Contains(errOut, "--yes deletes only when all of it can go") != (how == "--yes") || left(t, filepath.Join(tr.Path, "a")) != "fine shut" {
+				t.Errorf("%s: exit %d: %s%s", how, code, out, errOut)
+			}
+		}
+		if _, out, _ := call(t, tr.Path, 0, "delete", "-n", "--json", "a"); !strings.Contains(out, `"complete":false`) || !strings.Contains(out, `"unread":0,"fixed":20,"fixed_at":"`+tr.Path+`/a/shut",`) || !strings.Contains(out, `"at_most":true`) {
+			t.Errorf("%s", out)
+		}
+		args := []string{"a"}
 		if all {
 			args = append(args, "--errors")
 		}
-		code, out, errOut := call(t, tr.Path, 0, args...)
+		code, out, errOut := answer(t, tr.Path, "yes\n", args...)
+		if before, _, _ := strings.Cut(out, "Type yes"); !strings.Contains(before, said) {
+			t.Errorf("nothing before the question: %s", out)
+		}
 		if code != exitIncomplete || errOut != "" || !strings.Contains(out, "Deleted 1 file or folder") || !strings.Contains(out, "Could not be deleted:\n") {
 			t.Errorf("exit %d: %s%s", code, out, errOut)
 		}
-		if n := strings.Count(out, ": permission denied"); all && n != 20 || !all && (n != few || !strings.Contains(out, "... and 15 more; --errors lists them")) {
+		if n := strings.Count(out, ": permission denied"); all && n != 20 || !all && (n != few || !strings.Contains(out, "... and 15 more\n")) {
 			t.Errorf("all %v: %d told\n%s", all, n, out)
 		}
 	}
@@ -304,7 +320,7 @@ func TestDeleteSpeaksKorean(t *testing.T) {
 	i18n.Set(i18n.Korean)
 	dir := folder(t)
 	code, out, errOut := answer(t, dir, "yes\n", "a", "/usr", "..")
-	for _, want := range []string{"마지막 쓰기", "방금  ", "지울 수 없음:", "/usr: 시스템에 필요한 폴더", "..: 폴더나 파일의 이름이 아님", "영구히 지우려면 yes를 입력하세요: ", "파일과 폴더 2개", "남은 공간 "} {
+	for _, want := range []string{"마지막 쓰기", "방금  ", "지울 수 없음:", "/usr: 시스템에 필요한 폴더", "..: 이름으로 적어야 함(예: ../app)", "영구히 지우려면 yes를 입력하세요: ", "파일과 폴더 2개", "남은 공간 "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("%q is missing:\n%s%s", want, out, errOut)
 		}
@@ -312,5 +328,35 @@ func TestDeleteSpeaksKorean(t *testing.T) {
 	// One that was asked for is still there.
 	if code != exitIncomplete || left(t, dir) != "b.txt link" {
 		t.Errorf("exit %d, left %q", code, left(t, dir))
+	}
+}
+
+// TestAFrameDeletesNothing presses the keys that delete in a frame of a real folder. There nobody
+// reads the list before the next key.
+func TestAFrameDeletesNothing(t *testing.T) {
+	for _, args := range [][]string{{}, {"--read-only"}} {
+		dir := folder(t)
+		code, out, errOut := call(t, dir, 0, append([]string{"browse", "--snapshot", "100x24", "--keys", "d,c,y,e,s,enter", dir}, args...)...)
+		if code != exitDone || left(t, dir) != "a b.txt link" || strings.Contains(out, "Deleted") || strings.Contains(out, "to delete") {
+			t.Errorf("%v: exit %d, left %q\n%s%s", args, code, left(t, dir), out, errOut)
+		}
+	}
+}
+
+// TestPathsAreWhole deletes from folders with long names on a narrow terminal: two paths that
+// differ in the middle have to look different. The space at the end of a name is seen.
+func TestPathsAreWhole(t *testing.T) {
+	tr := fstree.New(t)
+	long := strings.Repeat("long name ", 12)
+	tr.File(long+"one/in/file", 1)
+	tr.File(long+"two/in/file", 1)
+	tr.File("file  ", 1)
+	t.Chdir(tr.Path)
+	var o, e bytes.Buffer
+	code := run([]string{"delete", "-n", long + "one/in", long + "two/in", "file  "}, streams{out: &o, err: &e, in: strings.NewReader(""), outWidth: 60, outHeight: 24, screen: true})
+	for _, want := range []string{tr.Path + "/" + long + "one/in/\n", tr.Path + "/" + long + "two/in/\n", tr.Path + `/file\x20\x20` + "\n"} {
+		if code != exitDone || !strings.Contains(o.String(), want) {
+			t.Errorf("exit %d, and %q is missing:\n%s%s", code, want, o.String(), e.String())
+		}
 	}
 }

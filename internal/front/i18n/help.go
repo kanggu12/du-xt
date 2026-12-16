@@ -154,9 +154,9 @@ how fast it fills are that disk's.`,
 	"help.delete.long": `Delete folders and files, after showing what goes.
 
 Each one is measured first. The list has its size, what comes back when it is
-gone, when anything in it was last written to, and the programs with files open
-in it. Nothing is deleted until you type yes. Ctrl-C stops it, and what was
-deleted until then stays deleted: there is no undo.
+gone, when anything in it was last written to, and the programs that use it.
+Nothing is deleted until you type yes. Ctrl-C stops it, and what was deleted
+until then stays deleted: there is no undo.
 
 Folders that the system needs, your home folder and folders with another
 filesystem mounted in them are refused. Links are deleted and not followed.`,
@@ -164,7 +164,7 @@ filesystem mounted in them are refused. Links are deleted and not followed.`,
   duxt delete -n /data/*/cache         show only
   duxt delete --yes /data/old          for scripts: do not ask`,
 	"help.delete.dry":    "show what would be deleted, and delete nothing",
-	"help.delete.yes":    "do not ask; with a path that cannot be deleted, delete none",
+	"help.delete.yes":    "do not ask; delete nothing unless all of it can go",
 	"help.delete.json":   "write JSON; needs --yes or --dry-run",
 	"help.delete.errors": "list everything that could not be deleted",
 	"usage.delete-what":  "delete needs the path of a folder or a file",
@@ -358,7 +358,7 @@ du -x처럼 폴더가 있는 디스크만 봅니다. 남은 공간과 차는 속
 	"help.delete.long": `지워질 것을 보여 준 뒤 폴더와 파일을 지웁니다.
 
 먼저 하나씩 잽니다. 크기, 지우면 돌아오는 공간, 안에서 마지막으로 쓴 때,
-안의 파일을 열어 둔 프로그램이 표에 나옵니다. yes를 입력하기 전에는 아무것도
+사용 중인 프로그램이 표에 나옵니다. yes를 입력하기 전에는 아무것도
 지우지 않습니다. Ctrl-C로 멈출 수 있고, 그때까지 지운 것은 되돌릴 수 없습니다.
 
 시스템에 필요한 폴더, 홈 폴더, 안에 다른 파일시스템이 마운트된 폴더는 지우지
@@ -367,7 +367,7 @@ du -x처럼 폴더가 있는 디스크만 봅니다. 남은 공간과 차는 속
   duxt delete -n /data/*/cache         보여 주기만
   duxt delete --yes /data/old          스크립트용: 묻지 않음`,
 	"help.delete.dry":    "지워질 것을 보여 주기만 하고 지우지 않음",
-	"help.delete.yes":    "묻지 않음. 지울 수 없는 경로가 하나라도 있으면 모두 그대로 둠",
+	"help.delete.yes":    "묻지 않음. 하나라도 지울 수 없으면 모두 그대로 둠",
 	"help.delete.json":   "JSON으로 쓰기. --yes나 --dry-run과 함께",
 	"help.delete.errors": "지우지 못한 것을 모두 보여 줌",
 	"usage.delete-what":  "delete 뒤에는 폴더나 파일의 경로를 적습니다",

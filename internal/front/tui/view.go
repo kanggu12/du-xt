@@ -40,7 +40,7 @@ const (
 func (m model) View() tea.View {
 	var body string
 	switch {
-	case m.width < smallestW || m.height < smallestH:
+	case m.tooSmall():
 		body = m.frame([]string{m.small()})
 	case m.mode == modeScan:
 		body = m.scanView()
@@ -62,6 +62,9 @@ func (m model) View() tea.View {
 	v.WindowTitle = "duxt " + visible.Text(m.shown)
 	return v
 }
+
+// tooSmall reports whether nothing but a line about its size fits on the screen.
+func (m model) tooSmall() bool { return m.width < smallestW || m.height < smallestH }
 
 // frame pads or cuts every line to the screen's width and the lines to its
 // height, so that nothing wraps and nothing is left from before.
@@ -930,9 +933,12 @@ func (m model) keys() string {
 			keys = slices.Insert(keys, 0, [2]string{"⏎", i18n.T("tui.key.delete")})
 		}
 	case modeDelete:
-		keys = [][2]string{{"esc", i18n.T("tui.key.stop")}, {"q", i18n.T("tui.key.quit")}}
+		keys = [][2]string{{"esc", i18n.T("tui.key.stop")}}
 	case modeDeleted:
 		keys = [][2]string{{"esc", i18n.T("tui.key.back")}, {"q", i18n.T("tui.key.quit")}}
+		if len(m.resultLines()) > m.bodyHeight() {
+			keys = slices.Insert(keys, 0, [2]string{"↑↓", i18n.T("tui.key.scroll")})
+		}
 	case modeScan:
 		esc := i18n.T("tui.key.so-far")
 		// A scan again can be given up, and the one before it is there.
@@ -966,8 +972,13 @@ func (m model) keys() string {
 		keys = [][2]string{{"↑↓", i18n.T("tui.key.select")}, {"→", i18n.T("tui.key.open")}, {"←", i18n.T("tui.key.back")},
 			{"s", i18n.T("tui.key.sort")}, {"n", i18n.T("tui.key.now")}, {"r", i18n.T("tui.key.again")},
 			{"?", i18n.T("tui.key.help")}, {"q", i18n.T("tui.key.quit")}}
-		if !m.readOnly {
+		// Files are marked one by one, in their list, and there is nothing in one to open.
+		r, _ := m.selected()
+		if !m.readOnly && !r.files {
 			keys = slices.Insert(keys, 3, [2]string{"d", i18n.T("tui.key.mark")})
+		}
+		if m.inFiles {
+			keys = slices.Delete(keys, 1, 2)
 		}
 		if len(m.marks) > 0 {
 			keys = slices.Insert(keys, 0, [2]string{"c", i18n.T("tui.key.review")})

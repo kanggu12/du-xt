@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
@@ -40,6 +42,13 @@ func Reason(err error, where string) string {
 		return i18n.T("delete.filling")
 	case errors.Is(err, files.ErrMoved):
 		return i18n.T("delete.moved")
+	case errors.Is(err, files.ErrHidden):
+		return i18n.T("delete.hidden")
+	// The folder that has it is, and the path says which.
+	case errors.As(err, &at) && errors.Is(at.Err, files.ErrFixed):
+		return i18n.T("delete.fixed-in", visible.Text(at.Path))
+	case errors.Is(err, files.ErrFixed):
+		return i18n.T("delete.fixed")
 	// Who may delete a name is up to the folder that has it.
 	case errors.As(err, &at) && at.Op == "write":
 		return i18n.T("problem.write", visible.Text(at.Path), at.Err)
@@ -66,7 +75,11 @@ func Opened(by []remove.Program) string {
 	if len(by) == 0 {
 		return ""
 	}
-	s := cmp.Or(visible.Text(by[0].Name), "?") + " " + strconv.Itoa(by[0].PID)
+	s := cmp.Or(visible.Text(by[0].Name), "?")
+	// A disk whose content is a file is no program.
+	if by[0].PID > 0 {
+		s += " " + strconv.Itoa(by[0].PID)
+	}
 	if len(by) > 1 {
 		s += " +" + strconv.Itoa(len(by)-1)
 	}
@@ -76,6 +89,10 @@ func Opened(by []remove.Program) string {
 // ItemName is the path of one that is to be deleted. The end says what it is.
 func ItemName(it *remove.Item) string {
 	name := visible.Text(it.Path)
+	// Nobody sees a space at the end, and there can be a file without it.
+	if cut := strings.TrimRight(name, " "); it.Kind != remove.Folder && cut != name {
+		name = cut + strings.Repeat(`\x20`, len(name)-len(cut))
+	}
 	switch it.Kind {
 	case remove.Folder:
 		if it.Err == nil {
@@ -85,6 +102,20 @@ func ItemName(it *remove.Item) string {
 		name += " " + i18n.T("delete.link")
 	}
 	return name
+}
+
+// Fixed says how much in one that goes cannot be deleted, and where.
+func Fixed(it *remove.Item) string {
+	return i18n.TN("delete.stay-in", it.Fixed, Count(int64(it.Fixed)), visible.Text(it.FixedAt))
+}
+
+// Freed is what comes back when one is deleted alone. Where something in it stays, it is less
+// than what was measured.
+func Freed(it *remove.Item) string {
+	if it.Part() {
+		return "≤" + units.Show(leastOf(it.Sizes.Freed.Min()))
+	}
+	return Size(it.Sizes.Freed)
 }
 
 // RemoveTable writes for people what is to be deleted, and then what was.
@@ -115,9 +146,9 @@ func (t RemoveTable) Plan(p *remove.Plan) {
 				note = " " + i18n.T("delete.open", by)
 			}
 			least = least || !isExact(s.Disk) || !isExact(s.Inodes)
-			lines = append(lines, line{[]string{Size(s.Disk), Size(s.Freed), items, When(it.Written, p.At)}, ItemName(it), note})
+			lines = append(lines, line{[]string{Size(s.Disk), Freed(it), items, When(it.Written, p.At)}, ItemName(it), note})
 		}
-		lay(t.W, t.Width, []column{{true, 0}, {true, 1}, {true, 3}, {false, 2}}, lines)
+		layWhole(t.W, t.Width, []column{{true, 0}, {true, 1}, {true, 3}, {false, 2}}, lines)
 		if least {
 			fmt.Fprintln(t.W, i18n.T("table.at-least"))
 		}
@@ -128,7 +159,11 @@ func (t RemoveTable) Plan(p *remove.Plan) {
 		if it.Goes() {
 			alone = alone.Plus(it.Sizes.Freed)
 		}
-		if it.In != "" {
+		switch it.In {
+		case "":
+		case it.Path:
+			fmt.Fprintln(t.W, i18n.T("delete.twice", visible.Text(it.Path)))
+		default:
 			fmt.Fprintln(t.W, i18n.T("delete.with", visible.Text(it.Path), visible.Text(it.In)))
 		}
 	}
@@ -139,6 +174,11 @@ func (t RemoveTable) Plan(p *remove.Plan) {
 	if unread > 0 {
 		fmt.Fprintln(t.W, i18n.TN("delete.unread", unread, Count(int64(unread))))
 	}
+	for _, it := range going {
+		if it.Fixed > 0 {
+			fmt.Fprintln(t.W, Fixed(it))
+		}
+	}
 	if p.Unseen > 0 && len(going) > 0 {
 		fmt.Fprintln(t.W, i18n.TN("now.refused", p.Unseen, Count(int64(p.Unseen))))
 	}
@@ -148,8 +188,13 @@ func (t RemoveTable) Plan(p *remove.Plan) {
 	}
 	fmt.Fprintln(t.W)
 	for _, d := range p.Disks {
-		if d.Freed.Why() != 0 || leastOf(d.Freed.Min()) > 0 || len(p.Disks) == 1 {
-			fmt.Fprintln(t.W, i18n.T("delete.disk", visible.Text(cmp.Or(d.Mount, d.Path)), units.Show(d.Before.Free), units.Show(d.Before.Size), Size(d.Freed)))
+		if back, most := d.Back(); back.Why() != 0 || leastOf(back.Min()) > 0 || len(p.Disks) == 1 {
+			at, free, size := visible.Text(cmp.Or(d.Mount, d.Path)), units.Show(d.Before.Free), units.Show(d.Before.Size)
+			line := i18n.T("delete.disk", at, free, size, Size(back))
+			if most {
+				line = i18n.T("delete.disk-most", at, free, size, Size(back))
+			}
+			fmt.Fprintln(t.W, line)
 		}
 	}
 }
@@ -202,24 +247,6 @@ func (t RemoveTable) Result(p *remove.Plan, r *remove.Result) {
 			fmt.Fprintln(t.W, i18n.T("delete.now-free", at, before, now))
 		}
 	}
-	if len(r.Left) > 0 {
-		list := r.Left
-		if t.Few > 0 && len(list) > t.Few+1 {
-			list = list[:t.Few]
-		}
-		fmt.Fprintln(t.W)
-		fmt.Fprintln(t.W, i18n.T("delete.left"))
-		for _, l := range list {
-			fmt.Fprintf(t.W, "  %s: %s\n", visible.Text(l.Path), Reason(l.Err, ""))
-		}
-		rest := int64(len(r.Left) - len(list) + r.More)
-		switch {
-		case rest > 0 && t.Few > 0 && !t.Screen:
-			fmt.Fprintln(t.W, i18n.T("problem.more", Count(rest)))
-		case rest > 0:
-			fmt.Fprintln(t.W, i18n.T("problem.lost", Count(rest)))
-		}
-	}
 	if len(r.Held) > 0 {
 		var sum, rest int64
 		var lines []line
@@ -233,9 +260,25 @@ func (t RemoveTable) Result(p *remove.Plan, r *remove.Result) {
 		}
 		fmt.Fprintln(t.W)
 		fmt.Fprintln(t.W, i18n.T("now.held", units.Show(sum)))
-		lay(t.W, t.Width, []column{{true, 0}, {false, 1}}, lines)
+		layWhole(t.W, t.Width, []column{{true, 0}, {false, 1}}, lines)
 		if n := len(r.Held) - len(lines); n > 0 {
 			fmt.Fprintln(t.W, i18n.T("table.more", Count(int64(n)), units.Show(rest)))
+		}
+	}
+	// Last, as that is next to the prompt.
+	if len(r.Left) > 0 {
+		list := r.Left
+		if t.Few > 0 && len(list) > t.Few+1 {
+			list = list[:t.Few]
+		}
+		fmt.Fprintln(t.W)
+		fmt.Fprintln(t.W, i18n.T("delete.left"))
+		for _, l := range list {
+			fmt.Fprintf(t.W, "  %s: %s\n", visible.Text(l.Path), Reason(l.Err, ""))
+		}
+		// No word of --errors: nobody should delete once more for a list.
+		if rest := int64(len(r.Left) - len(list) + r.More); rest > 0 {
+			fmt.Fprintln(t.W, i18n.T("problem.lost", Count(rest)))
 		}
 	}
 }
@@ -254,7 +297,7 @@ var kinds = map[remove.Kind]string{remove.Folder: "folder", remove.File: "file",
 // RemoveJSON writes a plan and how it went as one object on one line. r is nil where nothing
 // was deleted.
 func RemoveJSON(w io.Writer, p *remove.Plan, dry bool, r *remove.Result) {
-	whole := len(p.Staying()) == 0 && (dry || r != nil && r.Whole())
+	whole := len(p.Staying()) == 0 && !slices.ContainsFunc(p.Items, (*remove.Item).Part) && (dry || r != nil && r.Whole())
 	fmt.Fprintf(w, `{"schema":%d,"dry_run":%v,"complete":%v,"items":[`, schema, dry, whole)
 	for i, it := range p.Items {
 		if i > 0 {
@@ -283,8 +326,12 @@ func RemoveJSON(w io.Writer, p *remove.Plan, dry bool, r *remove.Result) {
 			if !it.Written.IsZero() {
 				line = fmt.Appendf(line, `,"written":%q`, it.Written.Format(time.RFC3339))
 			}
-			line = fmt.Appendf(line, `,"unread":%d,"programs":`, it.Unread)
-			w.Write(appendPrograms(line, it.Programs))
+			w.Write(fmt.Appendf(line, `,"unread":%d,"fixed":%d,`, it.Unread, it.Fixed))
+			if it.Fixed > 0 {
+				named(w, "fixed_at", it.FixedAt)
+				io.WriteString(w, ",")
+			}
+			w.Write(appendPrograms([]byte(`"programs":`), it.Programs))
 		}
 		io.WriteString(w, "}")
 	}
@@ -296,8 +343,9 @@ func RemoveJSON(w io.Writer, p *remove.Plan, dry bool, r *remove.Result) {
 		}
 		io.WriteString(w, "{")
 		named(w, "mount", cmp.Or(d.Mount, d.Path))
-		w.Write(appendRange([]byte(`,"freed":`), d.Freed))
-		fmt.Fprintf(w, `,"free":{"before":%d`, d.Before.Free)
+		back, most := d.Back()
+		w.Write(appendRange([]byte(`,"freed":`), back))
+		fmt.Fprintf(w, `,"at_most":%v,"free":{"before":%d`, most, d.Before.Free)
 		if r != nil {
 			fmt.Fprintf(w, `,"after":%d`, d.After.Free)
 		}

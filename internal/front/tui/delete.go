@@ -47,8 +47,12 @@ type deletion struct {
 	round int
 	// sel and off are the selected item and the first one shown.
 	sel, off int
-	// typed is as much of the word as was typed.
+	// typed is as much of the word as was typed, and wrong is set when the last key was no
+	// letter of it.
 	typed string
+	wrong bool
+	// stopping is set once the deletion was told to end.
+	stopping bool
 	// progress is how far the deletion is, since when, and result how it went.
 	progress *remove.Progress
 	since    time.Time
@@ -204,9 +208,9 @@ func (m *model) review() tea.Cmd {
 	for i, k := range m.marks {
 		paths[i] = k.path
 	}
-	b, round := m.b, m.del.round
+	b, round, top := m.b, m.del.round, m.res.Path
 	return func() tea.Msg {
-		plan, err := b.Look(ctx, paths, p)
+		plan, err := b.Look(ctx, top, paths, p)
 		cancel()
 		return plannedMsg{plan, err, round}
 	}
@@ -254,6 +258,7 @@ func (m model) reviewKey(k string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	n := len(plan.Items)
+	m.del.wrong = false
 	switch k {
 	case "up":
 		m.del.sel = max(m.del.sel-1, 0)
@@ -269,9 +274,9 @@ func (m model) reviewKey(k string) (tea.Model, tea.Cmd) {
 		m.del.sel = n - 1
 	case "d":
 		// It stays. The word was for another list.
-		it := plan.Items[m.del.sel]
-		m.unmark(it.Given)
-		plan.Drop(it)
+		for _, it := range plan.Drop(plan.Items[m.del.sel]) {
+			m.unmark(it.Given)
+		}
 		m.del.typed = ""
 		m.del.sel = max(min(m.del.sel, len(plan.Items)-1), 0)
 		if len(plan.Items) == 0 {
@@ -291,7 +296,9 @@ func (m model) reviewKey(k string) (tea.Model, tea.Cmd) {
 		if len(m.del.typed) == len(word) || k != word[len(m.del.typed):][:1] {
 			m.del.typed = ""
 		}
-		if k == word[len(m.del.typed):][:1] && len(plan.Going()) > 0 {
+		// A letter that does not count looks as if the key was dead: capitals, or those of
+		// another alphabet.
+		if m.del.wrong = k != word[len(m.del.typed):][:1]; !m.del.wrong && len(plan.Going()) > 0 {
 			m.del.typed += k
 		}
 	}
@@ -326,7 +333,7 @@ func (m *model) carryOut() tea.Cmd {
 
 // deleted takes the end of a deletion: what is gone leaves the table at once.
 func (m model) deleted(msg deletedMsg) model {
-	m.del.result, m.mode = msg.r, modeDeleted
+	m.del.result, m.mode, m.del.off = msg.r, modeDeleted, 0
 	for _, it := range msg.r.Gone {
 		m.gone = append(m.gone[:len(m.gone):len(m.gone)], it.Given)
 	}
@@ -348,19 +355,33 @@ func (m model) deleted(msg deletedMsg) model {
 // deleteKey handles a key while it deletes. It can be stopped, and nothing else.
 func (m model) deleteKey(k string) (tea.Model, tea.Cmd) {
 	switch k {
-	case "esc":
+	// The page with the result comes then, where q quits: nobody should be left without
+	// knowing what is gone.
+	case "esc", "q", "ctrl+c":
+		m.del.stopping = true
 		m.del.stop()
-	case "q":
-		m.del.stop()
-		m.end()
-		return m, tea.Quit
 	}
 	return m, nil
 }
 
 // deletedKey handles a key of the page with the result.
 func (m model) deletedKey(k string) (tea.Model, tea.Cmd) {
+	// One line has the place then.
+	page := m.bodyHeight() - 1
+	most := max(len(m.resultLines())-page, 0)
 	switch k {
+	case "up", "k":
+		m.del.off = max(m.del.off-1, 0)
+	case "down", "j":
+		m.del.off = min(m.del.off+1, most)
+	case "pgup":
+		m.del.off = max(m.del.off-page, 0)
+	case "pgdown", "space":
+		m.del.off = min(m.del.off+page, most)
+	case "home":
+		m.del.off = 0
+	case "end":
+		m.del.off = most
 	case "q":
 		m.end()
 		return m, tea.Quit
@@ -422,8 +443,54 @@ func (m model) sign(r row) string {
 }
 
 // reviewRows is how many items the review shows at once: all but the title, the heads, the
-// line about the disk and the empty ones around them.
-func (m model) reviewRows() int { return max(m.bodyHeight()-6, 1) }
+// empty lines around them, and what is under the list.
+func (m model) reviewRows() int { return max(m.bodyHeight()-4-m.tailRows(), 1) }
+
+// tailRows is how many lines stand under the list of the review, whatever is selected: one for
+// each disk, and on a narrow screen what the right side has on a wide one.
+func (m model) tailRows() int {
+	if m.del.plan == nil {
+		return 1
+	}
+	n := max(len(m.backs(m.reviewWidth())), 1)
+	if m.width < wide {
+		n++
+		if m.roomy() {
+			n += pathRows
+		}
+		if m.del.plan.Unseen > 0 && m.roomy() {
+			n++
+		}
+	}
+	return n
+}
+
+// pathRows is how many lines the path of the selected one can take on a narrow screen.
+const pathRows = 2
+
+// roomy reports whether a narrow screen is high enough for more than the list needs.
+func (m model) roomy() bool { return m.bodyHeight() >= 12 }
+
+// backs says of each disk what comes back on it, in lines of a width.
+func (m model) backs(w int) (lines []string) {
+	for _, d := range m.del.plan.Disks {
+		size, most := d.Back()
+		if size.Why() == 0 && least(size) == 0 && len(m.del.plan.Disks) > 1 {
+			continue
+		}
+		at, free := visible.Text(cmp.Or(d.Mount, d.Path)), units.Show(d.Before.Free)
+		line, short := i18n.T("tui.comes-back", at, free, report.Size(size)), i18n.T("tui.back", at, report.Size(size))
+		if most {
+			line, short = i18n.T("tui.comes-back-most", at, free, report.Size(size)), i18n.T("tui.back-most", at, report.Size(size))
+		}
+		// The header has what is free, where there is room for it.
+		if ansi.StringWidth(line) > w {
+			line = short
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
 
 // reviewWidth is the width of the list of the review.
 func (m model) reviewWidth() int {
@@ -469,18 +536,37 @@ func (m model) reviewView() string {
 	case len(plan.Going()) == 0:
 		status = Fg(t.Warn).Render(i18n.T("tui.none-goes"))
 	default:
-		n := least(plan.Inodes())
-		ask := i18n.TN("delete.ask", int(n), report.Count(n))
-		if ansi.StringWidth(ask)+len(word)+3 > m.width {
-			ask = i18n.T("tui.ask")
-		}
-		// What is typed stands in the letters that are still to come.
-		rest := word[len(m.del.typed):]
-		status = lipgloss.NewStyle().Bold(true).Foreground(t.Ink).Render(ask) +
-			lipgloss.NewStyle().Bold(true).Foreground(t.Bad).Render(m.del.typed) +
-			Fg(t.Faint).Render(strings.Repeat("_", len(rest)))
+		status = m.question(plan)
 	}
 	return m.page(body, " "+status, m.keys())
+}
+
+// question asks for the word, with what was typed of it. After a key that is no letter of it, it
+// says which letters count, also where that takes the place of the question.
+func (m model) question(plan *remove.Plan) string {
+	t := m.th
+	n := least(plan.Inodes())
+	whole, short := i18n.TN("delete.ask", int(n), report.Count(n)), i18n.T("tui.ask")
+	ask, hint := whole, ""
+	fits := func(ask, hint string) bool { return ansi.StringWidth(ask+hint)+len(word)+2 <= m.width }
+	if !fits(ask, "") {
+		ask = short
+	}
+	if m.del.wrong {
+		hint = "   " + i18n.T("tui.only-word")
+		switch {
+		case fits(ask, hint):
+		case fits(short, hint):
+			ask = short
+		default:
+			ask, hint = i18n.T("tui.only-word")+": ", ""
+		}
+	}
+	// What is typed stands in the letters that are still to come.
+	rest := word[len(m.del.typed):]
+	return lipgloss.NewStyle().Bold(true).Foreground(t.Ink).Render(ask) +
+		lipgloss.NewStyle().Bold(true).Foreground(t.Bad).Render(m.del.typed) +
+		Fg(t.Faint).Render(strings.Repeat("_", len(rest))) + Fg(t.Muted).Render(hint)
 }
 
 // reviewList is the items with their numbers, and what comes back.
@@ -490,7 +576,7 @@ func (m model) reviewList(w int) []string {
 	title := lipgloss.NewStyle().Bold(true).Foreground(t.Ink)
 	// The columns that have room, with the name last.
 	const size, last = 7, 14
-	withFreed, withLast := w >= 60, w >= 44
+	withFreed, withLast := w >= 44, w >= 60
 	columns := func(disk, freed, written, name string) string {
 		line := "  " + disk + "  "
 		if withFreed {
@@ -544,7 +630,12 @@ func (m model) reviewList(w int) []string {
 			name := report.ItemName(it)
 			// One that a program uses says so in the list too.
 			if len(it.Programs) > 0 {
-				note := " " + i18n.T("delete.open", report.Opened(it.Programs))
+				by := report.Opened(it.Programs)
+				// The program alone where there is no room for more, and else the color.
+				note := " " + i18n.T("delete.open", by)
+				if nameW-ansi.StringWidth(note) < min(ansi.StringWidth(name), 12) {
+					note = " (" + by + ")"
+				}
 				if room := nameW - ansi.StringWidth(note); room >= min(ansi.StringWidth(name), 12) {
 					name = Fg(t.Ink).Render(report.Middle(name, room)) + Fg(t.Warn).Render(note)
 				} else {
@@ -553,7 +644,7 @@ func (m model) reviewList(w int) []string {
 			} else {
 				name = Fg(t.Ink).Render(report.Middle(name, nameW))
 			}
-			line = columns(Fg(c).Render(fitRight(report.Size(it.Sizes.Disk), size)), Fg(c).Render(fitRight(report.Size(it.Sizes.Freed), size)),
+			line = columns(Fg(c).Render(fitRight(report.Size(it.Sizes.Disk), size)), Fg(c).Render(fitRight(report.Freed(it), size)),
 				Fg(t.Muted).Render(fit(report.When(it.Written, plan.At), last)), name)
 		}
 		if i == m.del.sel {
@@ -566,20 +657,37 @@ func (m model) reviewList(w int) []string {
 	} else {
 		lines = append(lines, "")
 	}
-	// What the disk has then. All are on the one that the screen shows, unless it was
-	// told to go into others.
+	// What each disk has then: more than one where the screen goes into others.
 	if n > 0 {
-		for _, d := range plan.Disks {
-			lines = append(lines, Fg(t.Muted).Render(fit(i18n.T("tui.comes-back", report.Size(d.Freed), visible.Text(cmp.Or(d.Mount, d.Path)), units.Show(d.Before.Free)), w)))
-			break
+		for _, l := range m.backs(w) {
+			lines = append(lines, Fg(t.Muted).Render(fit(l, w)))
 		}
 	}
 	// On a narrow screen this is all there is of the selected one.
 	if m.width < wide {
-		text, style := m.itemSentence(plan.Items[min(m.del.sel, len(plan.Items)-1)])
+		it := plan.Items[min(m.del.sel, len(plan.Items)-1)]
+		text, style := m.itemSentence(it)
 		lines = append(lines, style.Render(fit(text, w)))
+		if plan.Unseen > 0 && m.roomy() {
+			lines = append(lines, Fg(t.Muted).Render(fit(i18n.TN("now.refused", plan.Unseen, report.Count(int64(plan.Unseen))), w)))
+		}
+		// The list cuts a long path, and two can differ in what is cut.
+		if at := report.ItemName(it); m.roomy() && ansi.StringWidth(at) > nameW {
+			lines = append(lines, m.wholePath(at, w, pathRows)...)
+		}
 	}
 	return lines
+}
+
+// wholePath is a path over as many lines as it takes, and at most n.
+func (m model) wholePath(at string, w, n int) (lines []string) {
+	if ansi.StringWidth(at) > n*w {
+		at = report.Middle(at, n*w)
+	}
+	for _, l := range strings.Split(ansi.Hardwrap(at, w, true), "\n") {
+		lines = append(lines, Fg(m.th.Muted).Render(l))
+	}
+	return lines[:min(len(lines), n)]
 }
 
 // itemSentence says what matters most of an item.
@@ -591,10 +699,13 @@ func (m model) itemSentence(it *remove.Item) (string, lipgloss.Style) {
 		return i18n.T("tui.stays-as", report.Reason(it.Err, it.Where)), warn
 	case it.In != "":
 		return i18n.T("tui.goes-with", visible.Text(it.In)), Fg(t.Muted)
-	case len(it.Programs) > 0:
-		return i18n.T("tui.in-use", report.Opened(it.Programs)), warn
+	// The programs are in the list as well.
+	case it.Fixed > 0:
+		return report.Fixed(it), warn
 	case it.Unread > 0:
 		return i18n.TN("delete.unread", it.Unread, report.Count(int64(it.Unread))), warn
+	case len(it.Programs) > 0:
+		return i18n.T("tui.in-use", report.Opened(it.Programs)), warn
 	}
 	return i18n.T("tui.last-written", report.When(it.Written, m.del.plan.At)), Fg(t.Muted)
 }
@@ -648,10 +759,10 @@ func (m model) reviewDetails(w, h int) []string {
 		lines = append(lines, head.Render(fit(i18n.T("tui.measured-now"), w)))
 		number(i18n.T("tui.disk"), report.Size(it.Sizes.Disk), exact(it.Sizes.Disk.Exact()))
 		number(i18n.T("tui.length"), report.Size(it.Sizes.Apparent), exact(it.Sizes.Apparent.Exact()))
-		number(i18n.T("tui.freed"), report.Size(it.Sizes.Freed), exact(it.Sizes.Freed.Exact()))
+		number(i18n.T("tui.freed"), report.Freed(it), exact(it.Sizes.Freed.Exact()) && !it.Part())
 		number(i18n.T("tui.items"), items, exact(it.Sizes.Inodes.Exact()))
 		// Where the sentence says something else.
-		if len(it.Programs) > 0 || it.Unread > 0 {
+		if len(it.Programs) > 0 || it.Part() {
 			number(i18n.T("tui.written-last"), report.When(it.Written, plan.At), true)
 		}
 		if len(it.Programs) > 0 {
@@ -671,10 +782,12 @@ func (m model) reviewDetails(w, h int) []string {
 			}
 		}
 	}
-	for len(lines) < h-1 {
+	// Whole, as the list cuts it.
+	at := m.wholePath(visible.Text(it.Path), w, 4)
+	for len(lines) < h-len(at) {
 		lines = append(lines, "")
 	}
-	return append(lines[:max(h-1, 0)], Fg(t.Muted).Render(report.Middle(visible.Text(it.Path), w)))
+	return append(lines[:max(h-len(at), 0)], at...)
 }
 
 // deleteView is the screen while it deletes: one block in the middle, as while it measures.
@@ -708,27 +821,35 @@ func (m model) middle(lines []string, w int) string {
 	return m.page(body, "", m.keys())
 }
 
-// deletedView is how it went, as `duxt delete` writes it.
+// deletedView is how it went. What does not fit is further down.
 func (m model) deletedView() string {
-	t, h := m.th, m.bodyHeight()
-	var body []string
-	// As many of what stays as there is room for.
-	for few := max(h, 2); few >= 1; few-- {
-		var b strings.Builder
-		report.RemoveTable{W: &b, Width: m.width - 2, Few: few, Screen: true}.Result(m.del.plan, m.del.result)
-		body = nil
-		for i, l := range strings.Split(strings.TrimRight(b.String(), "\n"), "\n") {
-			style := Fg(t.Ink)
-			if i == 0 {
-				style = style.Bold(true)
-			}
-			for _, part := range strings.Split(ansi.Wordwrap(l, m.width-2, ""), "\n") {
-				body = append(body, " "+style.Render(part))
-			}
+	lines, h, status := m.resultLines(), m.bodyHeight(), ""
+	if n := len(lines); n > h {
+		h--
+		off := min(m.del.off, n-h)
+		lines = lines[off : off+h]
+		status = " " + Fg(m.th.Muted).Render(i18n.T("tui.help.lines", off+1, off+h, n))
+	}
+	return m.page(lines, status, m.keys())
+}
+
+// mostTold is how many of each kind the page with the result lists. It is made anew for each
+// key, and nobody reads ten thousand lines.
+const mostTold = 1000
+
+// resultLines is how it went, as `duxt delete` writes it.
+func (m model) resultLines() (body []string) {
+	var b strings.Builder
+	report.RemoveTable{W: &b, Width: m.width - 2, Few: mostTold, Screen: true}.Result(m.del.plan, m.del.result)
+	for i, l := range strings.Split(strings.TrimRight(b.String(), "\n"), "\n") {
+		style := Fg(m.th.Ink)
+		if i == 0 {
+			style = style.Bold(true)
 		}
-		if len(body) <= h {
-			break
+		// A path is longer than a line at times, and has no space to end one at.
+		for _, part := range strings.Split(ansi.Wrap(l, m.width-2, ""), "\n") {
+			body = append(body, " "+style.Render(part))
 		}
 	}
-	return m.page(body, "", m.keys())
+	return body
 }

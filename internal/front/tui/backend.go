@@ -23,8 +23,9 @@ type Backend interface {
 	Usage(d mounts.Disk) (mounts.Usage, error)
 	// Watch watches the filesystem of a folder for a while, as `duxt now`.
 	Watch(ctx context.Context, path string, o now.Options) (*now.Result, error)
-	// Look measures what is to be deleted and finds what has to stay, as `duxt delete`.
-	Look(ctx context.Context, paths []string, p *scan.Progress) (*remove.Plan, error)
+	// Look measures what is to be deleted and finds what has to stay, as `duxt delete`. All of
+	// it is in the folder top.
+	Look(ctx context.Context, top string, paths []string, p *scan.Progress) (*remove.Plan, error)
 	// Delete deletes what a plan has.
 	Delete(ctx context.Context, plan *remove.Plan, p *remove.Progress) *remove.Result
 	// Now is the time. The demo's stands still.
@@ -73,8 +74,8 @@ func (Machine) Watch(ctx context.Context, path string, o now.Options) (*now.Resu
 }
 
 // Look measures what is to be deleted, whatever the options leave out of the screen.
-func (m Machine) Look(ctx context.Context, paths []string, p *scan.Progress) (*remove.Plan, error) {
-	return remove.Look(ctx, paths, remove.Options{Readers: m.Options.Readers}, p)
+func (m Machine) Look(ctx context.Context, top string, paths []string, p *scan.Progress) (*remove.Plan, error) {
+	return remove.Look(ctx, paths, remove.Options{Top: top, Readers: m.Options.Readers}, p)
 }
 
 // Delete deletes what a plan has.

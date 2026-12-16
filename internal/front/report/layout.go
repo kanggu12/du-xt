@@ -59,6 +59,17 @@ func lay(w io.Writer, width int, columns []column, lines []line) {
 // layPainted is lay with colors. The first line is the heads, and the first column what
 // grew.
 func layPainted(w io.Writer, width int, columns []column, lines []line, paint Paint) {
+	layAs(w, width, columns, lines, paint, false)
+}
+
+// layWhole is lay with every name whole, however long: two that differ in the middle would look
+// the same. Columns leave a narrow terminal all the same.
+func layWhole(w io.Writer, width int, columns []column, lines []line) {
+	layAs(w, width, columns, lines, nil, true)
+}
+
+// layAs does it. whole leaves the names as they are.
+func layAs(w io.Writer, width int, columns []column, lines []line, paint Paint, whole bool) {
 	widths, names := make([]int, len(columns)), 0
 	for _, l := range lines {
 		for i, c := range l.cells {
@@ -112,7 +123,7 @@ func layPainted(w io.Writer, width int, columns []column, lines []line, paint Pa
 			b.WriteString(paint.on(part, c) + "  ")
 		}
 		name, note := l.name, l.note
-		if n := room(); width > 0 && ansi.StringWidth(name+note) > n {
+		if n := room(); width > 0 && !whole && ansi.StringWidth(name+note) > n {
 			// The note is short, and says something of its own. It leaves where
 			// the name would have no room beside it.
 			if left := n - ansi.StringWidth(note); left >= 8 {
