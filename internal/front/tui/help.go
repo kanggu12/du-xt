@@ -116,13 +116,21 @@ func (m model) helpLines() []string {
 	for _, k := range keys {
 		widest = max(widest, ansi.StringWidth(k[0]))
 	}
+	// What does not fit in a line goes on in the next.
+	said := func(text string) []string {
+		return strings.Split(ansi.Wordwrap(text, max(m.width-3-16-1, 20), ""), "\n")
+	}
 	for _, k := range keys {
-		line := "   " + fit(cap.Render(fit(k[0], widest)), 16) + Fg(t.Ink).Render(k[1])
+		name := "   " + fit(cap.Render(fit(k[0], widest)), 16)
 		// The commands have a column of their own, where there is room for it.
 		if k[2] != "" && 3+16+44+ansi.StringWidth(k[2]) < m.width {
-			line = "   " + fit(cap.Render(fit(k[0], widest)), 16) + Fg(t.Ink).Render(fit(k[1], 44)) + Fg(t.Muted).Render(k[2])
+			lines = append(lines, name+Fg(t.Ink).Render(fit(k[1], 44))+Fg(t.Muted).Render(k[2]))
+			continue
 		}
-		lines = append(lines, line)
+		for _, l := range said(k[1]) {
+			lines = append(lines, name+Fg(t.Ink).Render(l))
+			name = strings.Repeat(" ", 3+16)
+		}
 	}
 	lines = append(lines, "", " "+head.Render(i18n.T("tui.help.numbers")))
 	words := [][2]string{
@@ -145,13 +153,20 @@ func (m model) helpLines() []string {
 	}
 	explain := func(words [][2]string) {
 		for _, w := range words {
-			lines = append(lines, "   "+lipgloss.NewStyle().Bold(true).Foreground(t.Ink).Render(fit(w[0], 16))+Fg(t.Ink).Render(w[1]))
+			name := "   " + lipgloss.NewStyle().Bold(true).Foreground(t.Ink).Render(fit(w[0], 16))
+			for _, l := range said(w[1]) {
+				lines = append(lines, name+Fg(t.Ink).Render(l))
+				name = strings.Repeat(" ", 3+16)
+			}
 		}
 	}
 	explain(words)
 	lines = append(lines, "", " "+head.Render(i18n.T("tui.help.watch")))
 	explain(watch)
-	lines = append(lines, "", " "+Fg(t.Muted).Render(i18n.T("tui.help.same")))
+	lines = append(lines, "")
+	for _, l := range strings.Split(ansi.Wordwrap(i18n.T("tui.help.same"), max(m.width-2, 20), ""), "\n") {
+		lines = append(lines, " "+Fg(t.Muted).Render(l))
+	}
 	return lines
 }
 

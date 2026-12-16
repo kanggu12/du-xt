@@ -654,12 +654,12 @@ func TestEscBeforeTheScanStarts(t *testing.T) {
 }
 
 // TestALookTheDiskShrankInHasNoRate lists a look in which the disk shrank:
-// "-" as its growth, and no rate of bytes below zero.
+// by how much, and no rate of bytes below zero. One with no change is a "-".
 func TestALookTheDiskShrankInHasNoRate(t *testing.T) {
 	m := screen(t, 120, 32)
 	m.looks = []look{{at: time.Now(), grew: -165502, took: time.Second}, {at: time.Now(), grew: 2 << 20, took: time.Second}}
 	list := ansi.Strip(strings.Join(m.looksList(5), "\n"))
-	if strings.Contains(list, "-165502") || !strings.Contains(list, "2.0M/s") {
+	if strings.Contains(list, "-165502") || !strings.Contains(list, "-162K") || strings.Count(list, "/s") != 1 || !strings.Contains(list, "2.0M/s") {
 		t.Errorf("the looks:\n%s", list)
 	}
 }
@@ -1076,15 +1076,18 @@ func TestGrowthOfAPartHasItsMark(t *testing.T) {
 	}
 }
 
-// TestNoHelpIsCutAt100Columns reads the help of both screens in both languages.
-func TestNoHelpIsCutAt100Columns(t *testing.T) {
+// TestNoHelpIsCut reads the help of both screens in both languages: what is too long goes on in
+// the next line.
+func TestNoHelpIsCut(t *testing.T) {
 	defer i18n.Set(i18n.English)
 	for _, lang := range []i18n.Lang{i18n.English, i18n.Korean} {
 		i18n.Set(lang)
 		for _, keys := range [][]string{{"?"}, {"n", "?"}} {
-			for _, line := range strings.Split(ansi.Strip(frameOf(t, 100, 60, true, keys)), "\n") {
-				if strings.Contains(line, "…") {
-					t.Errorf("%v %v: cut: %s", lang, keys, line)
+			for _, w := range []int{40, 60, 80, 100, 160} {
+				for _, line := range strings.Split(ansi.Strip(frameOf(t, w, 100, true, keys)), "\n") {
+					if strings.Contains(line, "…") {
+						t.Errorf("%v %v, %d wide: cut: %s", lang, keys, w, line)
+					}
 				}
 			}
 		}
