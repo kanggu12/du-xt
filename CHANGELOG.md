@@ -6,6 +6,8 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
 Deletes what fills the disk: from the screen or with `duxt delete`, after it has shown what goes and what comes back.
 
 ### Added
@@ -16,9 +18,8 @@ Deletes what fills the disk: from the screen or with `duxt delete`, after it has
 - The same on the screen: `d` marks folders and files, and `c` shows what is marked and deletes it after a `yes`.
   `duxt browse --read-only` is without these keys.
 - Folders that the system needs, your home folder, folders with another filesystem mounted in them, and those that a
-  container has mounted are refused.
-  Nothing is deleted through a link, on another disk, or under a name that something else took in the meantime. A folder
-  goes with all that is in it by then.
+  container has mounted are refused. Nothing is deleted through a link, on another disk, or under a name that something
+  else took in the meantime. A folder goes with all that is in it by then.
 - What cannot be deleted is told before the question: files locked with `chattr +i`, and folders you may not write to.
 - The row of the files of a folder opens on the screen, with up to 1,000 of them, the largest first.
 
@@ -26,6 +27,10 @@ Deletes what fills the disk: from the screen or with `duxt delete`, after it has
 
 - Characters in a name that nobody sees, such as a space of no width, are written out, as `\u200b`. Two names that
   differ in one looked the same.
+
+### Fixed
+
+- A filesystem that was mounted with an empty name was not found, and `duxt doctor` showed none for its folders.
 
 ## [0.2.2] - 2026-12-15
 
@@ -141,7 +146,8 @@ The first release, for Linux on x64 and arm64: what fills a disk, what grew in i
 - `duxt doctor` says what duxt can see of a folder: whether the filesystem records when files are made, whether
   fanotify can watch it, the programs whose files cannot be read, the saved scans, and how fast it answers.
 
-[Unreleased]: https://github.com/kanggu12/du-xt/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/kanggu12/du-xt/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/kanggu12/du-xt/releases/tag/v0.3.0
 [0.2.2]: https://github.com/kanggu12/du-xt/releases/tag/v0.2.2
 [0.2.1]: https://github.com/kanggu12/du-xt/releases/tag/v0.2.1
 [0.2.0]: https://github.com/kanggu12/du-xt/releases/tag/v0.2.0
