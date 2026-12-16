@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io/fs"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -632,7 +634,7 @@ func (m model) reviewList(w int) []string {
 		}
 		return lines
 	}
-	n, stay := len(plan.Going()), len(plan.Staying())
+	n, stay := len(plan.Going()), len(slices.DeleteFunc(slices.Clone(plan.Staying()), missing))
 	top := title.Render(i18n.TN("tui.review", n, report.Count(int64(n))))
 	if stay > 0 {
 		top += Fg(t.Faint).Render("  ·  ") + lipgloss.NewStyle().Bold(true).Foreground(t.Warn).Render(i18n.TN("tui.staying", stay, report.Count(int64(stay))))
@@ -647,6 +649,9 @@ func (m model) reviewList(w int) []string {
 		case it.Err != nil:
 			// In place of its numbers, that it stays.
 			stays := i18n.T("tui.stays")
+			if missing(it) {
+				stays = i18n.T("tui.vanished")
+			}
 			wide := ansi.StringWidth(columns(strings.Repeat(" ", size), strings.Repeat(" ", size), strings.Repeat(" ", last), "")) - 4
 			line = "  " + Fg(t.Warn).Render(fit(stays, wide)) + "  " + Fg(t.Muted).Render(report.Middle(report.ItemName(it), nameW))
 		case it.In != "":
@@ -719,11 +724,16 @@ func (m model) wholePath(at string, w, n int) (lines []string) {
 	return lines[:min(len(lines), n)]
 }
 
+// missing reports whether something was gone before it was looked at.
+func missing(it *remove.Item) bool { return errors.Is(it.Err, fs.ErrNotExist) }
+
 // itemSentence says what matters most of an item.
 func (m model) itemSentence(it *remove.Item) (string, lipgloss.Style) {
 	t := m.th
 	warn := Fg(t.Warn).Bold(true)
 	switch {
+	case missing(it):
+		return i18n.T("tui.vanished-as"), Fg(t.Muted)
 	case it.Err != nil:
 		return i18n.T("tui.stays-as", report.Stays(it)), warn
 	case it.In != "":

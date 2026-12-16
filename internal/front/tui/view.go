@@ -776,16 +776,24 @@ func (m model) largestFiles(id tree.ID, w, n int) []string {
 	if got.err != nil {
 		return append(lines, "  "+Fg(t.Warn).Render(fit(i18n.T("tui.refused", visible.Text(reason(got.err))), w-2)))
 	}
-	since := m.started.Add(-periods[day])
-	for i, f := range got.list {
-		if i == n-1 {
+	since, at := m.started.Add(-periods[day]), m.folderPath(id)
+	for _, f := range got.list {
+		if len(lines) == n {
 			break
+		}
+		// Deleted since the scan.
+		if len(m.gone) > 0 && m.isGone(scan.Join(at, f.Name)) {
+			continue
 		}
 		var made ledger.Bytes
 		if f.Born.After(since) {
 			made = ledger.Exactly(f.Disk)
 		}
 		lines = append(lines, "  "+Fg(t.Ink).Render(fitRight(units.Show(f.Disk), 7))+"  "+m.made(made, 7)+"  "+Fg(t.Ink).Render(report.Middle(visible.Text(f.Name), w-20)))
+	}
+	// All of them were deleted.
+	if len(lines) == 1 {
+		return nil
 	}
 	return lines
 }

@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math/rand/v2"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -295,6 +297,11 @@ func TestWhatWasDeletedLeavesTheTable(t *testing.T) {
 			t.Errorf("%s it is measured again:\n%s", when, s)
 		}
 		m = withFiles(step(m, again))
+	}
+	// Beside the row of the files it is not named any more either.
+	back, _ := press(t, run(t, screenOf(t, w, 120, 32), "end", "up", "up", "right", "down", "d", "c", "y", "e", "s", "enter"), "esc")
+	if s := text(run(t, back, "left")); !strings.Contains(s, "Largest files") || strings.Contains(s, "packages.tar.zst") {
+		t.Errorf("%s", s)
 	}
 	// The row after the one that went is selected.
 	if r, _ := m.selected(); r.name != "README" {
@@ -736,5 +743,25 @@ func BenchmarkTheResult(b *testing.B) {
 	}
 	for b.Loop() {
 		_ = m.View()
+	}
+}
+
+// half is the demo with a plan in which one is gone already, and one stays.
+type half struct{ *Demo }
+
+func (half) Look(context.Context, string, []string, *scan.Progress) (*remove.Plan, error) {
+	gone := &fs.PathError{Op: "open", Path: "/srv/a", Err: syscall.ENOENT}
+	items := []*remove.Item{{Given: "/srv/a", Path: "/srv/a", Err: gone}, {Given: "/srv/b", Path: "/srv/b", Err: remove.ErrSystem}, {Given: "/srv/c", Path: "/srv/c"}}
+	return remove.MadeUp(items, mounts.Disk{Path: "/srv", Mount: "/srv"}, mounts.Usage{}, time.Now()), nil
+}
+
+// TestWhatIsGoneAlreadyDoesNotStay reviews something that went after it was marked.
+func TestWhatIsGoneAlreadyDoesNotStay(t *testing.T) {
+	m := run(t, screenOf(t, half{NewDemo()}, 120, 32), "d", "c")
+	if s := text(m); !strings.Contains(s, "1 entry to delete  ·  1 stays") || !strings.Contains(s, "gone already") || !strings.Contains(s, "It is not there any more.") || strings.Contains(s, "no such file") {
+		t.Errorf("%s", s)
+	}
+	if s := text(run(t, m, "down")); !strings.Contains(s, "It stays: the system needs it.") {
+		t.Errorf("%s", s)
 	}
 }
