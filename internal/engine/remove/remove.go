@@ -1,0 +1,456 @@
+// Package remove deletes folders and files in two steps, as a database does with a change.
+// Look measures afresh what was asked for, finds out what has to stay, and touches nothing.
+// Plan.Delete then deletes exactly that, and there is no other way to it.
+package remove
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/kanggu12/du-xt/internal/core/ledger"
+	"github.com/kanggu12/du-xt/internal/core/tree"
+	"github.com/kanggu12/du-xt/internal/engine/scan"
+	"github.com/kanggu12/du-xt/internal/machine/files"
+	"github.com/kanggu12/du-xt/internal/machine/mounts"
+)
+
+// Kind is what an Item is.
+type Kind int
+
+const (
+	// Folder is deleted with everything in it.
+	Folder Kind = iota
+	// File is deleted by this name. One that has others keeps its space.
+	File
+	// Link is a symbolic link. What it leads to stays.
+	Link
+)
+
+// Item is one folder or file that was asked for.
+type Item struct {
+	// Given is the path as it was given, and Path the one from the root and without links,
+	// for one that is there.
+	Given, Path string
+	Kind        Kind
+	// Sizes are measured for this deletion. Of a Link they are its own.
+	Sizes tree.Sizes
+	// Written is when anything in it was last written to.
+	Written time.Time
+	// Unread is how many folders in it could not be read, or not whole. They stay, as far as
+	// they have something in them.
+	Unread int
+	// Programs have files in it open, the most first.
+	Programs []Program
+	// Err is why it stays, and Where the place that is the reason, if that is in it. Err is
+	// nil for one that will be deleted.
+	Err   error
+	Where string
+	// In is the other one of the plan that it is in, and is deleted with. It is empty for
+	// all others.
+	In string
+
+	target *files.Target
+	linked []tree.Linked
+	disk   *Disk
+}
+
+// Goes reports whether Delete deletes it by itself.
+func (i *Item) Goes() bool { return i.Err == nil && i.In == "" }
+
+// Disk is a filesystem that something is deleted from.
+type Disk struct {
+	mounts.Disk
+	// Before is how full it is, and After how full it was when the deletion ended.
+	Before, After mounts.Usage
+	// Freed is what comes back, all that goes taken together: a file with two names in two
+	// folders gives its space back when both go.
+	Freed ledger.Bytes
+}
+
+// Plan is what will be deleted.
+type Plan struct {
+	// Items are in the order they were asked for.
+	Items []*Item
+	Disks []*Disk
+	// Unseen is how many programs could not be asked for their open files: those of other
+	// users.
+	Unseen int
+	// At is when it was measured.
+	At time.Time
+
+	// gone are the files in it that were deleted before, and are held open.
+	gone map[openFile]bool
+}
+
+// Options say how to look.
+type Options struct {
+	// Readers is how many folders are read at once, or 0 for as many as a scan takes.
+	Readers int
+}
+
+// Look measures what was asked for. The error is for a system that does not tell what is
+// mounted, or a ctx that ended: there is no plan then. What cannot be deleted is in the plan,
+// with the reason. Close the plan at the end.
+func Look(ctx context.Context, paths []string, o Options, p *scan.Progress) (*Plan, error) {
+	table, err := mounts.Table("self")
+	if err != nil {
+		return nil, err
+	}
+	plan := &Plan{At: time.Now()}
+	needed := needed()
+	for _, path := range paths {
+		plan.Items = append(plan.Items, aim(path, needed))
+	}
+	// What is above comes first, so that it is known whether it goes when one in it is
+	// looked at.
+	order := slices.Clone(plan.Items)
+	slices.SortStableFunc(order, func(a, b *Item) int { return cmp.Compare(len(a.Path), len(b.Path)) })
+	going := map[string]bool{}
+	disks := map[string]*Disk{}
+	for _, it := range order {
+		if it.Err != nil {
+			continue
+		}
+		if it.In = within(it.Path, going); it.In != "" {
+			continue
+		}
+		if it.measure(ctx, table, o, p); ctx.Err() != nil {
+			plan.Close()
+			return nil, ctx.Err()
+		}
+		if it.Err == nil {
+			it.disk, it.Err = plan.diskOf(filepath.Dir(it.Path), disks)
+		}
+		if it.Err == nil {
+			going[it.Path] = true
+		}
+	}
+	plan.sum()
+	plan.programs()
+	return plan, nil
+}
+
+// aim finds one that was asked for.
+func aim(path string, needed map[tree.File]error) *Item {
+	it := &Item{Given: path, Path: path}
+	dir, name := split(path)
+	if it.target, it.Err = files.Aim(dir, []string{name}); it.Err != nil {
+		return it
+	}
+	e := it.target.Entry
+	it.Path = it.target.Path()
+	switch {
+	case e.Folder:
+		it.Kind = Folder
+	case e.Link:
+		it.Kind = Link
+	default:
+		it.Kind = File
+	}
+	// The folder that has it was deleted, or its path is too long to be told.
+	if !filepath.IsAbs(it.Path) {
+		it.Path, it.Err = path, files.ErrMoved
+		return it
+	}
+	it.Err = needed[e.File()]
+	return it
+}
+
+// split takes the last name off a path. The folder is as it was given, so that a link on the
+// way is followed as everywhere. The name is empty for the root.
+func split(path string) (dir, name string) {
+	path = strings.TrimRight(path, "/")
+	i := strings.LastIndexByte(path, '/')
+	switch {
+	case i < 0:
+		return ".", path
+	case i == 0:
+		return "/", path[1:]
+	}
+	return path[:i], path[i+1:]
+}
+
+// within returns the one of some paths that a path is in, or is.
+func within(path string, others map[string]bool) string {
+	for len(others) > 0 {
+		if others[path] {
+			return path
+		}
+		if path == "/" || path == "." {
+			break
+		}
+		path = filepath.Dir(path)
+	}
+	return ""
+}
+
+// measure finds out what is in it, and whether it can go as a whole.
+func (it *Item) measure(ctx context.Context, table []mounts.Mount, o Options, p *scan.Progress) {
+	e := it.target.Entry
+	if it.Kind != Folder {
+		p.Inodes.Add(1)
+		it.Sizes = tree.Sizes{Disk: ledger.Exactly(max(e.Disk, 0)), Apparent: ledger.Exactly(max(e.Length, 0)), Freed: ledger.Exactly(max(e.Disk, 0)), Inodes: ledger.Exactly(1)}
+		if e.Links > 1 {
+			it.Sizes.Freed = ledger.Exactly(0)
+			it.linked = []tree.Linked{{File: e.File(), Disk: max(e.Disk, 0), Length: max(e.Length, 0), Names: 1, Links: e.Links}}
+		}
+		it.Written = moment(e.Written)
+		return
+	}
+	// Before it is read: what is mounted can be a server far away.
+	if points := mounts.Below(table, it.Path); len(points) > 0 {
+		it.Err, it.Where = files.ErrMounted, points[0]
+		return
+	}
+	// Everything counts, whatever the screen or a command leaves out.
+	r, err := scan.Run(ctx, it.Path, scan.Options{Options: files.Options{OneFilesystem: true, Times: true}, Readers: o.Readers, Linked: true}, p)
+	switch {
+	case err != nil:
+		it.Err = err
+		return
+	// The path leads to another one by now.
+	case r.File != e.File():
+		it.Err = files.ErrAnother
+		return
+	}
+	for _, at := range r.Problems {
+		// The folder itself: nothing in it would go, and so it would not either.
+		if at.Path == it.Path && at.Names == 0 {
+			it.Err = at.Err
+			return
+		}
+	}
+	// A subvolume is in no table of mounts.
+	if len(r.Elsewhere) > 0 {
+		it.Err, it.Where = files.ErrMounted, scan.Join(it.Path, pathOf(r.Tree, slices.Min(slices.Collect(maps.Keys(r.Elsewhere)))))
+		return
+	}
+	it.Sizes, it.linked, it.Written = r.Tree.Sizes(tree.Top), r.Tree.Linked(), moment(r.Tree.Newest())
+	it.Unread = r.More
+	for _, at := range r.Problems {
+		// One whose size cannot be can be deleted all the same.
+		if !errors.Is(at.Err, files.ErrImpossible) {
+			it.Unread++
+		}
+	}
+}
+
+// pathOf is the path of a folder from the top of a tree.
+func pathOf(t *tree.Tree, id tree.ID) string {
+	var names []string
+	for ; id != tree.Top; id = t.Parent(id) {
+		names = append(names, string(t.Name(id)))
+	}
+	slices.Reverse(names)
+	return strings.Join(names, "/")
+}
+
+// moment is a time in nanoseconds since 1970, and the zero time for one that is not known.
+func moment(n int64) time.Time {
+	if n <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, n)
+}
+
+// diskOf finds the filesystem of a folder, once for each folder and for each disk.
+func (p *Plan) diskOf(dir string, known map[string]*Disk) (*Disk, error) {
+	if d := known[dir]; d != nil {
+		return d, nil
+	}
+	found, err := mounts.Find(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range p.Disks {
+		if d.FS == found.FS {
+			known[dir] = d
+			return d, nil
+		}
+	}
+	d := &Disk{Disk: found}
+	if d.Before, err = found.Usage(); err != nil {
+		return nil, err
+	}
+	p.Disks = append(p.Disks, d)
+	known[dir] = d
+	return d, nil
+}
+
+// sum adds up what comes back on each disk.
+func (p *Plan) sum() {
+	// names counts those that go of each file with several.
+	names := map[tree.File]uint64{}
+	for _, it := range p.Items {
+		if !it.Goes() {
+			continue
+		}
+		it.disk.Freed = it.disk.Freed.Plus(it.Sizes.Freed)
+		for _, l := range it.linked {
+			// Alone in here with all of its names, it is in the sum already.
+			if l.Names >= l.Links {
+				continue
+			}
+			before := names[l.File]
+			names[l.File] = before + l.Names
+			if before < l.Links && before+l.Names >= l.Links {
+				it.disk.Freed = it.disk.Freed.Plus(ledger.Exactly(l.Disk))
+			}
+		}
+	}
+}
+
+// Going are the items that Delete deletes.
+func (p *Plan) Going() (list []*Item) {
+	for _, it := range p.Items {
+		if it.Goes() {
+			list = append(list, it)
+		}
+	}
+	return list
+}
+
+// Staying are the items that cannot be deleted.
+func (p *Plan) Staying() (list []*Item) {
+	for _, it := range p.Items {
+		if it.Err != nil {
+			list = append(list, it)
+		}
+	}
+	return list
+}
+
+// Freed is what comes back on all disks.
+func (p *Plan) Freed() (sum ledger.Bytes) {
+	for _, d := range p.Disks {
+		sum = sum.Plus(d.Freed)
+	}
+	return sum
+}
+
+// Inodes is how many files and folders go.
+func (p *Plan) Inodes() (sum ledger.Bytes) {
+	for _, it := range p.Going() {
+		sum = sum.Plus(it.Sizes.Inodes)
+	}
+	return sum
+}
+
+// Close lets go of what was looked at. Nothing can be deleted after it.
+func (p *Plan) Close() {
+	for _, it := range p.Items {
+		if it.target != nil {
+			it.target.Close()
+		}
+		it.target = nil
+	}
+}
+
+// Progress is how far a deletion is.
+type Progress struct {
+	// Items and Disk count what is gone, and the space that it gave back.
+	Items, Disk atomic.Int64
+	where       atomic.Pointer[string]
+}
+
+// Where is the path of something that was deleted a moment ago.
+func (p *Progress) Where() string {
+	if w := p.where.Load(); w != nil {
+		return *w
+	}
+	return ""
+}
+
+// Left is something that could not be deleted.
+type Left struct {
+	Path string
+	Err  error
+}
+
+// Result is how a deletion went.
+type Result struct {
+	// Gone are the items of which nothing is left.
+	Gone []*Item
+	// Items and Disk are how many files and folders are gone, and the space they gave back.
+	// What a program holds open is in it, and comes back later: see Held.
+	Items, Disk int64
+	// Left are the files and folders that could not be deleted, at most mostLeft of them, and
+	// More counts the rest. A folder that stays as something in it does is not in it.
+	Left []Left
+	More int
+	// Stopped is set when it was told to end before all was done.
+	Stopped bool
+	// Held are the deleted files that programs hold open, the largest first. Each takes its
+	// space until the last of them closes it.
+	Held []Held
+	Took time.Duration
+}
+
+// Whole reports whether everything that was to be deleted is.
+func (r *Result) Whole() bool { return len(r.Left) == 0 && !r.Stopped }
+
+// mostLeft is how many of those that stay are told one by one.
+const mostLeft = 10_000
+
+// errClosed is for a plan that was closed or carried out before.
+var errClosed = errors.New("the plan is closed")
+
+// Delete deletes what the plan has, and closes it: nothing is deleted twice. Each item has to
+// be the very folder or file that was looked at, or it stays. When ctx ends, what was deleted
+// until then stays deleted.
+func (p *Plan) Delete(ctx context.Context, now *Progress) *Result {
+	defer p.Close()
+	r := &Result{}
+	start := time.Now()
+	for _, it := range p.Going() {
+		if ctx.Err() != nil {
+			break
+		}
+		at := it.Path
+		left := func(path string, err error) {
+			if len(r.Left) < mostLeft {
+				r.Left = append(r.Left, Left{scan.Join(at, path), err})
+			} else {
+				r.More++
+			}
+		}
+		if it.target == nil {
+			left("", errClosed)
+			continue
+		}
+		whole := it.target.Delete(ctx, files.Watcher{
+			Gone: func(path func() string, disk int64) {
+				// Made for a few of them: it is only to look at.
+				if n := now.Items.Add(1); n%100 == 1 {
+					s := scan.Join(at, path())
+					now.where.Store(&s)
+				}
+				now.Disk.Add(disk)
+			},
+			Left: left,
+		})
+		if whole {
+			r.Gone = append(r.Gone, it)
+		}
+	}
+	r.Items, r.Disk = now.Items.Load(), now.Disk.Load()
+	r.Stopped = ctx.Err() != nil && len(r.Gone) < len(p.Going())
+	r.Took = time.Since(start)
+	for _, d := range p.Disks {
+		// What it was before is better than nothing, when the disk does not answer.
+		if u, err := d.Usage(); err == nil {
+			d.After = u
+		} else {
+			d.After = d.Before
+		}
+	}
+	r.Held = p.held()
+	return r
+}
