@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
@@ -18,6 +17,14 @@ import (
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/machine/files"
 )
+
+// Stays is why one that was asked for cannot be deleted, for people.
+func Stays(it *remove.Item) string {
+	if errors.Is(it.Err, remove.ErrInUse) {
+		return i18n.T("delete.in-use", Opened(it.Programs), visible.Text(it.Where))
+	}
+	return Reason(it.Err, it.Where)
+}
 
 // Reason is why something cannot be deleted, for people. where is the place that is the
 // reason, when it is not the thing itself.
@@ -88,11 +95,7 @@ func Opened(by []remove.Program) string {
 
 // ItemName is the path of one that is to be deleted. The end says what it is.
 func ItemName(it *remove.Item) string {
-	name := visible.Text(it.Path)
-	// Nobody sees a space at the end, and there can be a file without it.
-	if cut := strings.TrimRight(name, " "); it.Kind != remove.Folder && cut != name {
-		name = cut + strings.Repeat(`\x20`, len(name)-len(cut))
-	}
+	name := visible.Exact(it.Path)
 	switch it.Kind {
 	case remove.Folder:
 		if it.Err == nil {
@@ -162,9 +165,9 @@ func (t RemoveTable) Plan(p *remove.Plan) {
 		switch it.In {
 		case "":
 		case it.Path:
-			fmt.Fprintln(t.W, i18n.T("delete.twice", visible.Text(it.Path)))
+			fmt.Fprintln(t.W, i18n.T("delete.twice", visible.Exact(it.Path)))
 		default:
-			fmt.Fprintln(t.W, i18n.T("delete.with", visible.Text(it.Path), visible.Text(it.In)))
+			fmt.Fprintln(t.W, i18n.T("delete.with", visible.Exact(it.Path), visible.Exact(it.In)))
 		}
 	}
 	// The column does not add up to the sum below then.
@@ -215,7 +218,7 @@ func (t RemoveTable) staying(p *remove.Plan, apart bool) {
 		if path == "" {
 			path = "''"
 		}
-		fmt.Fprintf(t.W, "  %s: %s\n", visible.Text(path), Reason(it.Err, it.Where))
+		fmt.Fprintf(t.W, "  %s: %s\n", visible.Exact(path), Stays(it))
 	}
 }
 
@@ -274,7 +277,7 @@ func (t RemoveTable) Result(p *remove.Plan, r *remove.Result) {
 		fmt.Fprintln(t.W)
 		fmt.Fprintln(t.W, i18n.T("delete.left"))
 		for _, l := range list {
-			fmt.Fprintf(t.W, "  %s: %s\n", visible.Text(l.Path), Reason(l.Err, ""))
+			fmt.Fprintf(t.W, "  %s: %s\n", visible.Exact(l.Path), Reason(l.Err, ""))
 		}
 		// No word of --errors: nobody should delete once more for a list.
 		if rest := int64(len(r.Left) - len(list) + r.More); rest > 0 {
@@ -314,6 +317,9 @@ func RemoveJSON(w io.Writer, p *remove.Plan, dry bool, r *remove.Result) {
 				io.WriteString(w, ",")
 				named(w, "where", it.Where)
 			}
+			if len(it.Programs) > 0 {
+				w.Write(appendPrograms([]byte(`,"programs":`), it.Programs))
+			}
 		case it.In != "":
 			io.WriteString(w, ",")
 			named(w, "in", it.In)
@@ -335,8 +341,9 @@ func RemoveJSON(w io.Writer, p *remove.Plan, dry bool, r *remove.Result) {
 		}
 		io.WriteString(w, "}")
 	}
-	w.Write(appendRange([]byte(`],"freed":`), p.Freed()))
-	io.WriteString(w, `,"disks":[`)
+	back, most := p.Back()
+	w.Write(appendRange([]byte(`],"freed":`), back))
+	fmt.Fprintf(w, `,"at_most":%v,"unseen":%d,"disks":[`, most, p.Unseen)
 	for i, d := range p.Disks {
 		if i > 0 {
 			io.WriteString(w, ",")

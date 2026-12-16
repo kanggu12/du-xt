@@ -194,7 +194,7 @@ is `null` when the part that was not read decides.
     },
     {"given": "node_modules/a", "path": "/srv/app/node_modules/a", "in": "/srv/app/node_modules"}
   ],
-  "freed": {…},
+  "freed": {…}, "at_most": false, "unseen": 0,
   "disks": [{"mount": "/srv", "freed": {…}, "at_most": false, "free": {"before": 19327352832, "after": 20615843021}}],
   "deleted": {
     "inodes": 48210, "disk": 1288490189, "seconds": 0.84, "stopped": false,
@@ -220,9 +220,10 @@ the reason:
 | `fixed` | how many files and folders in it this user cannot delete; `fixed_at` is the path of the first |
 | `programs` | the programs with files open in it, or that run from it; one with `pid` 0 is a disk such as `loop0` whose content is a file in it |
 | `in` | the other one given that this one is in, and goes with |
-| `error` | why it cannot be deleted; `where` is the place in it that is the reason, as a mount |
-| `freed` | the space that comes back, all taken together |
-| `disks` | the same for each filesystem, with the space free before and after; `at_most` is `true` where less can come back |
+| `error` | why it cannot be deleted; `where` is the place that is the reason, as a mount, and `programs` are the containers and services that have it mounted |
+| `freed` | the space that comes back, all taken together; `at_most` is `true` where less can come back |
+| `unseen` | how many programs of other users could not be asked for their open files |
+| `disks` | the same for each filesystem, with the space free before and after |
 | `deleted` | how it went, or `null` when nothing was deleted: with `--dry-run`, or when something cannot be |
 | `left`, `left_more` | what could not be deleted all the same, each with its `error`, up to 10,000, and how many more |
 | `held` | the deleted files that programs hold open, the largest first |

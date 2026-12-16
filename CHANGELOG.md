@@ -15,7 +15,8 @@ Deletes what fills the disk: from the screen or with `duxt delete`, after it has
   and `--json` is for programs.
 - The same on the screen: `d` marks folders and files, and `c` shows what is marked and deletes it after a `yes`.
   `duxt browse --read-only` is without these keys.
-- Folders that the system needs, your home folder, and folders with another filesystem mounted in them are refused.
+- Folders that the system needs, your home folder, folders with another filesystem mounted in them, and those that a
+  container has mounted are refused.
   Nothing is deleted through a link, on another disk, or under a name that something else took in the meantime. A folder
   goes with all that is in it by then.
 - What cannot be deleted is told before the question: files locked with `chattr +i`, and folders you may not write to.

@@ -274,15 +274,18 @@ unexplained, and nothing counts twice.
 
 `remove.Look` makes a plan, and only what is in a plan can be deleted. For each path it opens the folder that has it,
 keeps that folder open, and remembers which file or folder has the name: its device, its inode number and when it was
-made. All of them are measured by one scan, so a file with names in several of them gives its space back once. It looks
-for what other mounts and subvolumes are in them, for files and folders that cannot be deleted, and for the programs
-that have their files open or run from them. The screen and `duxt delete` show the same plan.
+made. Each is measured by a scan of its own, and files with several names are added up over all of them, so that one
+with names in two folders gives its space back once. A folder given by two paths, as a bind mount makes them, is one. It
+looks for what other mounts and subvolumes are in them, for files and folders that cannot be deleted, and for the
+programs that have their files open or run from them. The screen and `duxt delete` show the same plan.
 
 Some paths are refused at once: the root, the folders a system has on every machine, those of Windows in WSL, and the
 home folder of whoever runs it, or asked for it with `sudo`. They are compared by device and inode number, so another
 name or a link to one is refused as well. A folder with one of them in it is refused too: the table of mounts tells of
-those that a bind mount shows elsewhere, and the scan looks out for all of them by number. A path has to lead to the
-open folder from the root as well, so that what people see there is what would go.
+those that a bind mount shows elsewhere, and the scan looks out for all of them by number. Containers and services have
+tables of their own, and those are read too, as far as this user may. When a line of its own table cannot be read, duxt
+deletes nothing. A path has to lead to the open folder from the root as well, so that what people see there is what
+would go.
 
 The screen follows no link below its own folder. A path that it found through a folder is refused when a link is in the
 place of that folder by now.

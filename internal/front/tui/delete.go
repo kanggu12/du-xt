@@ -619,7 +619,7 @@ func (m model) reviewList(w int) []string {
 				break
 			}
 			blank := Fg(t.Faint).Render(fitRight("·", size))
-			lines = append(lines, columns(blank, blank, strings.Repeat(" ", last), Fg(t.Muted).Render(report.Middle(visible.Text(k.path), nameW))))
+			lines = append(lines, columns(blank, blank, strings.Repeat(" ", last), Fg(t.Muted).Render(report.Middle(visible.Exact(k.path), nameW))))
 		}
 		return lines
 	}
@@ -716,9 +716,9 @@ func (m model) itemSentence(it *remove.Item) (string, lipgloss.Style) {
 	warn := Fg(t.Warn).Bold(true)
 	switch {
 	case it.Err != nil:
-		return i18n.T("tui.stays-as", report.Reason(it.Err, it.Where)), warn
+		return i18n.T("tui.stays-as", report.Stays(it)), warn
 	case it.In != "":
-		return i18n.T("tui.goes-with", visible.Text(it.In)), Fg(t.Muted)
+		return i18n.T("tui.goes-with", visible.Exact(it.In)), Fg(t.Muted)
 	// The programs are in the list as well.
 	case it.Fixed > 0:
 		return report.Fixed(it), warn
@@ -739,7 +739,7 @@ func (m model) reviewDetails(w, h int) []string {
 	it := plan.Items[min(m.del.sel, len(plan.Items)-1)]
 	title := lipgloss.NewStyle().Bold(true).Foreground(t.Ink)
 	head := lipgloss.NewStyle().Bold(true).Foreground(t.Muted)
-	name := visible.Text(path.Base(it.Path))
+	name := visible.Exact(path.Base(it.Path))
 	if it.Kind == remove.Folder && it.Err == nil {
 		name += "/"
 	}
@@ -803,7 +803,7 @@ func (m model) reviewDetails(w, h int) []string {
 		}
 	}
 	// Whole, as the list cuts it.
-	at := m.wholePath(visible.Text(it.Path), w, 4)
+	at := m.wholePath(visible.Exact(it.Path), w, 4)
 	for len(lines) < h-len(at) {
 		lines = append(lines, "")
 	}

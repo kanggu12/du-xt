@@ -344,6 +344,9 @@ Type yes to delete 48,217 files and folders for good:
 | LAST WRITTEN | when anything in it was last written to, made or deleted |
 | NAME | the path from the root, without links and never cut; a program that has files in it open, or runs from it, is named behind it |
 
+The name in the list is exact: a space at its end and the characters that only look like a space, or like nothing, are
+written out, as `\x20` and `\u00a0`, and a backslash is two.
+
 The sum under the table counts all of them together: a file with one name in each of two folders gives its space back
 when both go. It says "up to" where less can come back: when something in a folder stays, on Btrfs, XFS, ZFS, bcachefs
 and OCFS2, where files can share their space with a copy or a snapshot, and in a container, where a file can be one of
@@ -369,7 +372,8 @@ is, as everywhere: with `current` a link to `v2`, `current/cache` is `v2/cache`,
   can be deleted;
 - your home folder, with `sudo` too;
 - a folder with another filesystem, a bind mount or a Btrfs subvolume in it, as a whole, and one that a bind mount shows
-  at another place;
+  at another place. That can be in a container or a service that runs, as with `docker run -v`: it is named then.
+  Without `sudo` those of other users may not be seen;
 - what is locked with `chattr +i` or `+a`, and what is in a folder you may not write to;
 - `.`, `..` and `/`. There is no default: `duxt delete` alone is an error.
 
