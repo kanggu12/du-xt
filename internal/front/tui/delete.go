@@ -286,9 +286,12 @@ func (m model) reviewKey(k string) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 	default:
-		// Only the next letter of the word counts. Keys that are held down or hit by
-		// mistake spell nothing.
-		if at := len(m.del.typed); at < len(word) && k == word[at:at+1] && len(plan.Going()) > 0 {
+		// Any other key than the next letter of the word starts it again, so that keys hit at
+		// random or held down do not spell it.
+		if len(m.del.typed) == len(word) || k != word[len(m.del.typed):][:1] {
+			m.del.typed = ""
+		}
+		if k == word[len(m.del.typed):][:1] && len(plan.Going()) > 0 {
 			m.del.typed += k
 		}
 	}

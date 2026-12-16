@@ -139,7 +139,12 @@ func TestOnlyTheWholeWordDeletes(t *testing.T) {
 		deletes bool
 	}{
 		{"d c y e s enter", true},
-		{"d c y e x s enter", true},
+		{"d c y e x s enter", false},
+		{"d c y e x y e s enter", true},
+		{"d c e y y e s enter", true},
+		{"d c y e e s enter", false},
+		{"d c y e s s enter", false},
+		{"d c y e s x enter", false},
 		{"d c y e backspace e s enter", true},
 		{"d c down up y e s enter", true},
 		{"d c enter", false},
@@ -384,7 +389,7 @@ func TestNoOtherWayToDelete(t *testing.T) {
 		for range 1000 {
 			k := keys[r.IntN(len(keys))]
 			// By chance alone the word comes up once in thousands of keys.
-			if m.mode == modeReview && r.IntN(2) == 0 {
+			if m.mode == modeReview && r.IntN(4) > 0 {
 				k = append(strings.Split(word, ""), "enter")[len(m.del.typed)]
 			}
 			was := m
