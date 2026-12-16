@@ -296,9 +296,9 @@ place of that folder by now.
   at. Everything in it is deleted by its name in an open folder, never by a path.
 - A folder in it is opened by its one name there. A link is not followed, and a folder on another mount or device is not
   opened.
-- Up to 64 folders of the way down stay open. When one that was closed is needed again, it is found from the target down,
-  by the names that led to it, and has to be the same folder. The way never goes up by `..`: while folders are being
-  moved, what is above one can be a folder of somebody else.
+- Up to 64 folders of the way down stay open. When one that was closed is needed again, it is found from the target
+  down, by the names that led to it, and has to be the same folder. The way never goes up by `..`: while folders are
+  being moved, what is above one can be a folder of somebody else.
 - The last call deletes the target's own name, as an empty folder, which the kernel refuses when something is in it. The
   name is compared with the open folder right before, so one that was moved meanwhile is told as moved, and an empty one
   that took its name stays.
@@ -347,7 +347,8 @@ The tests of deleting are left out of `make check`. They have the build tag `thr
 container or one of GitHub's own CI machines. `make throwaway` runs them on a copy of the sources in a container that
 has no folder of the machine. They delete beside a list of files that have to stay, with folders moved, replaced by
 links and filled meanwhile, with mounts, subvolumes, locked files and closed folders in them, and each once with what
-the kernel refuses and once with duxt's own checks alone. The tests with a subvolume need a Btrfs disk, and run in CI only.
+the kernel refuses and once with duxt's own checks alone. The tests with a subvolume need a Btrfs disk, and run in CI
+only.
 
 For `duxt now`, a tmpfs in a mount namespace of its own, which nothing else writes to, is watched while files are
 written, held after they are deleted, made, moved into place, written again, and written through an overlay mounted on
