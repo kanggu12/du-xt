@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io/fs"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -210,6 +211,13 @@ func aim(path, top string, needed map[tree.File]error) *Item {
 		dir, names = top, strings.Split(rest, "/")
 	}
 	if it.target, it.Err = files.Aim(dir, names); it.Err != nil {
+		// Not even root should delete it, and so this is no matter of rights.
+		var closed *fs.PathError
+		if errors.As(it.Err, &closed) && closed.Op == "write" {
+			if f, ok := scan.Identify(path, scan.Options{}); ok && needed[f] != nil {
+				it.Err = needed[f]
+			}
+		}
 		return it
 	}
 	e := it.target.Entry

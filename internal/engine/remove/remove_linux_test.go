@@ -256,6 +256,23 @@ func TestWhatTheSystemNeedsIsRefused(t *testing.T) {
 	}
 }
 
+// TestTheSystemNeedsItWhoeverAsks is an ordinary user, who could not delete those folders anyway.
+func TestTheSystemNeedsItWhoeverAsks(t *testing.T) {
+	if !apart.Stranger(t) {
+		return
+	}
+	for path, want := range map[string]error{"/usr": ErrSystem, "/var/lib": ErrSystem, "/etc/passwd": fs.ErrPermission} {
+		p, err := Look(t.Context(), []string{path}, Options{}, &scan.Progress{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if it := p.Items[0]; !errors.Is(it.Err, want) {
+			t.Errorf("%s: %v, want %v", path, it.Err, want)
+		}
+		p.Close()
+	}
+}
+
 // set changes a variable of the package until the test ends.
 func set[T any](t *testing.T, v *T, to T) {
 	was := *v
@@ -589,16 +606,17 @@ func TestOnlyTheOneThatWasFoundIsMeasured(t *testing.T) {
 // those that still take their space.
 func TestProgramsAreSeen(t *testing.T) {
 	tr := fstree.New(t)
-	tr.File("it/log", 200_000)
+	tr.File("it/log", 4_000_000)
 	tr.File("it/other", 10)
 	tr.File("it/before", 100_000)
 	tr.File("beside", 10)
 	// A program that runs from it has it open no more.
-	sleep, err := exec.LookPath("sleep")
+	// The shell runs by any name. Where one program is all of the small ones, sleep does not.
+	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(sleep)
+	b, err := os.ReadFile(sh)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -606,7 +624,13 @@ func TestProgramsAreSeen(t *testing.T) {
 	if err := os.WriteFile(runs, b, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	program := exec.Command(runs, "600")
+	program := exec.Command(runs, "-c", "read -r line")
+	// It waits for a line that does not come.
+	in, err := program.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
 	if err := program.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -643,7 +667,7 @@ func TestProgramsAreSeen(t *testing.T) {
 	if i := slices.IndexFunc(r.Held, func(h Held) bool { return h.Path == runs }); i < 0 || r.Held[i].Disk < int64(len(b)) || len(r.Held[i].By) != 1 || r.Held[i].By[0].PID != program.Process.Pid {
 		t.Errorf("the program: %+v", r.Held)
 	}
-	if h := r.Held[0]; h.Path != filepath.Join(tr.Path, "it/log") || h.Disk < 200_000 || len(h.By) != 1 || h.By[0].PID != os.Getpid() {
+	if h := r.Held[0]; h.Path != filepath.Join(tr.Path, "it/log") || h.Disk < 4_000_000 || len(h.By) != 1 || h.By[0].PID != os.Getpid() {
 		t.Errorf("held: %+v", h)
 	}
 	log.Close()

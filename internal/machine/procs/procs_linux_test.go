@@ -114,11 +114,12 @@ func TestAnEndedProgramHoldsNothing(t *testing.T) {
 // TestMappedFindsWhatRuns runs a program from a folder, and deletes it then.
 func TestMappedFindsWhatRuns(t *testing.T) {
 	dir := t.TempDir()
-	sleep, err := exec.LookPath("sleep")
+	// The shell runs by any name. Where one program is all of the small ones, sleep does not.
+	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(sleep)
+	b, err := os.ReadFile(sh)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +128,13 @@ func TestMappedFindsWhatRuns(t *testing.T) {
 	if err := os.WriteFile(path, b, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	program := exec.Command(path, "600")
+	program := exec.Command(path, "-c", "read -r line")
+	// It waits for a line that does not come.
+	in, err := program.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
 	if err := program.Start(); err != nil {
 		t.Fatal(err)
 	}
