@@ -244,10 +244,12 @@ difference. One made during the watch grew by all of it. An older one first seen
 and at most all of it, unless only programs that read it had it open.
 
 The mount of an open file is in `/proc/PID/fdinfo`, and what is mounted there in the program's `mountinfo`. Files on
-other disks are passed over by that alone, so a server that does not answer cannot hold the watch. A program in a
-container, or a service with a `/tmp` of its own, sees files at paths that lead elsewhere here. The folder of the
-filesystem that its mount shows gives the path here, which is taken when it leads to the same file. Subvolumes of Btrfs
-have one number in the mount table, and count as one disk.
+other disks are passed over by that alone, so a server that does not answer cannot hold the watch. A file that was
+opened before its program got mounts of its own, as the output of a service is, has a mount that is not in the table of
+the program. It is looked for in the table of duxt, where the path is right as it is, and then in those of the other
+programs. A program in a container, or a service with a `/tmp` of its own, sees files at paths that lead elsewhere here.
+The folder of the filesystem that its mount shows gives the path here, which is taken when it leads to the same file.
+Subvolumes of Btrfs have one number in the mount table, and count as one disk.
 
 With root, fanotify watches the whole filesystem for files made, closed after writing, moved in, and deleted. The kernel
 keeps the events and duxt reads them every tenth of a second: a program that makes tens of thousands of small files

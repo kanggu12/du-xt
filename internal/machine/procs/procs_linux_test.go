@@ -4,7 +4,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"syscall"
 	"testing"
 	"time"
 
@@ -69,6 +71,80 @@ func TestScanFindsWhatIsHeldOpen(t *testing.T) {
 	if Name(os.Getpid()) == "" {
 		t.Error("no name for this program")
 	}
+}
+
+// TestAFileFromBeforeItsOwnMounts starts a program with mounts of its own, and gives it a file that
+// was opened before, as the output of a service is. Its table does not have the mount of that.
+func TestAFileFromBeforeItsOwnMounts(t *testing.T) {
+	dir := t.TempDir()
+	f, err := os.Create(filepath.Join(dir, "log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	c := exec.Command("sleep", "60")
+	c.Stdout = f
+	c.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWUSER, Unshareflags: syscall.CLONE_NEWNS,
+		UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}}, GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}}}
+	if err := c.Start(); err != nil {
+		t.Skipf("no namespace here: %v", err)
+	}
+	t.Cleanup(func() { c.Process.Kill(); c.Wait() })
+	disk, err := mounts.Find(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opens, _, err := NewScanner(disk.Holds).Scan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(opens, func(o Open) bool { return o.PID == c.Process.Pid && o.Path == f.Name() })
+	if i < 0 || opens[i].Apart || opens[i].Contained || !opens[i].Writing {
+		t.Errorf("%d: %+v", i, opens)
+	}
+}
+
+// TestAFileFromMountsOfAnotherProgram has a program with mounts of its own that opens a file and
+// hands it to one with others again. Neither this table nor that program's has the mount of it.
+func TestAFileFromMountsOfAnotherProgram(t *testing.T) {
+	if !apart.Mounter(t) {
+		return
+	}
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log")
+	c := exec.Command("sh", "-c", `exec 3>"$1" && unshare -m sleep 60 & exec 3>"$1" && echo ready && wait`, "sh", log)
+	c.SysProcAttr = &syscall.SysProcAttr{Unshareflags: syscall.CLONE_NEWNS, Setpgid: true}
+	out, err := c.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(); err != nil {
+		t.Skipf("no namespace here: %v", err)
+	}
+	t.Cleanup(func() { syscall.Kill(-c.Process.Pid, syscall.SIGKILL); c.Wait() })
+	out.Read(make([]byte, 10))
+	disk, err := mounts.Find(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The sleep is there a moment later.
+	var opens []Open
+	for range 200 {
+		if opens, _, err = NewScanner(disk.Holds).Scan(); err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range opens {
+			name, _ := os.ReadFile("/proc/" + strconv.Itoa(o.PID) + "/comm")
+			if o.Path == log && string(name) == "sleep\n" {
+				if !o.Apart || !o.Writing {
+					t.Errorf("%+v", o)
+				}
+				return
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Errorf("not found: %+v", opens)
 }
 
 func TestScanLeavesOtherFilesystemsOut(t *testing.T) {

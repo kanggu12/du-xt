@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -71,7 +72,18 @@ func (s *Scanner) Scan() (opens []Open, refused int, err error) {
 	}
 	// A table is read once more when it lacks a mount, and once at most in one
 	// look, so that new mounts are seen.
-	start, read := time.Now(), map[string]bool{}
+	start, read, used := time.Now(), map[string]bool{}, map[string]bool{}
+	find := func(id int, space, pid string) (mounts.Mount, bool) {
+		used[space] = true
+		seen := s.tables[space]
+		m, known := seen.mounts[id]
+		if (!known || start.Sub(seen.at) > tableFor) && !read[space] {
+			read[space] = true
+			s.tables[space] = table{tableOf(pid), start}
+			m, known = s.tables[space].mounts[id]
+		}
+		return m, known
+	}
 	for _, name := range pids {
 		pid, err := strconv.Atoi(name)
 		if err != nil {
@@ -114,12 +126,16 @@ func (s *Scanner) Scan() (opens []Open, refused int, err error) {
 				seen := viewOf(proc)
 				v = &seen
 			}
-			seen := s.tables[v.space]
-			m, known := seen.mounts[id]
-			if (!known || start.Sub(seen.at) > tableFor) && !read[v.space] {
-				read[v.space] = true
-				s.tables[v.space] = table{tableOf(name), start}
-				m, known = s.tables[v.space].mounts[id]
+			m, known := find(id, v.space, name)
+			ours := false
+			if !known && v.space != s.self.space {
+				// It was opened before the program got mounts of its own, as the output of a
+				// service is. The path that the kernel tells is right here then.
+				m, ours = find(id, s.self.space, "self")
+				known = ours
+			}
+			if !known {
+				m, known = s.elsewhere(id)
 			}
 			if !known || !s.keep(m) {
 				continue
@@ -127,14 +143,27 @@ func (s *Scanner) Scan() (opens []Open, refused int, err error) {
 			if o, ok := open(dir, fd, path); ok {
 				o.PID, o.Writing, o.Mount = pid, writing, m
 				// A root or a table that could not be seen is taken as ours.
-				o.Contained = v.root.Ino != 0 && (v.root.Dev != s.self.root.Dev || v.root.Ino != s.self.root.Ino)
-				o.Apart = o.Contained || v.space != s.self.space && v.space != ""
+				o.Contained = !ours && v.root.Ino != 0 && (v.root.Dev != s.self.root.Dev || v.root.Ino != s.self.root.Ino)
+				o.Apart = o.Contained || !ours && v.space != s.self.space && v.space != ""
 				opens = append(opens, o)
 			}
 		}
 		unix.Close(dir)
 	}
+	// The programs of the others are gone, and the numbers of their mounts are given again.
+	maps.DeleteFunc(s.tables, func(space string, _ table) bool { return !used[space] })
 	return opens, refused, nil
+}
+
+// elsewhere finds a mount in the tables of the other programs that were read: one that was passed
+// on from a program with mounts of its own to one with others. All mounts have numbers of their own.
+func (s *Scanner) elsewhere(id int) (m mounts.Mount, ok bool) {
+	for _, t := range s.tables {
+		if m, ok = t.mounts[id]; ok {
+			return m, true
+		}
+	}
+	return m, false
 }
 
 // files opens a program's folder of open files, and lists them. The folder is open only
