@@ -109,3 +109,73 @@ func TestAnEndedProgramHoldsNothing(t *testing.T) {
 		t.Error("a program that is gone may hold files")
 	}
 }
+
+// TestMappedFindsWhatRuns runs a program from a folder, and deletes it then.
+func TestMappedFindsWhatRuns(t *testing.T) {
+	dir := t.TempDir()
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(sleep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The kernel writes a line break as \012 there, and nothing else.
+	path := filepath.Join(dir, "it is\na program")
+	if err := os.WriteFile(path, b, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	program := exec.Command(path, "600")
+	if err := program.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { program.Process.Kill(); program.Wait() })
+	disk, err := mounts.Find(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, links := range []uint64{1, 0} {
+		s := NewScanner(disk.Holds)
+		if _, _, err := s.Scan(); err != nil {
+			t.Fatal(err)
+		}
+		var found []Open
+		for _, o := range s.Mapped() {
+			if o.PID == program.Process.Pid && filepath.Dir(o.Path) == dir {
+				found = append(found, o)
+			}
+		}
+		if len(found) != 1 || found[0].Path != path || found[0].Links != links || found[0].Disk < int64(len(b)) || found[0].Contained {
+			t.Errorf("with %d names: %+v", links, found)
+		}
+		if links == 1 {
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// Others are left out.
+	if list := NewScanner(func(mounts.Mount) bool { return false }).Mapped(); len(list) != 0 {
+		t.Errorf("%d files of no filesystem", len(list))
+	}
+}
+
+// TestLoopsAreTheFilesBehindDisks makes up a folder as the kernel has it.
+func TestLoopsAreTheFilesBehindDisks(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{"loop0/loop/backing_file": "/srv/disk image\n", "loop1/size": "0\n", "sda/loop/backing_file": "/no\n"} {
+		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := loopsIn(dir); len(got) != 1 || got["loop0"] != "/srv/disk image" {
+		t.Errorf("%q", got)
+	}
+	if got := loopsIn(filepath.Join(dir, "nothing")); len(got) != 0 {
+		t.Errorf("%q", got)
+	}
+}

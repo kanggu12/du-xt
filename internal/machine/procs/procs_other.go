@@ -17,5 +17,11 @@ func NewScanner(func(mounts.Mount) bool) *Scanner { return &Scanner{} }
 // Scan fails: open files are looked up on Linux only.
 func (*Scanner) Scan() ([]Open, int, error) { return nil, 0, errors.ErrUnsupported }
 
+// Mapped is none.
+func (*Scanner) Mapped() []Open { return nil }
+
+// Loops are none.
+func Loops() map[string]string { return nil }
+
 // Name is empty.
 func Name(int) string { return "" }
