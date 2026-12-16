@@ -1,0 +1,34 @@
+//go:build !linux
+
+package files
+
+import (
+	"context"
+	"errors"
+
+	"github.com/kanggu12/du-xt/internal/core/tree"
+)
+
+// Target is a folder or a file to delete.
+type Target struct{ Entry tree.Entry }
+
+// Aim fails: folders are read on Linux only.
+func Aim(string, []string) (*Target, error) { return nil, errors.ErrUnsupported }
+
+// Close does nothing.
+func (*Target) Close() {}
+
+// Path is not reached without Aim.
+func (*Target) Path() string { return "" }
+
+// Is is not reached without Aim.
+func (*Target) Is(tree.Identity) bool { return false }
+
+// Watcher is told how a deletion goes.
+type Watcher struct {
+	Gone func(path func() string, disk int64)
+	Left func(path string, err error)
+}
+
+// Delete is not reached without Aim.
+func (*Target) Delete(context.Context, Watcher) bool { return false }
