@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -186,6 +187,35 @@ func tableOf(pid string) map[int]mounts.Mount {
 		table[m.ID] = m
 	}
 	return table
+}
+
+// Others are the programs that have mounts of their own, one for each set of them: those of
+// containers, and of services that see some folders only.
+func Others() (found []Apart) {
+	names, _ := list("/proc")
+	var pids []int
+	for _, name := range names {
+		if pid, err := strconv.Atoi(name); err == nil {
+			pids = append(pids, pid)
+		}
+	}
+	// The first program of a container is the one that it is known by.
+	slices.Sort(pids)
+	seen := map[string]bool{viewOf("/proc/self").space: true}
+	for _, pid := range pids {
+		name := strconv.Itoa(pid)
+		// Who may not see which set a program of another user has can still read what is in it.
+		space, _ := os.Readlink("/proc/" + name + "/ns/mnt")
+		if space != "" && seen[space] {
+			continue
+		}
+		// One that ended by now has none.
+		if table, err := mounts.Table(name); err == nil && len(table) > 0 {
+			seen[space] = true
+			found = append(found, Apart{pid, table})
+		}
+	}
+	return found
 }
 
 // list reads the names in a folder.

@@ -3,7 +3,6 @@ package remove
 import (
 	"errors"
 	"os"
-	"os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/kanggu12/du-xt/internal/core/tree"
 	"github.com/kanggu12/du-xt/internal/engine/scan"
+	"github.com/kanggu12/du-xt/internal/machine/accounts"
 	"github.com/kanggu12/du-xt/internal/machine/files"
 )
 
@@ -26,6 +26,9 @@ var (
 	// ErrShown is for a folder that a bind mount shows somewhere else too, and for what has
 	// one: what is deleted here is gone there. /home can be such a place.
 	ErrShown = errors.New("it is mounted somewhere else")
+	// ErrInUse is for one that a program with mounts of its own has in them, or something in
+	// it: a container, or a service.
+	ErrInUse = errors.New("a container or a service has it mounted")
 )
 
 // system are the folders of ErrSystem. One that is not on this system is passed over.
@@ -48,19 +51,9 @@ var (
 	// disks is where WSL has the disks of Windows, and release the kernel's name, which says
 	// whether this is WSL.
 	disks, release = "/mnt/[a-z]", "/proc/sys/kernel/osrelease"
-	// homeOf finds the home folder of a user by number, and byName the number.
-	homeOf = func(id string) string {
-		if u, err := user.LookupId(id); err == nil {
-			return u.HomeDir
-		}
-		return ""
-	}
-	byName = func(name string) string {
-		if u, err := user.Lookup(name); err == nil {
-			return u.Uid
-		}
-		return ""
-	}
+	// homeOf finds the home folder of a user by number or by name, and usual are the places
+	// where most systems have them.
+	homeOf, usual = accounts.Home, "/home/*"
 )
 
 // patterns are the folders of ErrSystem here.
@@ -80,8 +73,26 @@ func patterns() []string {
 // who typed it has another.
 func homes() []string {
 	list := []string{os.Getenv("HOME"), os.Getenv("SUDO_HOME")}
-	for _, id := range []string{strconv.Itoa(os.Getuid()), os.Getenv("SUDO_UID"), os.Getenv("PKEXEC_UID"), byName(os.Getenv("DOAS_USER"))} {
-		list = append(list, homeOf(id))
+	for _, user := range []string{strconv.Itoa(os.Getuid()), os.Getenv("SUDO_UID"), os.Getenv("PKEXEC_UID"), os.Getenv("DOAS_USER")} {
+		if user == "" {
+			continue
+		}
+		if home := homeOf(user); home != "" {
+			list = append(list, home)
+			continue
+		}
+		// The directory that has the user may not answer. Then it is whose folder it is.
+		paths, _ := filepath.Glob(usual)
+		for _, path := range paths {
+			at, err := files.Open(path, files.Options{Follow: true})
+			if err != nil {
+				continue
+			}
+			if strconv.FormatUint(uint64(at.Entry.UID), 10) == user {
+				list = append(list, path)
+			}
+			at.Close()
+		}
 	}
 	return list
 }

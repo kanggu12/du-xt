@@ -3,6 +3,7 @@
 package remove
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -263,8 +264,8 @@ func TestTheHomeBehindSudoIsRefused(t *testing.T) {
 	tr.Dir("home/them/folder")
 	tr.Dir("other")
 	them, other := filepath.Join(tr.Path, "home/them"), filepath.Join(tr.Path, "other")
-	set(t, &byName, func(name string) string { return map[string]string{"them": "4242"}[name] })
-	set(t, &homeOf, func(id string) string { return map[string]string{"4242": them}[id] })
+	set(t, &usual, "")
+	set(t, &homeOf, func(user string) string { return map[string]string{"4242": them, "them": them}[user] })
 	for _, key := range []string{"HOME", "SUDO_HOME", "SUDO_UID", "PKEXEC_UID", "DOAS_USER"} {
 		t.Setenv(key, "")
 	}
@@ -296,6 +297,17 @@ func TestTheHomeBehindSudoIsRefused(t *testing.T) {
 	set(t, &homeOf, func(id string) string { return map[string]string{strconv.Itoa(os.Getuid()): other}[id] })
 	if it := look(t, tr, "other").Items[0]; it.Err != ErrHome {
 		t.Errorf("without HOME: %v", it.Err)
+	}
+	// Nobody knows the user, as when a directory does not answer. Then the owner tells.
+	set(t, &usual, filepath.Join(tr.Path, "home/*"))
+	if it := look(t, tr, "home/them").Items[0]; it.Err != nil {
+		t.Errorf("not the home: %v", it.Err)
+	}
+	set(t, &homeOf, func(string) string { return "" })
+	for path, want := range map[string]error{"home/them": ErrHome, "home": ErrHome, "home/them/folder": nil, "other": nil} {
+		if it := look(t, tr, path).Items[0]; it.Err != want {
+			t.Errorf("%s by its owner: %v, want %v", path, it.Err, want)
+		}
 	}
 }
 
@@ -393,6 +405,109 @@ func TestAFolderThatIsShownElsewhereStays(t *testing.T) {
 	}
 }
 
+// TestAMountWithNoNameIsSeen shows a folder elsewhere on a filesystem whose source is empty.
+func TestAMountWithNoNameIsSeen(t *testing.T) {
+	if !apart.Mounter(t) {
+		return
+	}
+	tr := fstree.New(t)
+	tr.Dir("disk")
+	tr.Dir("elsewhere")
+	disk, elsewhere := filepath.Join(tr.Path, "disk"), filepath.Join(tr.Path, "elsewhere")
+	if err := syscall.Mount("", disk, "tmpfs", 0, ""); err != nil {
+		t.Skipf("mount: %v", err)
+	}
+	defer syscall.Unmount(disk, syscall.MNT_DETACH)
+	tr.File("disk/data/file", 1)
+	if err := syscall.Mount(filepath.Join(disk, "data"), elsewhere, "", syscall.MS_BIND, ""); err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Unmount(elsewhere, syscall.MNT_DETACH)
+	if it := look(t, tr, "disk/data").Items[0]; it.Err != ErrShown || it.Where != elsewhere {
+		t.Errorf("%v at %q", it.Err, it.Where)
+	}
+}
+
+// TestWithoutItsMountNothingGoes has a table of mounts that lacks the one of the files, and none.
+func TestWithoutItsMountNothingGoes(t *testing.T) {
+	tr := fstree.New(t)
+	tr.File("a/file", 1)
+	set(t, &mounted, func() ([]mounts.Mount, error) { return []mounts.Mount{{ID: -1, Root: "/", Point: "/"}}, nil })
+	if it := look(t, tr, "a").Items[0]; it.Err != files.ErrMoved {
+		t.Errorf("%v", it.Err)
+	}
+	odd := errors.New("a mount that cannot be read")
+	set(t, &mounted, func() ([]mounts.Mount, error) { return nil, odd })
+	if p, err := Look(t.Context(), []string{filepath.Join(tr.Path, "a")}, Options{}, &scan.Progress{}); p != nil || !errors.Is(err, odd) {
+		t.Errorf("%v, %v", p, err)
+	}
+}
+
+// TestOneFolderByTwoPathsGoesOnce gives a folder, and one in it, by way of a bind mount too.
+func TestOneFolderByTwoPathsGoesOnce(t *testing.T) {
+	if !apart.Mounter(t) {
+		return
+	}
+	tr := fstree.New(t)
+	tr.File("data/users/me/in/file", 100_000)
+	tr.File("data/users/me/more", 100_000)
+	tr.Dir("h")
+	home := filepath.Join(tr.Path, "h")
+	if err := syscall.Mount(filepath.Join(tr.Path, "data/users"), home, "", syscall.MS_BIND, ""); err != nil {
+		t.Skipf("mount: %v", err)
+	}
+	defer syscall.Unmount(home, syscall.MNT_DETACH)
+	alone := look(t, tr, "data/users/me").Freed()
+	// The one in it has the shorter path.
+	p := look(t, tr, "h/me/in", "data/users/me", "h/me")
+	if in, me, again := p.Items[0], p.Items[1], p.Items[2]; in.In != me.Path || !me.Goes() || again.In != me.Path || p.Freed() != alone {
+		t.Fatalf("in %q and %q, %v comes back and not %v", in.In, again.In, p.Freed(), alone)
+	}
+	if r := p.Delete(t.Context(), &Progress{}); !r.Whole() || there(filepath.Join(home, "me")) {
+		t.Errorf("%+v", r)
+	}
+}
+
+// TestWhatAContainerHasMountedStays has a program with mounts of its own, that shows a folder
+// in them.
+func TestWhatAContainerHasMountedStays(t *testing.T) {
+	if !apart.Mounter(t) {
+		return
+	}
+	tr := fstree.New(t)
+	tr.File("srv/data/in/file", 1)
+	tr.File("srv/beside", 1)
+	tr.Dir("inside")
+	data, inside := filepath.Join(tr.Path, "srv/data"), filepath.Join(tr.Path, "inside")
+	c := exec.Command("sh", "-c", `mount --bind "$1" "$2" && echo ready && read -r end`, "sh", data, inside)
+	c.SysProcAttr = &syscall.SysProcAttr{Unshareflags: syscall.CLONE_NEWNS}
+	in, err := c.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := c.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(); err != nil {
+		t.Skipf("no mounts of its own: %v", err)
+	}
+	defer c.Wait()
+	defer in.Close()
+	if line, err := bufio.NewReader(out).ReadString('\n'); err != nil {
+		t.Skipf("mount: %q, %v", line, err)
+	}
+	for path, want := range map[string]error{"srv": ErrInUse, "srv/data": ErrInUse, "srv/data/in": nil, "srv/beside": nil, "inside": nil} {
+		it := look(t, tr, path).Items[0]
+		if it.Err != want {
+			t.Errorf("%s: %v, want %v", path, it.Err, want)
+		}
+		if want != nil && (it.Where != inside || len(it.Programs) != 1 || it.Programs[0] != Program{PID: c.Process.Pid, Name: "sh"}) {
+			t.Errorf("%s: at %q by %+v", path, it.Where, it.Programs)
+		}
+	}
+}
+
 // TestAFolderWithASubvolumeStaysWhole has one of a Btrfs disk in the folder, which is mounted
 // nowhere. CI makes it and gives the folder that has the subvolume "in".
 func TestAFolderWithASubvolumeStaysWhole(t *testing.T) {
@@ -442,7 +557,7 @@ func TestOnlyTheOneThatWasFoundIsMeasured(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr.File("a/new", 1)
-	if it.measure(t.Context(), nil, nil, Options{}, &scan.Progress{}); it.Err != files.ErrAnother {
+	if it.measure(t.Context(), nil, nil, nil, Options{}, &scan.Progress{}); it.Err != files.ErrAnother {
 		t.Errorf("%v, %+v", it.Err, it.Sizes)
 	}
 }
@@ -657,7 +772,7 @@ func TestWhatIsNeededIsMetInside(t *testing.T) {
 	needed := map[tree.File]error{{Dev: st.Dev, Ino: st.Ino}: ErrHome}
 	for name, want := range map[string]error{"a": ErrHome, "b": nil} {
 		it := aim(filepath.Join(tr.Path, name), "", needed)
-		if it.measure(t.Context(), nil, needed, Options{}, &scan.Progress{}); it.Err != want {
+		if it.measure(t.Context(), nil, nil, needed, Options{}, &scan.Progress{}); it.Err != want {
 			t.Errorf("%s: %v, want %v", name, it.Err, want)
 		}
 		it.close()
@@ -786,6 +901,46 @@ func TestSharedSpaceComesBackAtMost(t *testing.T) {
 		p := MadeUp([]*Item{{Path: "/a", Sizes: tree.Sizes{Freed: ledger.Exactly(10)}}}, mounts.Disk{Type: kind}, mounts.Usage{}, time.Now())
 		if size, most := p.Disks[0].Back(); size != ledger.Exactly(10) || most != want {
 			t.Errorf("%s: %v, at most %v", kind, size, most)
+		}
+	}
+	// Less than nothing cannot come back.
+	p := MadeUp([]*Item{{Path: "/a", Sizes: tree.Sizes{Freed: ledger.Exactly(0)}}}, mounts.Disk{Type: "xfs"}, mounts.Usage{}, time.Now())
+	if size, most := p.Back(); size != ledger.Exactly(0) || most {
+		t.Errorf("nothing: %v, at most %v", size, most)
+	}
+}
+
+// TestMorePathsThanOpenFiles asks for more than the system lets this program look at. Those
+// that are too many stay, and nobody waits for them.
+func TestMorePathsThanOpenFiles(t *testing.T) {
+	tr := fstree.New(t)
+	var names []string
+	for i := range 100 {
+		names = append(names, fmt.Sprintf("f%d", i))
+		tr.File(names[i], 1)
+	}
+	var was syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &was); err != nil {
+		t.Fatal(err)
+	}
+	open, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	few := was
+	few.Cur = uint64(len(open) + 50)
+	if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &few); err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Setrlimit(syscall.RLIMIT_NOFILE, &was)
+	start := time.Now()
+	p := look(t, tr, names...)
+	if took := time.Since(start); took > 5*time.Second || len(p.Going()) == 0 || len(p.Staying()) < 50 || len(p.Going())+len(p.Staying()) != 100 {
+		t.Errorf("%d go and %d stay, after %v", len(p.Going()), len(p.Staying()), took)
+	}
+	for _, it := range p.Staying() {
+		if !errors.Is(it.Err, syscall.EMFILE) {
+			t.Errorf("%s: %v", it.Path, it.Err)
 		}
 	}
 }

@@ -51,13 +51,13 @@ func Aim(top string, names []string) (*Target, error) {
 	}
 	// Only passed through, which takes fewer rights than reading.
 	const pass = unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC
-	in, err := opening(func() (int, error) { return unix.Open(top, pass, 0) })
+	in, err := retry(func() (int, error) { return unix.Open(top, pass, 0) })
 	for _, n := range names[:len(names)-1] {
 		if err != nil {
 			return nil, err
 		}
 		above := in
-		in, err = opening(func() (int, error) { return unix.Openat(above, n, pass|unix.O_NOFOLLOW, 0) })
+		in, err = retry(func() (int, error) { return unix.Openat(above, n, pass|unix.O_NOFOLLOW, 0) })
 		unix.Close(above)
 		// A folder was there, and by now a file or a link is.
 		if err == unix.ENOTDIR || err == unix.ELOOP {
@@ -156,9 +156,10 @@ func (t *Target) Seen() error {
 	return nil
 }
 
-// open opens it without following a link.
+// open opens it without following a link. With as many files open as there may be it does not
+// wait, as Aim does not: what holds them are the other targets, and those stay open.
 func (t *Target) open(flags int) (int, error) {
-	return opening(func() (int, error) { return unix.Openat(t.in, t.name, flags|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0) })
+	return retry(func() (int, error) { return unix.Openat(t.in, t.name, flags|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0) })
 }
 
 // asker is a reader that only asks about files, with when they were made.

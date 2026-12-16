@@ -28,3 +28,9 @@ type Open struct {
 	Disk int64
 	Born int64
 }
+
+// Apart is a program with mounts of its own, and the table of them.
+type Apart struct {
+	PID    int
+	Mounts []mounts.Mount
+}

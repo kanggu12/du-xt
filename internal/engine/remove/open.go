@@ -102,8 +102,9 @@ func (p *Plan) places(o procs.Open) (paths []string) {
 	return paths
 }
 
-// loops are the disks whose content is a file.
-var loops = procs.Loops
+// loops are the disks whose content is a file, others the programs with mounts of their own,
+// and mounted the table of this one's. Tests change them.
+var loops, others, mounted = procs.Loops, procs.Others, mounts.Whole
 
 // programs finds who has files open in what goes.
 func (p *Plan) programs() {

@@ -23,5 +23,8 @@ func (*Scanner) Mapped() []Open { return nil }
 // Loops are none.
 func Loops() map[string]string { return nil }
 
+// Others are none.
+func Others() []Apart { return nil }
+
 // Name is empty.
 func Name(int) string { return "" }

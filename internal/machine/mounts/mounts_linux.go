@@ -2,6 +2,7 @@ package mounts
 
 import (
 	"bufio"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -138,17 +139,32 @@ func (d Disk) Usage() (Usage, error) {
 
 // Table reads the mounts that a program sees, given by its number in /proc or "self".
 // The points are below its own root.
-func Table(pid string) ([]Mount, error) { return table("/proc/" + pid + "/mountinfo") }
+func Table(pid string) ([]Mount, error) {
+	list, _, err := table("/proc/" + pid + "/mountinfo")
+	return list, err
+}
+
+// Whole is the table of this program for those who may not miss a mount: it is an error when
+// one cannot be read.
+func Whole() ([]Mount, error) { return whole("/proc/self/mountinfo") }
+
+// whole is Whole of a file.
+func whole(path string) ([]Mount, error) {
+	list, odd, err := table(path)
+	if err == nil && odd != "" {
+		err = fmt.Errorf("a mount that cannot be read: %q", odd)
+	}
+	return list, err
+}
 
 // table reads a mountinfo file: "36 35 98:0 /mnt1 /mnt2 rw,noatime master:1 - ext3
-// /dev/root rw,errors=continue".
-func table(path string) ([]Mount, error) {
+// /dev/root rw,errors=continue". odd is a line that is something else, if there is one.
+func table(path string) (lines []Mount, odd string, err error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer f.Close()
-	var lines []Mount
 	s := bufio.NewScanner(f)
 	s.Buffer(nil, 1<<20)
 	for s.Scan() {
@@ -157,6 +173,7 @@ func table(path string) ([]Mount, error) {
 		// with no name for what it is on. Other kinds of spaces are part of a name.
 		fields, rest := strings.Split(before, " "), strings.SplitN(after, " ", 3)
 		if !ok || len(fields) < 5 || len(rest) < 3 {
+			odd = s.Text()
 			continue
 		}
 		id, err := strconv.Atoi(fields[0])
@@ -164,6 +181,7 @@ func table(path string) ([]Mount, error) {
 		ma, err1 := strconv.ParseUint(major, 10, 32)
 		mi, err2 := strconv.ParseUint(minor, 10, 32)
 		if !ok || err != nil || err1 != nil || err2 != nil {
+			odd = s.Text()
 			continue
 		}
 		lines = append(lines, Mount{
@@ -172,7 +190,7 @@ func table(path string) ([]Mount, error) {
 			Type: rest[0], Source: unescape(rest[1]), options: rest[2],
 		})
 	}
-	return lines, s.Err()
+	return lines, odd, s.Err()
 }
 
 // unescape turns \040 back into a space, as the table writes spaces and other

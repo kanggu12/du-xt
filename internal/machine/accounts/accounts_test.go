@@ -64,3 +64,16 @@ func TestTheNamesOfThisSystem(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+// TestAHomeComesFromTheListAndTheService asks for users by name and by number.
+func TestAHomeComesFromTheListAndTheService(t *testing.T) {
+	fake(t, "# a comment\nkang:x:1000:1000::/home/kang:/bin/sh\nshort:x:1001\n", "", `
+[ "$1" = passwd ] || exit 9
+case "$2" in 4242|dir.user) echo "dir.user:*:4242:4242::/home/dir.user:/bin/sh" ;; *) exit 2 ;; esac
+`)
+	for user, want := range map[string]string{"1000": "/home/kang", "kang": "/home/kang", "4242": "/home/dir.user", "dir.user": "/home/dir.user", "1001": "", "99": "", "nobody here": "", "": ""} {
+		if got := Home(user); got != want {
+			t.Errorf("%q: %q, want %q", user, got, want)
+		}
+	}
+}

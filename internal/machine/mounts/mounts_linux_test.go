@@ -36,9 +36,12 @@ func TestTheTableIsRead(t *testing.T) {
 	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	lines, err := table(p)
-	if err != nil || len(lines) != 4 {
+	lines, odd, err := table(p)
+	if err != nil || len(lines) != 4 || odd != "broken line" {
 		t.Fatalf("%+v, %v", lines, err)
+	}
+	if _, err := whole(p); err == nil || !strings.Contains(err.Error(), "broken line") {
+		t.Errorf("a table that is not whole: %v", err)
 	}
 	if l := lines[0]; l.ID != 36 || l.Root != "/mnt1" || l.Point != "/mnt two" || l.Type != "ext3" || l.Source != "/dev/root" {
 		t.Errorf("%+v", l)
@@ -210,5 +213,28 @@ func TestWhatIsMountedInAFolderIsFound(t *testing.T) {
 		if got := strings.Join(Below(table, path), " "); got != want {
 			t.Errorf("in %s: %q, want %q", path, got, want)
 		}
+	}
+}
+
+// TestTheTableIsWhole reads that of this program, as the kernel writes it.
+func TestTheTableIsWhole(t *testing.T) {
+	all, err := Whole()
+	some, err2 := Table("self")
+	if err != nil || err2 != nil || len(all) == 0 || len(all) != len(some) {
+		t.Errorf("%d and %d mounts, %v, %v", len(all), len(some), err, err2)
+	}
+}
+
+// TestAPlaceIsTheSameByEachWay has a folder that two mounts show.
+func TestAPlaceIsTheSameByEachWay(t *testing.T) {
+	table := []Mount{{ID: 1, FS: 8, Root: "/", Point: "/"}, {ID: 2, FS: 8, Root: "/data/home", Point: "/home"}, {ID: 4, FS: 9, Root: "/data", Point: "/other"}}
+	a, _ := PlaceOf(table, 1, "/data/home/me")
+	b, _ := PlaceOf(table, 2, "/home/me")
+	c, _ := PlaceOf(table, 4, "/other/home/me")
+	if a != b || a == c || a != (Place{8, "/data/home/me"}) {
+		t.Errorf("%v, %v and %v", a, b, c)
+	}
+	if p, ok := PlaceOf(table, 3, "/data"); ok {
+		t.Errorf("on no mount: %v", p)
 	}
 }

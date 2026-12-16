@@ -19,6 +19,7 @@ import (
 	"github.com/kanggu12/du-xt/internal/engine/scan"
 	"github.com/kanggu12/du-xt/internal/machine/files"
 	"github.com/kanggu12/du-xt/internal/machine/mounts"
+	"github.com/kanggu12/du-xt/internal/machine/procs"
 )
 
 // Kind is what an Item is.
@@ -50,7 +51,8 @@ type Item struct {
 	// first of them is, or the folder that has it. They stay, and the folders they are in.
 	Fixed   int
 	FixedAt string
-	// Programs have files in it open, or run from it, the most first.
+	// Programs have files in it open, or run from it, the most first. With ErrInUse they are
+	// those that have it mounted.
 	Programs []Program
 	// Err is why it stays, and Where the place that is the reason, if that is in it. Err is
 	// nil for one that will be deleted.
@@ -61,6 +63,7 @@ type Item struct {
 	In string
 
 	target *files.Target
+	place  mounts.Place
 	linked []tree.Linked
 	disk   *Disk
 }
@@ -89,10 +92,10 @@ func (d *Disk) Back() (size ledger.Bytes, most bool) {
 	if d.part {
 		// What was not read stays, and does not come back.
 		n, _ := d.Freed.Min()
-		return ledger.Exactly(max(n, 0)), true
+		return ledger.Exactly(max(n, 0)), n > 0
 	}
-	_, exact := d.Freed.Exact()
-	return d.Freed, exact && d.Shares()
+	n, exact := d.Freed.Exact()
+	return d.Freed, exact && n > 0 && d.Shares()
 }
 
 // Plan is what will be deleted.
@@ -124,29 +127,44 @@ type Options struct {
 // mounted, or a ctx that ended: there is no plan then. What cannot be deleted is in the plan,
 // with the reason. Close the plan at the end.
 func Look(ctx context.Context, paths []string, o Options, p *scan.Progress) (*Plan, error) {
-	table, err := mounts.Table("self")
+	table, err := mounted()
 	if err != nil {
 		return nil, err
 	}
 	plan := &Plan{At: time.Now()}
-	needed := needed()
+	needed, apart := needed(), others()
 	for _, path := range paths {
-		plan.Items = append(plan.Items, aim(path, o.Top, needed))
+		it := aim(path, o.Top, needed)
+		plan.Items = append(plan.Items, it)
+		if ctx.Err() != nil {
+			plan.Close()
+			return nil, ctx.Err()
+		}
+		if it.Err != nil {
+			continue
+		}
+		// One whose mount went by now is not where it was.
+		var ok bool
+		if it.place, ok = mounts.PlaceOf(table, it.target.Mount(), it.Path); !ok {
+			it.Err = files.ErrMoved
+		}
 	}
 	// What is above comes first, so that it is known whether it goes when one in it is
-	// looked at.
+	// looked at. That is by their places, as a bind mount gives a folder two paths.
 	order := slices.Clone(plan.Items)
-	slices.SortStableFunc(order, func(a, b *Item) int { return cmp.Compare(len(a.Path), len(b.Path)) })
-	going := map[string]bool{}
+	slices.SortStableFunc(order, func(a, b *Item) int { return cmp.Compare(len(a.place.Inside), len(b.place.Inside)) })
+	going := map[uint64]map[string]bool{}
+	at := map[mounts.Place]string{}
 	disks := map[string]*Disk{}
 	for _, it := range order {
 		if it.Err != nil {
 			continue
 		}
-		if it.In = within(it.Path, going); it.In != "" {
+		if over := within(it.place.Inside, going[it.place.FS]); over != "" {
+			it.In = at[mounts.Place{FS: it.place.FS, Inside: over}]
 			continue
 		}
-		if it.measure(ctx, table, needed, o, p); ctx.Err() != nil {
+		if it.measure(ctx, table, apart, needed, o, p); ctx.Err() != nil {
 			plan.Close()
 			return nil, ctx.Err()
 		}
@@ -154,7 +172,10 @@ func Look(ctx context.Context, paths []string, o Options, p *scan.Progress) (*Pl
 			it.disk, it.Err = plan.diskOf(filepath.Dir(it.Path), disks)
 		}
 		if it.Err == nil {
-			going[it.Path] = true
+			if going[it.place.FS] == nil {
+				going[it.place.FS] = map[string]bool{}
+			}
+			going[it.place.FS][it.place.Inside], at[it.place] = true, it.Path
 		}
 	}
 	plan.sum()
@@ -229,10 +250,19 @@ func within(path string, others map[string]bool) string {
 }
 
 // measure finds out what is in it, and whether it can go as a whole.
-func (it *Item) measure(ctx context.Context, table []mounts.Mount, needed map[tree.File]error, o Options, p *scan.Progress) {
+func (it *Item) measure(ctx context.Context, table []mounts.Mount, apart []procs.Apart, needed map[tree.File]error, o Options, p *scan.Progress) {
 	e := it.target.Entry
 	if points := mounts.Shown(table, it.target.Mount(), it.Path); len(points) > 0 {
 		it.Err, it.Where = ErrShown, points[0]
+		return
+	}
+	for _, other := range apart {
+		if i := slices.IndexFunc(other.Mounts, it.place.ShownBy); i >= 0 {
+			it.Err, it.Where = ErrInUse, cmp.Or(it.Where, other.Mounts[i].Point)
+			it.Programs = append(it.Programs, Program{PID: other.PID, Name: procs.Name(other.PID)})
+		}
+	}
+	if it.Err != nil {
 		return
 	}
 	if it.Kind != Folder {
@@ -420,7 +450,16 @@ func (p *Plan) Staying() (list []*Item) {
 	return list
 }
 
-// Freed is what comes back on all disks.
+// Back is what comes back on all disks, as Disk.Back has it of one.
+func (p *Plan) Back() (sum ledger.Bytes, most bool) {
+	for _, d := range p.Disks {
+		size, less := d.Back()
+		sum, most = sum.Plus(size), most || less
+	}
+	return sum, most
+}
+
+// Freed is what comes back on all disks, if all that goes did.
 func (p *Plan) Freed() (sum ledger.Bytes) {
 	for _, d := range p.Disks {
 		sum = sum.Plus(d.Freed)

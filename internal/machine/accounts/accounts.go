@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -48,20 +49,50 @@ func Names(ids []uint32, groups bool) map[uint32]string {
 			rest = append(rest, strconv.FormatUint(uint64(id), 10))
 		}
 	}
-	if len(rest) == 0 {
-		return names
+	if len(rest) > 0 {
+		read(bytes.NewReader(ask([2]string{"passwd", "group"}[which], rest...)), want, names)
 	}
+	return names
+}
+
+// ask asks the name service about some keys, and returns its lines.
+func ask(db string, keys ...string) []byte {
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
-	db := [2]string{"passwd", "group"}[which]
-	cmd := exec.CommandContext(ctx, getent, append([]string{db}, rest...)...)
+	cmd := exec.CommandContext(ctx, getent, append([]string{db}, keys...)...)
 	// The output is read before the end, which a program that hangs never
 	// reaches: the wait ends it.
 	cmd.WaitDelay = wait
 	// getent ends with 2 when some numbers have no name, and writes the others.
 	out, _ := cmd.Output()
-	read(bytes.NewReader(out), want, names)
-	return names
+	return out
+}
+
+// Home returns the home folder of a user, who is given by name or by number, or nothing
+// where nobody knows it.
+func Home(user string) string {
+	if user == "" {
+		return ""
+	}
+	if f, err := os.Open(files[0]); err == nil {
+		defer f.Close()
+		if home := homeIn(f, user); home != "" {
+			return home
+		}
+	}
+	return homeIn(bytes.NewReader(ask("passwd", user)), user)
+}
+
+// homeIn finds the home folder of a user in lines in the form of /etc/passwd.
+func homeIn(r io.Reader, user string) string {
+	s := bufio.NewScanner(r)
+	for s.Scan() {
+		// The name, a password, the number, the group's, a remark, the folder and the shell.
+		if f := strings.Split(s.Text(), ":"); len(f) >= 6 && (f[0] == user || f[2] == user) {
+			return f[5]
+		}
+	}
+	return ""
 }
 
 // read takes the names of the numbers wanted from lines in the form of

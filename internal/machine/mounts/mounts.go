@@ -63,19 +63,40 @@ func Below(table []Mount, path string) (points []string) {
 // Shown are the places that show a folder, or one in it, once more: it is the source of a bind
 // mount. path is on the mount with the number id, and from the root without links.
 func Shown(table []Mount, id int, path string) (points []string) {
-	for _, own := range table {
-		if own.ID != id {
-			continue
-		}
-		inside := own.Inside(path)
-		for _, m := range table {
-			if m.ID != id && m.FS == own.FS && within(m.Root, inside) {
-				points = append(points, m.Point)
-			}
+	place, ok := PlaceOf(table, id, path)
+	if !ok {
+		return nil
+	}
+	for _, m := range table {
+		if m.ID != id && place.ShownBy(m) {
+			points = append(points, m.Point)
 		}
 	}
 	return points
 }
+
+// Place is where a file or a folder is, whatever mount it is seen through: two paths can lead
+// to one.
+type Place struct {
+	// FS is the number of the filesystem in the table of mounts, and Inside the path from its
+	// top.
+	FS     uint64
+	Inside string
+}
+
+// PlaceOf is the place of a path on the mount with the number id. ok is false when the table
+// does not have the mount.
+func PlaceOf(table []Mount, id int, path string) (p Place, ok bool) {
+	for _, m := range table {
+		if m.ID == id {
+			return Place{m.FS, m.Inside(path)}, true
+		}
+	}
+	return Place{}, false
+}
+
+// ShownBy reports whether a mount shows the folder, or one in it.
+func (p Place) ShownBy(m Mount) bool { return m.FS == p.FS && within(m.Root, p.Inside) }
 
 // below is the rest of a path that is within point, without a slash in front.
 func below(path, point string) string {
@@ -156,7 +177,7 @@ func (d Disk) Here(m Mount, path string) (here string, ok bool) {
 // overlay. Deleting one gives back less than its size then, and nothing tells how much.
 func (d Disk) Shares() bool {
 	switch d.Type {
-	case "bcachefs", "btrfs", "ocfs2", "overlay", "xfs", "zfs":
+	case "bcachefs", "btrfs", "fuse.fuse-overlayfs", "ocfs2", "overlay", "xfs", "zfs":
 		return true
 	}
 	return false
