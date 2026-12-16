@@ -239,6 +239,9 @@ The version is 1. It is 2 when a pattern of `--exclude` has a slash: the header 
 was given as well, which the patterns were compared with. The next scan compares them with the same one, however the
 folder is given then.
 
+Two programs that save into one file with `-o` take turns: each locks the file while it writes. `diff` waits for that,
+and then takes the file into memory, so that nobody waits for its scan.
+
 The folders are written in one order: a folder, then what is in it, with the names in each folder sorted by their bytes.
 `snap.Compare` is that order. Comparing two scans is then one pass over both, side by side, which keeps only the folders
 that changed in memory. A folder in only the earlier scan, and one in only the later, with the same inode number and the

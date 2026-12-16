@@ -213,6 +213,10 @@ func (d *Draft) copyOver() error {
 		return err
 	}
 	defer f.Close()
+	// Two that write at once would leave a mix of both.
+	if err := files.Lock(f, true); err != nil {
+		return err
+	}
 	i, err := f.Stat()
 	if err != nil {
 		return err

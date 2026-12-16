@@ -63,3 +63,6 @@ func Unnamed(string, uint32, string) (*os.File, error) { return nil, errors.ErrU
 
 // Name is not reached without Unnamed.
 func Name(*os.File, string) error { return errors.ErrUnsupported }
+
+// Lock does nothing.
+func Lock(*os.File, bool) error { return nil }

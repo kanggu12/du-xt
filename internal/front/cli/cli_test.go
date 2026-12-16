@@ -5,6 +5,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -525,12 +526,53 @@ func TestASavedScanIsOfTheFolderMeant(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		f.close()
 		if got := f.Header().Top; got != filepath.Join(top, c.of) {
 			t.Errorf("%s in %s: saved as %s", c.path, c.in, got)
 		}
 		if _, text, _ := call(t, in, 0, "doctor", "--json", c.path); !strings.Contains(text, strconv.Quote(filepath.Join(top, c.of))) {
 			t.Errorf("doctor %s in %s: %s", c.path, c.in, text)
+		}
+	}
+}
+
+// TestASavedScanBeingComparedCanBeReplaced saves into the file that another program has begun to
+// compare with. Neither waits for the other, and that one reads the scan it began with.
+func TestASavedScanBeingComparedCanBeReplaced(t *testing.T) {
+	dir := folder(t)
+	save := func(path string) {
+		t.Helper()
+		if code, _, errOut := call(t, dir, 0, "save", "-o", "s.duxt", path); code != exitDone {
+			t.Fatalf("exit %d, %s", code, errOut)
+		}
+	}
+	save("a")
+	s, err := openScan("s.duxt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	begun := time.Now()
+	save(".")
+	if took := time.Since(begun); took > 10*time.Second {
+		t.Errorf("the save took %v", took)
+	}
+	n := 0
+	for _, ok := s.Next(); ok; _, ok = s.Next() {
+		n++
+	}
+	if s.Err() != nil || n != 1 || filepath.Base(s.Header().Top) != "a" {
+		t.Errorf("%d folders of %s, %v", n, s.Header().Top, s.Err())
+	}
+}
+
+// TestNotAllOfAnotherFileIsRead compares with files that are no saved scans. One of them has no end.
+func TestNotAllOfAnotherFileIsRead(t *testing.T) {
+	dir := folder(t)
+	if err := errors.Join(os.WriteFile(filepath.Join(dir, "empty"), nil, 0o600), os.WriteFile(filepath.Join(dir, "short"), []byte("duxt"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"/dev/zero", "empty", "short", "b.txt"} {
+		if code, out, errOut := call(t, dir, 0, "diff", "--from", name, "a"); code != exitIncomplete || out != "" || !strings.Contains(errOut, "not a saved scan") {
+			t.Errorf("%s: exit %d, %s%s", name, code, out, errOut)
 		}
 	}
 }

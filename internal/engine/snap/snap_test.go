@@ -2,18 +2,22 @@ package snap
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
 	"github.com/kanggu12/du-xt/internal/core/tree"
+	"github.com/kanggu12/du-xt/internal/machine/files"
 )
 
 // folder is one folder for a tree made by build.
@@ -217,6 +221,57 @@ func TestTheHeaderKeepsWhatThePatternsSaw(t *testing.T) {
 	if one.Equal(other) || !one.Equal(one) || !one.Equal(Options{Exclude: []string{"./a"}}) {
 		t.Error("the same pattern leaves out other files for another path")
 	}
+}
+
+// TestTwoThatWriteAtOnceLeaveOneWhole writes two scans into one file again and again, while a third
+// program reads it.
+func TestTwoThatWriteAtOnceLeaveOneWhole(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "one.duxt")
+	scans := make([][]byte, 2)
+	for i := range scans {
+		var folders []folder
+		for j := range 3000 * (i + 1) {
+			folders = append(folders, folder{fmt.Sprintf("%x", sha256.Sum256([]byte{byte(i), byte(j), byte(j >> 8)})), int64(j), tree.Identity{Ino: uint64(i*j + 1)}, 0})
+		}
+		scans[i] = saved(t, Header{Top: "/top"}, build(t, folders...))
+	}
+	write := func(b []byte) error {
+		f, err := CreateAt(name)
+		if err != nil {
+			return err
+		}
+		f.Write(b)
+		_, err = f.Keep()
+		return err
+	}
+	if err := write(scans[0]); err != nil {
+		t.Fatal(err)
+	}
+	var all sync.WaitGroup
+	for _, b := range scans {
+		all.Go(func() {
+			for range 30 {
+				if err := write(b); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	for range 100 {
+		f, err := os.Open(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := files.Lock(f, false); err != nil {
+			t.Error(err)
+		}
+		b, _ := io.ReadAll(f)
+		f.Close()
+		if !bytes.Equal(b, scans[0]) && !bytes.Equal(b, scans[1]) {
+			t.Fatalf("a mix of both, %d bytes", len(b))
+		}
+	}
+	all.Wait()
 }
 
 // changes lists the changes for reading.

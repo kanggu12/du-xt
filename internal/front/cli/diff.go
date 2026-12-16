@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"github.com/kanggu12/du-xt/internal/engine/snap"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/front/report"
+	"github.com/kanggu12/du-xt/internal/machine/files"
 	"github.com/kanggu12/du-xt/internal/machine/mounts"
 )
 
@@ -137,7 +140,6 @@ func (o *diffOptions) compare(ctx context.Context, s streams, f *pflag.FlagSet, 
 	if err != nil {
 		return nil, nil, err
 	}
-	defer before.close()
 	// A file given without a folder is compared with the folder it is of, and
 	// not with the one this runs in.
 	if h := before.Header(); o.from != "" && !named {
@@ -151,7 +153,6 @@ func (o *diffOptions) compare(ctx context.Context, s streams, f *pflag.FlagSet, 
 		if err != nil {
 			return nil, nil, err
 		}
-		defer later.close()
 		cmp.After, after = later.Header(), later
 	} else {
 		// Version 0.1.0 measured a link that it was given, and not what the link
@@ -209,7 +210,6 @@ func ofOneFile(name string) bool {
 	if err != nil {
 		return false
 	}
-	defer s.close()
 	first, ok := s.Next()
 	n, _ := first.Inodes.Exact()
 	_, more := s.Next()
@@ -217,25 +217,37 @@ func ofOneFile(name string) bool {
 	return ok && !more && n == 1 && first.Apparent != ledger.Exactly(0)
 }
 
-// openedScan is a saved scan being read, with its file.
+// openedScan is a saved scan being read.
 type openedScan struct {
 	*snap.Reader
-	file *os.File
 	name string
 }
 
-// openScan opens a saved scan.
+// openScan opens a saved scan. It is taken into memory whole: the scan to compare with can take
+// minutes, and another program that saves into the same file meanwhile is not to wait for that,
+// nor to change what is read here.
 func openScan(name string) (*openedScan, error) {
 	f, err := os.Open(name)
 	if err != nil {
 		return nil, err
 	}
-	r, err := snap.Open(f)
+	// This ends the lock as well.
+	defer f.Close()
+	if err := files.Lock(f, false); err != nil {
+		return nil, err
+	}
+	// Not all of a large file that is something else.
+	b := make([]byte, snap.Head)
+	if n, err := io.ReadFull(f, b); err != nil || !snap.Is(b) {
+		b = b[:n]
+	} else if b, err = io.ReadAll(io.MultiReader(bytes.NewReader(b), f)); err != nil {
+		return nil, err
+	}
+	r, err := snap.Open(bytes.NewReader(b))
 	if err != nil {
-		f.Close()
 		return nil, unusable(name, err)
 	}
-	return &openedScan{r, f, name}, nil
+	return &openedScan{r, name}, nil
 }
 
 // Err names the file of a scan that failed its check.
@@ -245,5 +257,3 @@ func (o *openedScan) Err() error {
 	}
 	return nil
 }
-
-func (o *openedScan) close() { o.file.Close() }

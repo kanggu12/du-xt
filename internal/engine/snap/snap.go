@@ -35,6 +35,12 @@ const (
 	versionAs = 2
 )
 
+// Head is how many bytes Is needs.
+const Head = len(magic) + 1
+
+// Is reports whether a file begins as a saved scan does, of any version.
+func Is(head []byte) bool { return bytes.HasPrefix(head, []byte(magic)) }
+
 // Record marks in the stream.
 const (
 	endMark    = 0
