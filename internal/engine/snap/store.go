@@ -138,7 +138,10 @@ func CreateAt(name string) (*Draft, error) {
 	case err == nil && !i.Mode().IsRegular():
 		// A pipe or a device is written to as it is.
 		f, err := os.OpenFile(name, os.O_WRONLY, 0)
-		return &Draft{File: f, path: name}, err
+		if err != nil {
+			return nil, &fs.PathError{Op: "create", Path: name, Err: reason(err)}
+		}
+		return &Draft{File: f, path: name}, nil
 	case err == nil:
 		// One that may not be written to stays as it is.
 		old, err := os.OpenFile(name, os.O_WRONLY, 0)
@@ -157,7 +160,7 @@ func CreateAt(name string) (*Draft, error) {
 		}
 		return &Draft{File: f, path: name, temp: temp, over: true}, nil
 	case !errors.Is(err, fs.ErrNotExist):
-		return nil, err
+		return nil, &fs.PathError{Op: "create", Path: name, Err: reason(err)}
 	}
 	// A link that leads to nothing yet gets its file where it points.
 	for range 40 {
