@@ -6,17 +6,21 @@ GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.9.0
 # The project's own packages, without the ones in ignored folders.
 PKGS := ./cmd/... ./internal/... ./test/...
 
-.PHONY: build check fmt vet lint test throwaway compare vuln fuzz notices badges snapshot clean
+.PHONY: build check fmt tidy vet lint test throwaway compare vuln fuzz notices badges snapshot clean
 
 ## build: the binary, in dist/
 build:
 	CGO_ENABLED=0 go build -trimpath -o dist/duxt ./cmd/duxt
 
 ## check: the checks CI runs first; it then runs compare, fuzz and vuln
-check: fmt vet lint test
+check: fmt tidy vet lint test
 
 fmt:
 	@out=$$(gofmt -l cmd internal test); if [ -n "$$out" ]; then echo "not gofmt'ed:"; echo "$$out"; exit 1; fi
+
+# go.mod and go.sum name what the code uses, and nothing is changed here.
+tidy:
+	go mod tidy -diff
 
 # macOS and Windows too, so that code for Linux only has to say so in its file
 # name or a build tag.

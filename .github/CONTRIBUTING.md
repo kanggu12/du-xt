@@ -13,7 +13,7 @@ detector, and GNU du, on Linux.
 
 ```sh
 git clone https://github.com/kanggu12/du-xt && cd du-xt
-make check     # gofmt, go vet, staticcheck, shellcheck, go test -race
+make check     # gofmt, go mod tidy, go vet, staticcheck, shellcheck, go test -race
 make compare   # compare dist/duxt with GNU du and the reference
 make fuzz      # every fuzz target, 30s each; a failing input lands in testdata/fuzz
 ```
