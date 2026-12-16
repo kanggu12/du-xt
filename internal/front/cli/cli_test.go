@@ -130,6 +130,12 @@ func TestCommandLines(t *testing.T) {
 		{"browse --time-limit 1ns --snapshot 100x12 a", exitDone, "stopped before the end", ""},
 		// Without a terminal the screen cannot open, and says what can.
 		{"browse a", exitIncomplete, "", "duxt with a folder"},
+		// These only ask. The tests that delete are in a file of their own.
+		{"delete --help", exitDone, "delete path ...", ""},
+		{"delete", exitUsage, "", "needs the path"},
+		{"delete a", exitUsage, "", "in a terminal only"},
+		{"delete --dry-run --yes a", exitUsage, "", "only one of"},
+		{"delete --json a", exitUsage, "", "--yes or --dry-run"},
 		{"doctor --help", exitDone, "doctor [folder]", ""},
 		{"doctor a b.txt", exitUsage, "", "one folder"},
 		{"doctor a", exitDone, "One name asked: it answered in ", ""},

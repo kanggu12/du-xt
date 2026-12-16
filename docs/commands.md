@@ -8,6 +8,7 @@
 | [`duxt save`](#duxt-save-and-duxt-diff) and [`duxt diff`](#duxt-save-and-duxt-diff) | what changed since a saved scan, to the byte |
 | [`duxt by`](#duxt-by) | what each owner or group has |
 | [`duxt check`](#duxt-check) | whether a folder is over a limit, for scripts |
+| [`duxt delete`](#duxt-delete) | what goes when a folder is deleted, and then deletes it |
 | [`duxt doctor`](#duxt-doctor) | what duxt can see of a folder, and how fast its filesystem answers |
 | [`duxt browse`](screen.md) | the screen |
 
@@ -317,6 +318,65 @@ over the limit already, and 1 when it is not.
 
 For programs: [`--json`](formats.md#duxt-check).
 
+## duxt delete
+
+`duxt delete PATH ...` measures what is to go, shows it, and deletes it when you type `yes`:
+
+```
+$ duxt delete node_modules /srv/old/logs /usr
+ DISK  FREED   ITEMS  LAST WRITTEN  NAME
+ 1.2G   1.2G  48,210  96 days ago   /srv/app/node_modules/
+ 410M   4.0K       7  2 minutes ago /srv/old/logs/ (open in java 2481)
+
+Cannot be deleted:
+  /usr: the system needs it
+
+/srv: 18.0G of 322G free, and 1.2G comes back.
+
+Type yes to delete 48,217 files and folders for good:
+```
+
+| Column | What it is |
+|:---|:---|
+| DISK | the space it takes on the disk |
+| FREED | the space that comes back when this one is deleted alone; less than DISK where files have [another name](full-disk.md#what-deleting-gives-back) that stays |
+| ITEMS | the number of files and folders, itself included |
+| LAST WRITTEN | when anything in it was last written to, made or deleted |
+| NAME | the path from the root, without links; a program that has files in it open is named behind it |
+
+The sum under the table counts all of them together: a file with one name in each of two folders gives its space back
+when both go.
+
+**Nothing is deleted before the word.** Any other answer, Ctrl-C, and what was typed before the question delete
+nothing. Ctrl-C while it deletes stops it, and what was deleted until then stays deleted.
+
+**Only what was shown is deleted.** Each path is looked up once, and its folder is kept open from then on. If something
+else has the name by the time you answer, it stays. Links are deleted and never followed, neither the ones given nor
+those in a folder.
+
+**What is refused:**
+
+- folders that the system needs, such as `/usr`, `/etc`, `/home` or `/var/lib`, also by way of a link, and what has one
+  in it. What is in them can be deleted;
+- your home folder;
+- a folder with another filesystem, a bind mount or a Btrfs subvolume in it, as a whole;
+- `.`, `..` and `/`. There is no default: `duxt delete` alone is an error.
+
+| Option | What it does |
+|:---|:---|
+| `-n`, `--dry-run` | show what would be deleted, and delete nothing |
+| `--yes` | do not ask. When one of the paths cannot be deleted, none is |
+| `--json` | [write JSON](formats.md#duxt-delete); with `--yes` or `--dry-run` |
+| `--errors` | list everything that could not be deleted, and not the first five |
+
+Without a terminal it does not ask, and needs `--yes` or `--dry-run`.
+
+At the end it says what is gone, how much is free now, what could not be deleted and why, and which deleted files
+programs still hold open: their space comes back when the programs close them. The exit code is 0 when everything that
+was asked for is gone, and 1 otherwise.
+
+[Internals](internals.md#deleting) says how it is kept from deleting anything else.
+
 ## duxt doctor
 
 `duxt doctor FOLDER` says what duxt can see of a folder, and how fast its filesystem answers:
@@ -374,8 +434,8 @@ by half a second.
 
 | Code | Meaning |
 |---:|:---|
-| 0 | everything asked for was measured |
-| 1 | part of it could not be measured, or the command failed, as with GNU du; for `duxt now`, a program could not be looked at or the kernel dropped events |
+| 0 | everything asked for was measured, or deleted |
+| 1 | part of it could not be measured, or the command failed, as with GNU du; for `duxt now`, a program could not be looked at or the kernel dropped events; for `duxt delete`, something is still there |
 | 2 | the command line is wrong; nothing was done |
 | 3 | `duxt check`: measured, and over the limit |
 

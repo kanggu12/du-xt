@@ -38,7 +38,7 @@ jobs:
       # Only here and in scripts/throwaway.sh: these delete files, and this machine
       # is gone after the run.
       - name: the tests that delete files
-        run: go test -race -count=1 -tags throwaway ./internal/machine/files
+        run: go test -race -count=1 -tags throwaway ./internal/machine/files ./internal/engine/remove ./internal/front/...
         env:
           DUXT_THROWAWAY: 1
       - name: duxt compared with GNU du

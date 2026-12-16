@@ -15,7 +15,7 @@ set -eu
 cd "$(dirname "$0")/.."
 calls=builtin
 if [ "${1-}" = --mounts ]; then calls=unconfined; shift; fi
-[ $# -gt 0 ] || set -- go test -race -count=1 -tags throwaway ./internal/machine/files
+[ $# -gt 0 ] || set -- go test -race -count=1 -tags throwaway ./internal/machine/files ./internal/engine/remove ./internal/front/...
 version=$(sed -n 's/^toolchain go//p' go.mod)
 files=$(mktemp)
 trap 'rm -f "$files"' EXIT

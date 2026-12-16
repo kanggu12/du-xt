@@ -50,15 +50,20 @@ type exitError int
 // Error is never shown.
 func (e exitError) Error() string { return fmt.Sprintf("exit code %d", int(e)) }
 
-// streams is where the program writes.
+// streams is where the program writes, and reads an answer.
 type streams struct {
 	out, err io.Writer
+	// in is read for an answer alone, and forget drops what was typed before the question.
+	// Without a terminal forget is nil.
+	in     io.Reader
+	forget func()
 	// outWidth and errWidth are the width of the terminal each one leads to, or
 	// 0 when it leads to a file or a program. outHeight is the terminal's
 	// height.
 	outWidth, outHeight, errWidth int
 	// screen is set when the program reads keys from a terminal and draws on
-	// it, so the screen can open. The tests never set it.
+	// it, so the screen can open and a question be asked. The tests set it for
+	// questions alone.
 	screen bool
 }
 
@@ -74,7 +79,7 @@ func (s streams) rows(other int) int {
 // Execute runs the command line and returns the exit code.
 func Execute() int {
 	i18n.Init()
-	s := streams{out: os.Stdout, err: os.Stderr}
+	s := streams{out: os.Stdout, err: os.Stderr, in: os.Stdin, forget: func() { forgetTyped(os.Stdin) }}
 	s.outWidth, s.outHeight = size(os.Stdout)
 	s.errWidth, _ = size(os.Stderr)
 	s.screen = s.outWidth > 0 && term.IsTerminal(os.Stdin.Fd())
@@ -146,7 +151,7 @@ func newRoot(s streams, args []string) *cobra.Command {
 	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error { return usage(wrongOption(root, c, args, err)) })
 	// The completion command is left out until there is a release to install.
 	root.CompletionOptions.DisableDefaultCmd = true
-	root.AddCommand(newBrowse(s), newNow(s), newGrew(s), newSave(s), newDiff(s), newBy(s), newCheck(s), newDoctor(s), newVersion())
+	root.AddCommand(newBrowse(s), newNow(s), newGrew(s), newSave(s), newDiff(s), newBy(s), newCheck(s), newDelete(s), newDoctor(s), newVersion())
 	// cobra adds these two with words of its own.
 	root.InitDefaultHelpCmd()
 	for _, c := range root.Commands() {

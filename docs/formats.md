@@ -8,6 +8,7 @@
 | [`duxt now`](#duxt-now) | yes | | |
 | [`duxt by`](#duxt-by) | yes | yes | |
 | [`duxt check`](#duxt-check) | yes | | |
+| [`duxt delete`](#duxt-delete) | yes | | |
 | [`duxt doctor`](#duxt-doctor) | yes | | |
 
 - [What all JSON has in common](#what-all-json-has-in-common)
@@ -43,8 +44,8 @@ here are broken up and shortened for reading.
 | Field | What it is |
 |:---|:---|
 | `schema` | 1. It goes up when a field is removed or changes its meaning; new fields can be added at any time. |
-| `top`, or `path` with `now` and `doctor` | the folder as it was given; `doctor` has the full path |
-| `complete` | whether everything asked for was measured |
+| `top`, or `path` with `now` and `doctor` | the folder as it was given; `doctor` has the full path. `delete` has `items` in its place |
+| `complete` | whether everything asked for was measured; with `delete`, whether it was deleted, or could be |
 
 **Paths** in a list are from the folder given, with `"."` for the folder itself. One that is not UTF-8 has its bytes in
 `path_base64`, `top_base64` or `from_base64` as well.
@@ -178,6 +179,46 @@ than 4,096 bytes.
 
 The object is that of [`duxt FOLDER`](#duxt-folder) with the folder alone, and has `limit` in bytes and `over`. `over`
 is `null` when the part that was not read decides.
+
+## duxt delete
+
+```json
+{
+  "schema": 1, "dry_run": false, "complete": true,
+  "items": [
+    {
+      "given": "node_modules", "path": "/srv/app/node_modules", "kind": "folder",
+      "disk": {…}, "apparent": {…}, "freed": {…}, "inodes": {…},
+      "written": "2026-09-12T08:14:00+02:00", "unread": 0,
+      "programs": [{"pid": 2481, "name": "java", "files": 1}]
+    },
+    {"given": "node_modules/a", "path": "/srv/app/node_modules/a", "in": "/srv/app/node_modules"},
+    {"given": "/usr", "path": "/usr", "error": "the system needs it"}
+  ],
+  "freed": {…},
+  "disks": [{"mount": "/srv", "freed": {…}, "free": {"before": 19327352832, "after": 20615843021}}],
+  "deleted": {
+    "inodes": 48210, "disk": 1288490189, "seconds": 0.84, "stopped": false,
+    "left": [{"path": "/srv/app/node_modules/b", "error": "permission denied"}], "left_more": 0,
+    "held": [{"path": "/srv/app/node_modules/log", "disk": 4096, "by": [{"pid": 2481, "name": "java", "files": 1}]}]
+  }
+}
+```
+
+| Field | What it is |
+|:---|:---|
+| `items` | one for each path, in the order given |
+| `kind` | `folder`, `file` or `link` |
+| `written` | when anything in it was last written to; left out where that is not known |
+| `unread` | how many folders in it could not be read; they stay, unless they are empty |
+| `programs` | the programs with files open in it |
+| `in` | the other one given that this one is in, and goes with |
+| `error` | why it cannot be deleted; `where` is the place in it that is the reason, as a mount |
+| `freed` | the space that comes back, all taken together |
+| `disks` | the same for each filesystem, with the space free before and after |
+| `deleted` | how it went, or `null` when nothing was deleted: with `--dry-run`, or with one that cannot be |
+| `left`, `left_more` | what could not be deleted, up to 10,000, and how many more |
+| `held` | the deleted files that programs hold open, the largest first |
 
 ## duxt doctor
 
