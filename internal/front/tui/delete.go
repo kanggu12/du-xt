@@ -230,7 +230,9 @@ func (m model) planned(msg plannedMsg) model {
 	return m
 }
 
-// endReview lets go of the plan, and of one that is still being made.
+// endReview lets go of the plan, and of one that is still being made, and goes back to the
+// table: one more frame is drawn even where the screen ends, and a review has nothing to show in
+// it then.
 func (m *model) endReview() {
 	if m.del.stop != nil {
 		m.del.stop()
@@ -238,7 +240,7 @@ func (m *model) endReview() {
 	if m.del.plan != nil {
 		m.del.plan.Close()
 	}
-	m.del = deletion{round: m.del.round + 1}
+	m.del, m.mode = deletion{round: m.del.round + 1}, modeMain
 }
 
 // reviewKey handles a key in the review.
@@ -251,7 +253,6 @@ func (m model) reviewKey(k string) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "esc", "left":
 		m.endReview()
-		m.mode = modeMain
 		return m, nil
 	}
 	// Until all of it is shown no other key does anything: one that was pressed ahead of the
@@ -283,7 +284,6 @@ func (m model) reviewKey(k string) (tea.Model, tea.Cmd) {
 		m.del.sel = max(min(m.del.sel, len(plan.Items)-1), 0)
 		if len(plan.Items) == 0 {
 			m.endReview()
-			m.mode = modeMain
 		}
 	case "backspace":
 		m.del.typed = m.del.typed[:max(len(m.del.typed)-1, 0)]

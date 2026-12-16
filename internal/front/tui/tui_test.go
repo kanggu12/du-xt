@@ -1054,3 +1054,28 @@ func TestNoHelpIsCutAt100Columns(t *testing.T) {
 		}
 	}
 }
+
+// TestTheLastFrameCanBeDrawn ends every screen by each key that can: one more frame is drawn
+// after it.
+func TestTheLastFrameCanBeDrawn(t *testing.T) {
+	for name, keys := range screens {
+		// A word of the snapshots, and no key.
+		keys = slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return k == "wait" })
+		for _, end := range []string{"q", "ctrl+c"} {
+			m, cmd := press(t, run(t, screen(t, 120, 32), keys...), end)
+			if cmd == nil {
+				t.Errorf("%s: %s does not end it", name, end)
+			}
+			if lines := strings.Count(m.View().Content, "\n") + 1; lines != 32 {
+				t.Errorf("%s, after %s: %d lines", name, end, lines)
+			}
+		}
+	}
+	// While what is marked is measured again.
+	m, _ := press(t, run(t, screen(t, 120, 32), "d"), "c")
+	if m.mode != modeReview || m.del.plan != nil {
+		t.Fatalf("mode %v", m.mode)
+	}
+	m, _ = press(t, m, "q")
+	_ = m.View()
+}
