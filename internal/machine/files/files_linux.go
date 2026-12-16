@@ -828,7 +828,7 @@ func entry(mode uint32, dev, ino, links, size, blocks uint64) tree.Entry {
 	case unix.S_IFDIR:
 		e.Folder = true
 	case unix.S_IFREG, unix.S_IFLNK:
-		e.Length = number(size)
+		e.Length, e.Link = number(size), mode&unix.S_IFMT == unix.S_IFLNK
 	}
 	// A block is 512 bytes here, whatever the filesystem uses.
 	if impossible(blocks, size) {

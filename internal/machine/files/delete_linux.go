@@ -133,15 +133,6 @@ func (t *Target) Holder() string {
 // Path is its own path, from the root and without links.
 func (t *Target) Path() string { return strings.TrimSuffix(t.Holder(), "/") + "/" + t.name }
 
-// Is reports whether it is the one that was seen before, by its inode number and when it
-// was made. What is 0 is not known, and says nothing.
-func (t *Target) Is(id tree.Identity) bool { return same(t.Entry, id) }
-
-// same is Is for an entry.
-func same(e tree.Entry, id tree.Identity) bool {
-	return (id.Ino == 0 || id.Ino == e.Ino) && (id.Born == 0 || e.Born == 0 || id.Born == e.Born)
-}
-
 // open opens it without following a link.
 func (t *Target) open(flags int) (int, error) {
 	return opening(func() (int, error) { return unix.Openat(t.in, t.name, flags|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0) })
@@ -220,9 +211,10 @@ func (t *Target) Delete(ctx context.Context, w Watcher) bool {
 	return true
 }
 
-// still reports whether an entry is the target as it was looked at.
+// still reports whether an entry is the target as it was looked at. The number of a deleted
+// file is given to the next one, so when it was made has to be the same, where that is known.
 func (t *Target) still(e tree.Entry) bool {
-	return e.File() == t.Entry.File() && e.Folder == t.Entry.Folder && t.Is(tree.Identity{Ino: e.Ino, Born: e.Born})
+	return e.File() == t.Entry.File() && e.Folder == t.Entry.Folder && e.Born == t.Entry.Born
 }
 
 // folder empties the target, which is a folder, and deletes it.

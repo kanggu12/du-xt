@@ -260,23 +260,21 @@ func anotherOneUnderTheNameStays(t *testing.T) {
 			}
 		}
 	}
-	// What it was before is told by the number and the time, where both are known.
+	// The number of a file that was deleted is given to the next one that is made.
 	tr := fstree.New(t)
 	tr.File("it", 1)
 	target := aim(t, tr.Path, "it")
 	e := target.Entry
-	for _, c := range []struct {
-		id   tree.Identity
-		want bool
-	}{
-		{tree.Identity{Ino: e.Ino, Born: e.Born}, true},
-		{tree.Identity{}, true},
-		{tree.Identity{Ino: e.Ino}, true},
-		{tree.Identity{Ino: e.Ino + 1, Born: e.Born}, false},
-		{tree.Identity{Ino: e.Ino, Born: e.Born + 1}, e.Born == 0},
+	for what, change := range map[string]func(*tree.Entry){
+		"":              func(*tree.Entry) {},
+		"the number":    func(e *tree.Entry) { e.Ino++ },
+		"the device":    func(e *tree.Entry) { e.Dev++ },
+		"when it began": func(e *tree.Entry) { e.Born++ },
+		"what it is":    func(e *tree.Entry) { e.Folder = true },
 	} {
-		if target.Is(c.id) != c.want {
-			t.Errorf("%+v is it: %v", c.id, !c.want)
+		now := e
+		if change(&now); target.still(now) != (what == "") {
+			t.Errorf("another for %q: %v", what, what != "")
 		}
 	}
 }

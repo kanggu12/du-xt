@@ -21,9 +21,6 @@ func (*Target) Close() {}
 // Path is not reached without Aim.
 func (*Target) Path() string { return "" }
 
-// Is is not reached without Aim.
-func (*Target) Is(tree.Identity) bool { return false }
-
 // Watcher is told how a deletion goes.
 type Watcher struct {
 	Gone func(path func() string, disk int64)
