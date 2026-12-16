@@ -21,7 +21,7 @@ import (
 // Stays is why one that was asked for cannot be deleted, for people.
 func Stays(it *remove.Item) string {
 	if errors.Is(it.Err, remove.ErrInUse) {
-		return i18n.T("delete.in-use", Opened(it.Programs), visible.Text(it.Where))
+		return i18n.T("delete.in-use", visible.Text(it.Where), Opened(it.Programs))
 	}
 	return Reason(it.Err, it.Where)
 }

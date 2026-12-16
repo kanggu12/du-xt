@@ -20,7 +20,7 @@ func inUse() *remove.Item {
 
 // TestWhoHasItMountedIsSaid names the containers, for people and for programs.
 func TestWhoHasItMountedIsSaid(t *testing.T) {
-	if got := Stays(inUse()); got != "postgres 907 +1, a container or a service, has it or a folder in it mounted at /inside" {
+	if got := Stays(inUse()); got != "it, or a folder in it, is mounted at /inside in a container or a service: postgres 907 +1" {
 		t.Error(got)
 	}
 	var b bytes.Buffer
