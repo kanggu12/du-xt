@@ -9,7 +9,6 @@ import (
 	"errors"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"syscall"
 	"time"
@@ -184,7 +183,7 @@ type Options struct {
 // newModel is the screen before anything is read.
 func newModel(ctx context.Context, b Backend, top string) model {
 	shown := top
-	if abs, err := filepath.Abs(top); err == nil {
+	if abs, err := mounts.Absolute(top); err == nil {
 		shown = abs
 	}
 	return model{b: b, ctx: ctx, th: NewTheme(true), width: 120, height: 32, top: top, shown: shown,

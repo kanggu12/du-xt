@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -14,6 +13,7 @@ import (
 	"github.com/kanggu12/du-xt/internal/engine/snap"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/front/report"
+	"github.com/kanggu12/du-xt/internal/machine/mounts"
 )
 
 // newSave is `duxt save`.
@@ -49,7 +49,7 @@ func newSave(s streams) *cobra.Command {
 			return err
 		}
 		o.Identity = true
-		top, err := filepath.Abs(paths[0])
+		top, err := mounts.Absolute(paths[0])
 		if err != nil {
 			return err
 		}

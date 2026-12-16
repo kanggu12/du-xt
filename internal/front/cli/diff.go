@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -17,6 +16,7 @@ import (
 	"github.com/kanggu12/du-xt/internal/engine/snap"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/front/report"
+	"github.com/kanggu12/du-xt/internal/machine/mounts"
 )
 
 // diffOptions say which two scans are compared: the files from and to, or the one saved before
@@ -111,7 +111,7 @@ func newDiff(s streams) *cobra.Command {
 // of it could.
 func (o *diffOptions) compare(ctx context.Context, s streams, f *pflag.FlagSet, paths []string, named bool) (cmp *report.Compared, whole, err error) {
 	now := time.Now()
-	top, err := filepath.Abs(paths[0])
+	top, err := mounts.Absolute(paths[0])
 	if err != nil {
 		return nil, nil, err
 	}

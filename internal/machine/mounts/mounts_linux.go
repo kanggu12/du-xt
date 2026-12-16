@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,26 +12,6 @@ import (
 
 	"golang.org/x/sys/unix"
 )
-
-// resolved is the path as the table of mounts has it, from the root and without links.
-func resolved(path string) (string, error) {
-	// The links go first: what is above one is not what is above the folder behind it.
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil || filepath.IsAbs(real) {
-		return real, err
-	}
-	// A shell that went through a link knows the folder it is in by that path.
-	in, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	// One above it can be closed to this user, as with sudo -u in a folder of root's. The
-	// path is most often without links then too.
-	if to, err := filepath.EvalSymlinks(in); err == nil {
-		in = to
-	}
-	return filepath.Join(in, real), nil
-}
 
 // Find tells which filesystem holds path.
 func Find(path string) (Disk, error) {

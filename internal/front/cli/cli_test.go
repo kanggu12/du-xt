@@ -11,6 +11,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -493,6 +494,44 @@ func TestDiffComparesWithTheSavedScan(t *testing.T) {
 	_, out, _ = call(t, tr.Path, 0, "diff", "--from", "texts.duxt", "--to", "texts.duxt")
 	if !strings.Contains(out, "Nothing in "+filepath.Join(tr.Path, "a")+" changed.") {
 		t.Errorf("%s", out)
+	}
+}
+
+// TestASavedScanIsOfTheFolderMeant saves the folder above the one that a link leads to, which is
+// not the one above the link, and one by the path of the link itself.
+func TestASavedScanIsOfTheFolderMeant(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	tr := fstree.New(t)
+	tr.File("srv/data/in/file", 1000)
+	tr.File("srv/data/in/deep/er/file", 1000)
+	tr.File("other", 1000)
+	tr.Symlink("srv/data/in", "link")
+	top, err := filepath.EvalSymlinks(tr.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ in, path, of string }{
+		{".", "link/..", "srv/data"}, {"link", "..", "srv/data"}, {".", "link", "link"}, {"link", ".", "link"}, {"srv", "../srv/./data/../data", "srv/data"},
+		// The link is above all of it, and people know the folder by it.
+		{"link/deep/er", "..", "link/deep"}, {"link/deep", "../deep/er/..", "link/deep"},
+	} {
+		out := filepath.Join(t.TempDir(), "s.duxt")
+		// A shell that went through a link has its path in PWD, and so has this.
+		in := filepath.Join(top, c.in)
+		if code, _, errOut := call(t, in, 0, "save", "-o", out, c.path); code != exitDone {
+			t.Fatalf("%s: exit %d, %s", c.path, code, errOut)
+		}
+		f, err := openScan(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.close()
+		if got := f.Header().Top; got != filepath.Join(top, c.of) {
+			t.Errorf("%s in %s: saved as %s", c.path, c.in, got)
+		}
+		if _, text, _ := call(t, in, 0, "doctor", "--json", c.path); !strings.Contains(text, strconv.Quote(filepath.Join(top, c.of))) {
+			t.Errorf("doctor %s in %s: %s", c.path, c.in, text)
+		}
 	}
 }
 

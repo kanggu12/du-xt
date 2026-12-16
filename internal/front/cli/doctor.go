@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"io/fs"
-	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -12,6 +11,7 @@ import (
 	"github.com/kanggu12/du-xt/internal/engine/snap"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/front/report"
+	"github.com/kanggu12/du-xt/internal/machine/mounts"
 )
 
 // newDoctor is `duxt doctor`.
@@ -32,7 +32,7 @@ func newDoctor(s streams) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		top, err := filepath.Abs(paths[0])
+		top, err := mounts.Absolute(paths[0])
 		if err != nil {
 			return err
 		}
