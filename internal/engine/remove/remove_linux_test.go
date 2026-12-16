@@ -155,6 +155,46 @@ func TestWhatComesBackIsCountedTogether(t *testing.T) {
 	}
 }
 
+// TestOneCanBeTakenOut drops an item from a plan: it stays, and the sum is of the others.
+func TestOneCanBeTakenOut(t *testing.T) {
+	tr := fstree.New(t)
+	tr.File("a/one", 50_000)
+	tr.Link("a/one", "b/one")
+	tr.File("a/in/file", 10)
+	tr.File("c", 20_000)
+	tr.Settle()
+	p := look(t, tr, "a", "b", "a/in", "c")
+	want := p.Items[1].Sizes.Freed.Plus(p.Items[3].Sizes.Freed)
+	all := p.Freed()
+	p.Drop(p.Items[0])
+	// What was in it goes with it, and the file that both had has a name left.
+	if len(p.Items) != 2 || p.Freed() != want || all == want {
+		t.Fatalf("%d items, %v of %v comes back, want %v", len(p.Items), p.Freed(), all, want)
+	}
+	if r := p.Delete(t.Context(), &Progress{}); !r.Whole() || len(r.Gone) != 2 {
+		t.Errorf("%+v", r)
+	}
+	if !there(filepath.Join(tr.Path, "a/in/file")) || there(filepath.Join(tr.Path, "b")) || there(filepath.Join(tr.Path, "c")) {
+		t.Error("another one went than was in the plan")
+	}
+}
+
+// TestAMadeUpPlanDeletesNothing has the path of a real folder in a plan that was never looked
+// at.
+func TestAMadeUpPlanDeletesNothing(t *testing.T) {
+	tr := fstree.New(t)
+	tr.File("a/file", 10)
+	path := filepath.Join(tr.Path, "a")
+	real := look(t, tr, "a")
+	p := MadeUp([]*Item{{Given: path, Path: path, Sizes: real.Items[0].Sizes}}, real.Disks[0].Disk, real.Disks[0].Before, time.Now())
+	if p.Freed() != real.Freed() || len(p.Going()) != 1 {
+		t.Errorf("%v comes back, want %v", p.Freed(), real.Freed())
+	}
+	if r := p.Delete(t.Context(), &Progress{}); r.Whole() || r.Items != 0 || !there(filepath.Join(path, "file")) {
+		t.Errorf("%+v", r)
+	}
+}
+
 // TestWhatTheSystemNeedsIsRefused asks for folders of the system by their paths, through links
 // and by what is above them. Nothing is deleted here: looking says it.
 func TestWhatTheSystemNeedsIsRefused(t *testing.T) {

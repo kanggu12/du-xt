@@ -284,8 +284,35 @@ func (p *Plan) diskOf(dir string, known map[string]*Disk) (*Disk, error) {
 	return d, nil
 }
 
+// Drop takes an item out of the plan, with those that are in it: they were looked at as a
+// part of it only. It stays where it is.
+func (p *Plan) Drop(it *Item) {
+	p.Items = slices.DeleteFunc(p.Items, func(other *Item) bool {
+		if other != it && (other.In == "" || other.In != it.Path) {
+			return false
+		}
+		other.close()
+		return true
+	})
+	p.sum()
+}
+
+// MadeUp is a plan to look at, as of a computer that is not there. It has nothing that could
+// be deleted.
+func MadeUp(items []*Item, d mounts.Disk, before mounts.Usage, at time.Time) *Plan {
+	p := &Plan{Items: items, Disks: []*Disk{{Disk: d, Before: before}}, At: at}
+	for _, it := range items {
+		it.target, it.disk = nil, p.Disks[0]
+	}
+	p.sum()
+	return p
+}
+
 // sum adds up what comes back on each disk.
 func (p *Plan) sum() {
+	for _, d := range p.Disks {
+		d.Freed = ledger.Bytes{}
+	}
 	// names counts those that go of each file with several.
 	names := map[tree.File]uint64{}
 	for _, it := range p.Items {
@@ -346,11 +373,16 @@ func (p *Plan) Inodes() (sum ledger.Bytes) {
 // Close lets go of what was looked at. Nothing can be deleted after it.
 func (p *Plan) Close() {
 	for _, it := range p.Items {
-		if it.target != nil {
-			it.target.Close()
-		}
-		it.target = nil
+		it.close()
 	}
+}
+
+// close lets go of what the item is about.
+func (it *Item) close() {
+	if it.target != nil {
+		it.target.Close()
+	}
+	it.target = nil
 }
 
 // Progress is how far a deletion is.
