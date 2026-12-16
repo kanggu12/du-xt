@@ -6,8 +6,12 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
+	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -161,7 +165,13 @@ type model struct {
 	helpFrom mode
 	// ticks turn the spinner.
 	ticks int
+	// left is told when the screen ends while it is suspended.
+	left chan bool
 }
+
+// whole reports whether the last scan measured all of the folder. One that failed, or never
+// ended, measured nothing whole.
+func (m model) whole() bool { return m.err == nil && m.res != nil && report.Complete(m.res) }
 
 // Options are how the screen starts.
 type Options struct {
@@ -185,12 +195,41 @@ func newModel(ctx context.Context, b Backend, top string) model {
 // showed measured all of the folder, as the exit code of a command does.
 func Run(ctx context.Context, b Backend, top string, o Options) (complete bool, err error) {
 	m := newModel(ctx, b, top)
-	m.readOnly = o.ReadOnly
+	m.readOnly, m.left = o.ReadOnly, make(chan bool, 1)
 	if o.Theme == "dark" || o.Theme == "light" {
 		m.th, m.themeFixed = NewTheme(o.Theme == "dark"), true
 	}
-	end, err := tea.NewProgram(m).Run()
+	p := tea.NewProgram(m)
+	// A terminal that is closed ends the screen in order, also where its signal was to be
+	// ignored: nobody would see the screen again.
+	closed, ended := make(chan os.Signal, 1), make(chan struct{})
+	signal.Notify(closed, syscall.SIGHUP)
+	go func() {
+		select {
+		case <-closed:
+			p.Quit()
+		case <-ended:
+		}
+	}()
+	var end tea.Model
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		end, err = p.Run()
+	}()
+	select {
+	case <-done:
+	case complete = <-m.left:
+		// The terminal is as it was already, and the shell's.
+		return complete, nil
+	}
+	signal.Stop(closed)
+	close(ended)
 	last, ok := end.(model)
+	// Asked to end by a signal, it ends as with q.
+	if errors.Is(err, tea.ErrInterrupted) {
+		err = nil
+	}
 	// Nobody saw how far it was.
 	if cut := last.cut(); ok && cut != nil {
 		return false, cut
@@ -198,8 +237,7 @@ func Run(ctx context.Context, b Backend, top string, o Options) (complete bool, 
 	if err != nil {
 		return false, err
 	}
-	// A scan that failed, or never ended, measured nothing whole.
-	return ok && last.err == nil && last.res != nil && report.Complete(last.res), nil
+	return ok && last.whole(), nil
 }
 
 // Init asks the terminal for its background, finds the disk and scans.
@@ -441,6 +479,12 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 	if k == "ctrl+c" && (m.mode != modeDelete || m.del.stopping) {
 		m.end()
 		return m, tea.Quit
+	}
+	// The shell has the terminal until fg. A deletion goes on where it is seen.
+	if k == "ctrl+z" && m.mode != modeDelete && resumable() {
+		// The word was for what is there now, and not for whenever it is seen again.
+		m.del.typed = ""
+		return m, m.suspend()
 	}
 	// Nobody sees what a key would do on a screen that is too small to show it.
 	if m.tooSmall() && k != "q" && k != "esc" && k != "ctrl+c" {

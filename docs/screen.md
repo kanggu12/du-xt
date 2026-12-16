@@ -52,6 +52,9 @@ the table. The smallest terminal it draws in has 40 columns and 12 rows.
 | <kbd>Esc</kbd> | back from the help and from what fills the disk now; while it measures, show what was measured so far, or keep the scan before | `--time-limit` |
 | <kbd>q</kbd> | quit | |
 
+<kbd>Ctrl-Z</kbd> gives the terminal back to the shell, and `fg` returns to the screen. A word typed in the question of
+a deletion is gone then, and a deletion that runs is not suspended.
+
 ## Deleting
 
 It takes three steps, and only the last one deletes.

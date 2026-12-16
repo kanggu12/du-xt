@@ -316,8 +316,8 @@ func press(t *testing.T, m model, keys ...string) (model, tea.Cmd) {
 	var cmd tea.Cmd
 	for _, k := range keys {
 		msg, err := snapshotKey(k)
-		if k == "ctrl+c" {
-			msg, err = tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}, nil
+		if letter, ctrl := strings.CutPrefix(k, "ctrl+"); ctrl {
+			msg, err = tea.KeyPressMsg{Code: rune(letter[0]), Mod: tea.ModCtrl}, nil
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -1163,5 +1163,35 @@ func TestFewColors(t *testing.T) {
 		if bar := ansi.Strip(NewTheme(dark).In(colorprofile.ANSI256).Bar(4, 4, Part{1, color.White})); bar != "■■■■" {
 			t.Errorf("%q", bar)
 		}
+	}
+}
+
+// TestCtrlZGivesTheTerminalBack suspends the screen, but not a deletion, nor where no shell could
+// bring it back.
+func TestCtrlZGivesTheTerminalBack(t *testing.T) {
+	defer func(was func() bool) { resumable = was }(resumable)
+	resumable = func() bool { return false }
+	if _, cmd := press(t, screen(t, 120, 32), "ctrl+z"); cmd != nil {
+		t.Error("nobody could bring it back")
+	}
+	resumable = func() bool { return true }
+	_, cmd := press(t, screen(t, 120, 32), "ctrl+z")
+	if cmd == nil {
+		t.Fatal("nothing happens")
+	}
+	if got := fmt.Sprintf("%T", cmd()); got != "tea.execMsg" {
+		t.Error(got)
+	}
+	// The word is for the list that is seen now.
+	m, _ := press(t, run(t, screen(t, 120, 32), "d", "c"), "y", "e", "s", "ctrl+z")
+	if m.mode != modeReview || m.del.typed != "" {
+		t.Errorf("mode %v with %q typed after Ctrl-Z", m.mode, m.del.typed)
+	}
+	m, _ = press(t, run(t, screen(t, 120, 32), "d", "c"), "y", "e", "s", "enter")
+	if m.mode != modeDelete {
+		t.Fatalf("mode %v", m.mode)
+	}
+	if _, cmd = press(t, m, "ctrl+z"); cmd != nil {
+		t.Error("a deletion is suspended")
 	}
 }
