@@ -9,6 +9,7 @@ package visible
 import (
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -16,9 +17,22 @@ import (
 // breaks and tabs too), DEL, the C1 controls, the direction overrides and
 // isolates, the characters that are not seen, and bytes that are not UTF-8. A name
 // with none comes back as it is.
-func Text(s string) string {
+func Text(s string) string { return write(s, func(r rune) bool { return unsafeRune(r) || unseen(r) }) }
+
+// Exact returns s as Text does, for a name that has to be told from all others: what looks
+// like a space and is another character is written out, and so are what only changes how the
+// one before it looks and spaces at the end. A backslash is two, so that a name that has the
+// four characters of \x20 in it is told from one with a space.
+func Exact(s string) string {
+	end := len(strings.TrimRight(s, " "))
+	return write(strings.ReplaceAll(s[:end], `\`, `\\`), func(r rune) bool { return unsafeRune(r) || unseen(r) || alike(r) }) + strings.Repeat(`\x20`, len(s)-end)
+}
+
+// write returns s with the control characters, the bytes that are not UTF-8 and the runes of
+// odd written out.
+func write(s string, odd func(r rune) bool) string {
 	// Most names have nothing to write out, so they are not copied.
-	i := firstUnsafe(s)
+	i := firstOdd(s, odd)
 	if i < 0 {
 		return s
 	}
@@ -39,7 +53,9 @@ func Text(s string) string {
 		// an escape sequence.
 		case r == utf8.RuneError && size == 1:
 			fmt.Fprintf(&b, `\x%02x`, c)
-		case unsafeRune(r), unseen(r):
+		case odd(r) && r > 0xffff:
+			fmt.Fprintf(&b, `\U%08x`, r)
+		case odd(r):
 			fmt.Fprintf(&b, `\u%04x`, r)
 		default:
 			b.WriteString(s[i : i+size])
@@ -49,8 +65,8 @@ func Text(s string) string {
 	return b.String()
 }
 
-// firstUnsafe is the index of the first byte Text has to write out, or -1.
-func firstUnsafe(s string) int {
+// firstOdd is the index of the first byte that write has to write out, or -1.
+func firstOdd(s string, odd func(r rune) bool) int {
 	for i := 0; i < len(s); {
 		c := s[i]
 		if c < 0x20 || c == 0x7f {
@@ -61,7 +77,7 @@ func firstUnsafe(s string) int {
 			continue
 		}
 		r, size := utf8.DecodeRuneInString(s[i:])
-		if (r == utf8.RuneError && size == 1) || unsafeRune(r) || unseen(r) {
+		if (r == utf8.RuneError && size == 1) || odd(r) {
 			return i
 		}
 		i += size
@@ -88,4 +104,12 @@ func unseen(r rune) bool {
 		return true
 	}
 	return false
+}
+
+// alike reports the characters that a name can be meant to have, and that nobody sees: the
+// other spaces, the two joiners, what picks another form of the character before it, and the
+// tags of flags.
+func alike(r rune) bool {
+	return r > 0x7f && unicode.Is(unicode.Zs, r) || unicode.Is(unicode.Variation_Selector, r) ||
+		r == 0x034f || r == 0x200c || r == 0x200d || (r >= 0x2061 && r <= 0x2064) || (r >= 0xe0000 && r <= 0xe007f)
 }

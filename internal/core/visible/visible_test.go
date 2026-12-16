@@ -31,13 +31,46 @@ func TestControlsAreWrittenOut(t *testing.T) {
 	}
 }
 
+// TestAnExactNameIsTheOnlyOne has names that Text shows alike, and some that nothing is to be
+// done about.
+func TestAnExactNameIsTheOnlyOne(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"notes", "notes"},
+		{"한글 이름 · déjà", "한글 이름 · déjà"},
+		{"app ", `app\x20`},
+		{" a  b  ", ` a  b\x20\x20`},
+		{`app\x20`, `app\\x20`},
+		{"\\\x1b", `\\\x1b`},
+		{"a\u00a0b\u3000c\u2003", `a\u00a0b\u3000c\u2003`},
+		{"👨\u200d👩", `👨\u200d👩`},
+		{"a\ufe0f\u034f\u2064", `a\ufe0f\u034f\u2064`},
+		{"a\U000e0020\U000e0100", `a\U000e0020\U000e0100`},
+		{"evil\u202egnp.exe\x9b", `evil\u202egnp.exe\x9b`},
+	} {
+		if got := Exact(c.in); got != c.want {
+			t.Errorf("Exact(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func FuzzExactTellsNamesApart(f *testing.F) {
+	for _, s := range [][2]string{{"app ", `app\x20`}, {"\\\x1b", `\x1b`}, {"a\u00a0", "a "}, {"\x9b", "\u009b"}, {"a\ufe0f", "a"}, {"\U000e0020", "\ue0020"}} {
+		f.Add(s[0], s[1])
+	}
+	f.Fuzz(func(t *testing.T, a, b string) {
+		if a != b && Exact(a) == Exact(b) {
+			t.Fatalf("%q and %q are both %q", a, b, Exact(a))
+		}
+	})
+}
+
 func FuzzTextLeavesNoControl(f *testing.F) {
 	for _, s := range []string{"notes", "x\x1b]52;c;aGk=\x07y", "a\x9bb", "e\u202ef"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		out := Text(s)
-		if i := firstUnsafe(out); i >= 0 {
+		if i := firstOdd(out, unsafeRune); i >= 0 {
 			t.Fatalf("%q came out as %q, with a control at %d", s, out, i)
 		}
 	})
