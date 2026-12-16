@@ -616,6 +616,11 @@ func TestSortingKeepsTheWayBack(t *testing.T) {
 	if r, _ := m.selected(); r.id != opened {
 		t.Errorf("back from %q, %q is selected", m.res.Tree.Name(opened), r.name)
 	}
+	// So is the row of the files, when they were open.
+	m = run(t, screen(t, 120, 32), "end", "up", "up", "right", "s", "left")
+	if r, _ := m.selected(); m.inFiles || !r.files {
+		t.Errorf("back from the files, %q is selected", r.name)
+	}
 }
 
 // TestOneReadOfTheDiskAtATime asks for reads of the disk while one is out,
@@ -1078,4 +1083,23 @@ func TestTheLastFrameCanBeDrawn(t *testing.T) {
 	}
 	m, _ = press(t, m, "q")
 	_ = m.View()
+}
+
+// TestAScanAgainKeepsTheSelection measures again with the row of the files selected, and with one
+// of the files, which is another row then.
+func TestAScanAgainKeepsTheSelection(t *testing.T) {
+	m := run(t, screen(t, 120, 32), "end", "up", "up", "r")
+	if r := mustSelect(t, m); !r.files {
+		t.Errorf("%q is selected, and was the row of the files", r.name)
+	}
+	m = run(t, m, "right", "down")
+	was := mustSelect(t, m).name
+	files := m.cache.files[tree.Top].list
+	m, cmd := press(t, m, "r")
+	m = step(m, cmd)
+	// The one before it is the smallest now.
+	m, _ = update(m, filesMsg{res: m.res, dir: tree.Top, list: append(slices.Clone(files[1:]), scan.LargestFile{Name: files[0].Name, Disk: 1})})
+	if r := mustSelect(t, m); r.name != was {
+		t.Errorf("%q is selected, and was %q", r.name, was)
+	}
 }

@@ -123,8 +123,10 @@ type model struct {
 	stack    []tree.ID
 	sel, off map[place]int
 	order    sortBy
-	// inFiles is set when the files right in the last of them are open, one in each row.
+	// inFiles is set when the files right in the last of them are open, one in each row. again
+	// is the file to select when their list is there, after another scan.
 	inFiles bool
+	again   string
 	// readOnly takes the keys away that delete. marks are the entries to be deleted, del
 	// is the review of them and what came of it, and gone what was deleted since the scan.
 	readOnly bool
@@ -351,7 +353,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.scan != m.scans {
 			return m, nil
 		}
-		open, selected := m.way()
+		open, last := m.way()
 		inFiles, file := m.inFiles, m.sel[place{m.dir(), true}]
 		m.scanning, m.res, m.err, m.started = false, msg.r, msg.err, m.began
 		// What was deleted is not in it any more.
@@ -362,11 +364,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A new tree has new folders: the places in the old one mean nothing,
 		// and the names still do.
 		m.stack, m.sel, m.off, m.inFiles = []tree.ID{tree.Top}, map[place]int{}, map[place]int{}, false
-		m.follow(open, selected)
+		m.follow(open, last)
 		if inFiles && len(m.stack) == len(open)+1 {
-			// The files are read again after this, and the row stays.
+			// The files are read again after this. Then the same one is selected, or the row
+			// that it was in when it is gone.
 			m.openFiles()
-			m.sel[m.at()] = file
+			m.sel[m.at()], m.again = file, last.name
 		}
 		m.refreshMarks()
 	case diskMsg:
@@ -403,7 +406,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cache.files[msg.dir] = &msg
 			delete(m.cache.listed, msg.dir)
 			if m.inFiles && msg.dir == m.dir() {
-				m.move(0, len(m.rows()))
+				rows := m.rows()
+				if i := slices.IndexFunc(rows, func(r row) bool { return r.name == m.again }); i >= 0 {
+					m.sel[m.at()] = i
+				}
+				m.again = ""
+				m.move(0, len(rows))
 			}
 		}
 	case tickMsg:
@@ -538,9 +546,14 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.order = (m.order + 1) % 3
-		m.sel[m.at()], m.off[m.at()] = 0, 0
+		// The rows that were selected are others now, in every folder.
+		clear(m.sel)
+		clear(m.off)
 		// Each folder above keeps the one opened from it selected, wherever
-		// the new order puts it.
+		// the new order puts it, and the open one the row of its files.
+		if m.inFiles {
+			m.openFiles()
+		}
 		for i, id := range m.stack[:len(m.stack)-1] {
 			for j, r := range m.rowsOf(id) {
 				if !r.files && r.id == m.stack[i+1] {
@@ -586,23 +599,21 @@ func (m model) leave() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// way is the names of the folders open, from the top, and of the selected one, or "".
-func (m model) way() (open []string, selected string) {
+// way is the names of the folders open, from the top, and the selected row.
+func (m model) way() (open []string, last row) {
 	if m.res == nil || len(m.stack) == 0 {
-		return nil, ""
+		return nil, row{}
 	}
 	for _, id := range m.stack[1:] {
 		open = append(open, string(m.res.Tree.Name(id)))
 	}
-	if r, ok := m.selected(); ok && !r.files && !r.file {
-		selected = r.name
-	}
-	return open, selected
+	last, _ = m.selected()
+	return open, last
 }
 
 // follow opens the folders of a way again in a new tree, as far as they are still there,
-// and selects the one that was selected.
-func (m *model) follow(open []string, selected string) {
+// and selects the row that was selected.
+func (m *model) follow(open []string, last row) {
 	// find selects a folder by its name in the one that is open.
 	find := func(name string) (row, bool) {
 		rows := m.rows()
@@ -620,7 +631,12 @@ func (m *model) follow(open []string, selected string) {
 		}
 		m.stack = append(m.stack, r.id)
 	}
-	find(selected)
+	switch i := m.filesRow(); {
+	case last.files && i >= 0:
+		m.sel[m.at()] = i
+	case !last.files && !last.file:
+		find(last.name)
+	}
 }
 
 // end stops what runs.
@@ -645,9 +661,14 @@ func (m model) at() place { return place{m.dir(), m.inFiles} }
 // openFiles opens the files right in the open folder, and selects their row in it, for the
 // way back.
 func (m *model) openFiles() {
-	if i := slices.IndexFunc(m.rowsOf(m.dir()), func(r row) bool { return r.files }); i >= 0 {
+	if i := m.filesRow(); i >= 0 {
 		m.sel[place{m.dir(), false}], m.inFiles = i, true
 	}
+}
+
+// filesRow is where the row of the files is in the open folder, or -1.
+func (m model) filesRow() int {
+	return slices.IndexFunc(m.rowsOf(m.dir()), func(r row) bool { return r.files })
 }
 
 // dir is the folder open.
