@@ -231,12 +231,17 @@ func TestWhatTheSystemNeedsIsRefused(t *testing.T) {
 		filepath.Join(tr.Path, "nothing"):     fs.ErrNotExist,
 		filepath.Join(tr.Path, "home/me/no/"): fs.ErrNotExist,
 	} {
-		p, err := Look(t.Context(), []string{path}, Options{}, &scan.Progress{})
+		read := &scan.Progress{}
+		p, err := Look(t.Context(), []string{path}, Options{}, read)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if it := p.Items[0]; !errors.Is(it.Err, want) || it.Goes() || len(p.Going()) != 0 || len(p.Staying()) != 1 {
 			t.Errorf("%s: %v, want %v", path, it.Err, want)
+		}
+		// None of them has to be read for it, also the folders above those needed.
+		if n := read.Inodes.Load(); n > 0 {
+			t.Errorf("%s: %d files and folders were read", path, n)
 		}
 		p.Close()
 	}
