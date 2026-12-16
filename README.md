@@ -79,7 +79,7 @@ With Go, `go install github.com/kanggu12/du-xt/cmd/duxt@latest` builds duxt from
 - **What is large.** The folders by size, the same bytes as GNU du, and the space that deleting one gives back. When
   part of a folder could not be read, its size has `≥` in front.
 - **Deletes what you have looked at.** Mark folders and files on the screen, or name them to `duxt delete`. It measures
-  them again, shows what goes, what comes back and which programs have files in it open, and deletes when you type `yes`.
+  them again, shows what goes, what comes back and which programs use them, and deletes when you type `yes`.
   A folder that the system needs, or with another disk mounted in it, stays.
 - **What changed, to the byte.** `duxt save` and `duxt diff` compare two scans, with the folders made, deleted or moved.
 - **For scripts.** du's lines and options, JSON, CSV and Prometheus, and exit codes that tell "over the limit" from

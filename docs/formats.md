@@ -189,20 +189,26 @@ is `null` when the part that was not read decides.
     {
       "given": "node_modules", "path": "/srv/app/node_modules", "kind": "folder",
       "disk": {…}, "apparent": {…}, "freed": {…}, "inodes": {…},
-      "written": "2026-09-12T08:14:00+02:00", "unread": 0,
+      "written": "2026-09-12T08:14:00+02:00", "unread": 0, "fixed": 0,
       "programs": [{"pid": 2481, "name": "java", "files": 1}]
     },
-    {"given": "node_modules/a", "path": "/srv/app/node_modules/a", "in": "/srv/app/node_modules"},
-    {"given": "/usr", "path": "/usr", "error": "the system needs it"}
+    {"given": "node_modules/a", "path": "/srv/app/node_modules/a", "in": "/srv/app/node_modules"}
   ],
   "freed": {…},
-  "disks": [{"mount": "/srv", "freed": {…}, "free": {"before": 19327352832, "after": 20615843021}}],
+  "disks": [{"mount": "/srv", "freed": {…}, "at_most": false, "free": {"before": 19327352832, "after": 20615843021}}],
   "deleted": {
     "inodes": 48210, "disk": 1288490189, "seconds": 0.84, "stopped": false,
-    "left": [{"path": "/srv/app/node_modules/b", "error": "permission denied"}], "left_more": 0,
+    "left": [], "left_more": 0,
     "held": [{"path": "/srv/app/node_modules/log", "disk": 4096, "by": [{"pid": 2481, "name": "java", "files": 1}]}]
   }
 }
+```
+
+With a path that is refused, as `/usr`, nothing is deleted: `complete` is `false`, `deleted` is `null`, and the item has
+the reason:
+
+```json
+{"given": "/usr", "path": "/usr", "error": "the system needs it"}
 ```
 
 | Field | What it is |
@@ -211,13 +217,14 @@ is `null` when the part that was not read decides.
 | `kind` | `folder`, `file` or `link` |
 | `written` | when anything in it was last written to; left out where that is not known |
 | `unread` | how many folders in it could not be read; they stay, unless they are empty |
-| `programs` | the programs with files open in it |
+| `fixed` | how many files and folders in it this user cannot delete; `fixed_at` is the path of the first |
+| `programs` | the programs with files open in it, or that run from it; one with `pid` 0 is a disk such as `loop0` whose content is a file in it |
 | `in` | the other one given that this one is in, and goes with |
 | `error` | why it cannot be deleted; `where` is the place in it that is the reason, as a mount |
 | `freed` | the space that comes back, all taken together |
-| `disks` | the same for each filesystem, with the space free before and after |
-| `deleted` | how it went, or `null` when nothing was deleted: with `--dry-run`, or with one that cannot be |
-| `left`, `left_more` | what could not be deleted, up to 10,000, and how many more |
+| `disks` | the same for each filesystem, with the space free before and after; `at_most` is `true` where less can come back |
+| `deleted` | how it went, or `null` when nothing was deleted: with `--dry-run`, or when something cannot be |
+| `left`, `left_more` | what could not be deleted all the same, each with its `error`, up to 10,000, and how many more |
 | `held` | the deleted files that programs hold open, the largest first |
 
 ## duxt doctor

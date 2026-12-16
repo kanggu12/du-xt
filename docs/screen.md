@@ -60,20 +60,21 @@ It takes three steps, and only the last one deletes.
    with <kbd>→</kbd> and mark it there. Marks stay while you go through other folders, sort or measure again. A folder
    with a marked one in it has a `•`, and what is in a marked folder has a gray `✗`.
 2. **Look.** <kbd>c</kbd> measures everything that is marked again and lists it: its size, what comes back, when it was
-   last written to, and the programs that have files in it open. What cannot be deleted is in the list with the reason,
-   and stays. <kbd>d</kbd> takes an entry out of the list, and <kbd>Esc</kbd> goes back.
-3. **Type `yes`,** and press <kbd>Enter</kbd>. <kbd>Esc</kbd> stops the deletion; what was deleted until then stays
-   deleted.
+   last written to, and the programs that use it. What cannot be deleted is in the list as one that stays; select it to
+   see why. <kbd>d</kbd> takes an entry out of the list, and <kbd>Esc</kbd> goes back.
+3. **Type `yes`,** in small letters, and press <kbd>Enter</kbd>. <kbd>Esc</kbd> or <kbd>q</kbd> stops the deletion; what
+   was deleted until then stays deleted.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/delete-dark.png">
-    <img alt="The page that shows what is to be deleted, on the made-up /srv: 2 entries to delete. /srv/backup/monthly takes 22.0G and was last written to 40 days ago, /srv/docker stays, and /srv/www takes 4.2G, was written to 10 minutes ago and is open in java 2481. 26.2G comes back on /srv, which has 18.0G free now. On the right the selected folder www, measured now, with the program that has a file in it open. Under them the question to type yes to delete 18,453 files and folders for good, with the letters y and e typed." src="assets/delete-light.png">
+    <img alt="The page that shows what is to be deleted, on the made-up /srv: 2 entries to delete and 1 that stays. /srv/backup/monthly takes 22.0G and was last written to 40 days ago, /srv/docker stays, and /srv/www takes 4.2G, was written to 10 minutes ago and is in use by java 2481. /srv has 18.0G free now, and 26.2G comes back. On the right the selected folder www, measured now, with the program that uses it. Under them the question to type yes to delete 18,453 files and folders for good, with the letters y and e typed." src="assets/delete-light.png">
   </picture>
 </p>
 
-After it the screen says what is gone, how much is free, what could not be deleted and why, and which deleted files
-programs still hold open. Then the folders are measured again, while the table stays.
+After it the screen says what is gone, how much is free, which deleted files programs still hold open, and what could
+not be deleted and why. <kbd>↑</kbd> <kbd>↓</kbd> go through it where it is longer than the screen. Then the folders are
+measured again, while the table stays.
 
 What it deletes and refuses is what [`duxt delete`](commands.md#duxt-delete) does. `--read-only` opens a screen
 without these keys.

@@ -23,5 +23,5 @@ duxt may run as root on folders that other users can write to. Report any of the
 - a file that makes a size too small while duxt reports it as exact.
 
 duxt only reads the files it measures, and makes no network connection. Nothing but `duxt delete` and the key `c` of the
-screen deletes, and `duxt browse --read-only` is without that. [Internals](../docs/internals.md#deleting) has what keeps
-a deletion in its folder.
+screen deletes, and `duxt browse --read-only` is without that key. [Internals](../docs/internals.md#deleting) has what
+keeps a deletion in its folder.

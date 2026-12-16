@@ -326,7 +326,7 @@ For programs: [`--json`](formats.md#duxt-check).
 $ duxt delete node_modules /srv/old/logs /usr
 DISK  FREED   ITEMS  LAST WRITTEN   NAME
 1.2G   1.2G  48,210  96 days ago    /srv/app/node_modules/
-410M   4.0K       7  2 minutes ago  /srv/old/logs/ (open in java 2481)
+410M   4.0K       7  2 minutes ago  /srv/old/logs/ (in use by java 2481)
 
 Cannot be deleted:
   /usr: the system needs it
@@ -339,36 +339,45 @@ Type yes to delete 48,217 files and folders for good:
 | Column | What it is |
 |:---|:---|
 | DISK | the space it takes on the disk |
-| FREED | the space that comes back when this one is deleted alone; less than DISK where files have [another name](full-disk.md#what-deleting-gives-back) that stays |
+| FREED | the space that comes back when this one is deleted alone; less than DISK where files have [another name](full-disk.md#what-deleting-gives-back) that stays, and with `≤` where something in it cannot be deleted |
 | ITEMS | the number of files and folders, itself included |
 | LAST WRITTEN | when anything in it was last written to, made or deleted |
-| NAME | the path from the root, without links; a program that has files in it open is named behind it |
+| NAME | the path from the root, without links and never cut; a program that has files in it open, or runs from it, is named behind it |
 
 The sum under the table counts all of them together: a file with one name in each of two folders gives its space back
-when both go.
+when both go. It says "up to" where less can come back: when something in a folder stays, and on Btrfs, XFS, ZFS,
+bcachefs and OCFS2, where files can share their space with a copy or a snapshot.
+
+Files and folders that you cannot delete, as they are locked with `chattr +i` or in a folder you may not write to, are
+counted under the table, with the path of the first.
 
 **Nothing is deleted before the word.** Any other answer, Ctrl-C, and what was typed before the question delete
 nothing. Ctrl-C while it deletes stops it, and what was deleted until then stays deleted.
 
-**Only what was shown is deleted.** Each path is looked up once, and its folder is kept open from then on. If something
-else has the name by the time you answer, it stays. Links are deleted and never followed, neither the ones given nor
-those in a folder.
+**Only the entries that were shown are deleted.** Each path is looked up once, and its folder is kept open from then on.
+If something else has the name by the time you answer, it stays. A folder goes with all that is in it by then, also what
+was made in it after the list was shown.
+
+**Links are deleted and never followed,** neither the ones given nor those in a folder. Only a link on the way to a path
+is, as everywhere: with `current` a link to `v2`, `current/cache` is `v2/cache`, and that is the path in the list.
 
 **What is refused:**
 
 - folders that the system needs, such as `/usr`, `/etc`, `/home` or `/var/lib`, also by way of a link, and what has one
-  in it. In WSL those of Windows are among them, such as `/mnt/c/Users` and each user's folder in it. What is in them can
-  be deleted;
+  in it. In WSL those of Windows are among them, such as `/mnt/c/Users` and each user's folder in it. What is in them
+  can be deleted;
 - your home folder, with `sudo` too;
-- a folder with another filesystem, a bind mount or a Btrfs subvolume in it, as a whole;
+- a folder with another filesystem, a bind mount or a Btrfs subvolume in it, as a whole, and one that a bind mount shows
+  at another place;
+- what is locked with `chattr +i` or `+a`, and what is in a folder you may not write to;
 - `.`, `..` and `/`. There is no default: `duxt delete` alone is an error.
 
 | Option | What it does |
 |:---|:---|
 | `-n`, `--dry-run` | show what would be deleted, and delete nothing |
-| `--yes` | do not ask. When one of the paths cannot be deleted, none is |
+| `--yes` | do not ask. Nothing is deleted then unless all of it can be, as nobody reads the list first |
 | `--json` | [write JSON](formats.md#duxt-delete); with `--yes` or `--dry-run` |
-| `--errors` | list everything that could not be deleted, and not the first five |
+| `--errors` | after deleting, list everything that could not be, and not the first five |
 
 Without a terminal it does not ask, and needs `--yes` or `--dry-run`.
 

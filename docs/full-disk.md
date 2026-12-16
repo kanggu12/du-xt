@@ -119,7 +119,7 @@ a FREED column where that is so, and the screen says it under "if deleted".
 $ duxt delete /srv/backup/monthly /srv/www/logs
  DISK  FREED  ITEMS  LAST WRITTEN    NAME
 22.0G  22.0G      9  40 days ago     /srv/backup/monthly/
- 2.8G   2.8G      7  10 minutes ago  /srv/www/logs/ (open in java 2481)
+ 2.8G   2.8G      7  10 minutes ago  /srv/www/logs/ (in use by java 2481)
 
 /srv: 18.0G of 322G free, and 24.8G comes back.
 
@@ -127,9 +127,9 @@ Type yes to delete 16 files and folders for good:
 ```
 
 The list has what helps to decide. FREED counts what comes back, also for files with a second name elsewhere. LAST
-WRITTEN says whether something still uses the folder, and a program that has files in it open is named: its space comes
-back only when the program closes them, so a log is better rotated or emptied than deleted. `-n` shows the list and
-ends there.
+WRITTEN says when something last wrote to the folder; what only reads it does not show there. A program that has files
+in it open, or runs from it, is named: the space comes back only when the program closes them, so a log is better
+rotated or emptied than deleted. `-n` shows the list and ends there.
 
 On [the screen](screen.md#deleting), <kbd>d</kbd> marks folders and files as you find them, and <kbd>c</kbd> shows the
 same list. [Commands](commands.md#duxt-delete) has what is refused, and the options.

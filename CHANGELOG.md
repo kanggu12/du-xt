@@ -10,14 +10,21 @@ Deletes what fills the disk: from the screen or with `duxt delete`, after it has
 
 ### Added
 
-- `duxt delete PATH ...` measures folders and files, shows what goes, what comes back, when they were last written to and
-  which programs have files in them open, and deletes them when you type `yes`. `--dry-run` only shows it, `--yes` does
-  not ask, and `--json` is for programs.
+- `duxt delete PATH ...` measures folders and files, shows what goes, what comes back, when they were last written to
+  and which programs use them, and deletes them when you type `yes`. `--dry-run` only shows it, `--yes` does not ask,
+  and `--json` is for programs.
 - The same on the screen: `d` marks folders and files, and `c` shows what is marked and deletes it after a `yes`.
   `duxt browse --read-only` is without these keys.
-- Folders that the system needs, your home folder, and folders with another filesystem mounted in them are refused. Only
-  what was shown is deleted: never through a link, never on another disk, and not what took a name in the meantime.
+- Folders that the system needs, your home folder, and folders with another filesystem mounted in them are refused.
+  Nothing is deleted through a link, on another disk, or under a name that something else took in the meantime. A folder
+  goes with all that is in it by then.
+- What cannot be deleted is told before the question: files locked with `chattr +i`, and folders you may not write to.
 - The row of the files of a folder opens on the screen, with up to 1,000 of them, the largest first.
+
+### Changed
+
+- Characters in a name that nobody sees, such as a space of no width, are written out, as `\u200b`. Two names that
+  differ in one looked the same.
 
 ## [0.2.2] - 2026-12-15
 

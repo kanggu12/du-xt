@@ -275,12 +275,17 @@ unexplained, and nothing counts twice.
 `remove.Look` makes a plan, and only what is in a plan can be deleted. For each path it opens the folder that has it,
 keeps that folder open, and remembers which file or folder has the name: its device, its inode number and when it was
 made. All of them are measured by one scan, so a file with names in several of them gives its space back once. It looks
-for what other mounts and subvolumes are in them, and for the programs that have their files open. The screen and
-`duxt delete` show the same plan.
+for what other mounts and subvolumes are in them, for files and folders that cannot be deleted, and for the programs
+that have their files open or run from them. The screen and `duxt delete` show the same plan.
 
 Some paths are refused at once: the root, the folders a system has on every machine, those of Windows in WSL, and the
-home folder of whoever runs it, or asked for it with `sudo`. They are compared by device and inode number, so another name or a link to one is
-refused as well, and so is every folder that one of them is in.
+home folder of whoever runs it, or asked for it with `sudo`. They are compared by device and inode number, so another
+name or a link to one is refused as well. A folder with one of them in it is refused too: the table of mounts tells of
+those that a bind mount shows elsewhere, and the scan looks out for all of them by number. A path has to lead to the
+open folder from the root as well, so that what people see there is what would go.
+
+The screen follows no link below its own folder. A path that it found through a folder is refused when a link is in the
+place of that folder by now.
 
 `files.Target` deletes one entry, and goes only down:
 
@@ -291,18 +296,20 @@ refused as well, and so is every folder that one of them is in.
 - Up to 64 folders of the way down stay open. When one that was closed is needed again, it is found from the target down,
   by the names that led to it, and has to be the same folder. The way never goes up by `..`: while folders are being
   moved, what is above one can be a folder of somebody else.
-- The last call deletes the target's own name, as an empty folder, which the kernel refuses when something is in it.
+- The last call deletes the target's own name, as an empty folder, which the kernel refuses when something is in it. The
+  name is compared with the open folder right before, so one that was moved meanwhile is told as moved, and an empty one
+  that took its name stays.
 
 The kernel holds the same line, in case a check is wrong. From Linux 5.6 on, folders are opened with `openat2` and told
 to stay beneath the open one, with no links and no mounts. From Linux 5.13 on, the thread that empties the folder gives
-up the right to delete anywhere else on the system, with Landlock, for as long as it lives. `duxt doctor` is not needed
-for either: without them the checks above are what there is.
+up the right to delete anywhere else on the system, with Landlock, for as long as it lives. On an older kernel the
+checks above are what there is.
 
 Where a filesystem lists names while others are deleted, some can be missing from the list. A folder that is not empty
 at its end is read again, up to five times, and then told as one that something still writes to.
 
 The disk's free space is read before and after. Files that were deleted and are still open in a program are looked up in
-`/proc`, as their space is not free yet.
+`/proc`, with those that programs run from, as their space is not free yet.
 
 ## The screen
 
@@ -333,11 +340,11 @@ their permissions changed, and the growth of every folder is compared with the r
 Each case lists the faults it has to notice, such as a linked file counted twice, a mount crossed, or a name cut at a
 line break. The reference can make each of these mistakes, and the suite fails when a case does not notice one it lists.
 
-The tests of deleting are left out of `make check`. They have the build tag `throwaway`, refuse to run outside of a
-container or a CI machine, and `make throwaway` runs them on a copy of the sources in a container that has no folder of
-the machine. They delete beside a list of files that have to stay, with folders moved, replaced by links and filled
-meanwhile, with mounts, subvolumes and closed folders in them, and each once with what the kernel refuses and once with
-duxt's own checks alone.
+The tests of deleting are left out of `make check`. They have the build tag `throwaway` and refuse to run outside of a
+container or one of GitHub's own CI machines. `make throwaway` runs them on a copy of the sources in a container that
+has no folder of the machine. They delete beside a list of files that have to stay, with folders moved, replaced by
+links and filled meanwhile, with mounts, subvolumes, locked files and closed folders in them, and each once with what
+the kernel refuses and once with duxt's own checks alone. The tests with a subvolume need a Btrfs disk, and run in CI only.
 
 For `duxt now`, a tmpfs in a mount namespace of its own, which nothing else writes to, is watched while files are
 written, held after they are deleted, made, moved into place, written again, and written through an overlay mounted on
