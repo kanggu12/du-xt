@@ -1,0 +1,242 @@
+// Package hsm asks IBM Storage Scale, once called GPFS, where the files of a folder are when
+// IBM Storage Archive keeps them on tape: on the disk alone, on both, or on tape alone. It
+// runs the programs that come with them, and writes a policy for the last step, which only
+// an administrator can take.
+package hsm
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"maps"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+// State is where a file is.
+type State int
+
+const (
+	// Unknown is a file that mmlsattr told nothing of.
+	Unknown State = iota
+	// Resident is on the disk alone.
+	Resident
+	// Premigrated is on the disk and on tape. Its space on the disk can be given back
+	// without a copy.
+	Premigrated
+	// Migrated is on tape alone, with a stub of no blocks on the disk. Reading it waits
+	// for the tape.
+	Migrated
+)
+
+// Where the programs are when they are not in PATH: sudo leaves that folder out of it.
+const (
+	mmlsattrAt = "/usr/lpp/mmfs/bin/mmlsattr"
+	eeadmAt    = "/opt/ibm/ltfsee/bin/eeadm"
+)
+
+// Mmlsattr is the path of mmlsattr, or empty where there is none.
+func Mmlsattr() string { return program("mmlsattr", mmlsattrAt) }
+
+// Eeadm is the path of eeadm, or empty where there is none.
+func Eeadm() string { return program("eeadm", eeadmAt) }
+
+// program finds a program in PATH, or where it is installed.
+func program(name, at string) string {
+	if path, err := exec.LookPath(name); err == nil {
+		return path
+	}
+	if st, err := os.Stat(at); err == nil && st.Mode().IsRegular() && st.Mode()&0o111 != 0 {
+		return at
+	}
+	return ""
+}
+
+// Sample is up to n files below a folder: those right in a folder first, then those in the
+// folders inside it. Links are left out, as mmlsattr would tell of what they lead to, and
+// names with a line break in them, which its lines cannot tell apart. A folder that cannot
+// be read is passed over.
+func Sample(ctx context.Context, dir string, n int) []string {
+	var files []string
+	var walk func(dir string)
+	walk = func(dir string) {
+		f, err := os.Open(dir)
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		var below []string
+		// In parts, as a folder can have millions of names and only a few are needed.
+		for len(files) < n && ctx.Err() == nil {
+			entries, err := f.ReadDir(256)
+			for _, e := range entries {
+				path := dir + "/" + e.Name()
+				switch {
+				case len(files) == n, strings.Contains(e.Name(), "\n"):
+				case e.Type().IsRegular():
+					files = append(files, path)
+				case e.IsDir():
+					below = append(below, path)
+				}
+			}
+			if err != nil {
+				break
+			}
+		}
+		for _, d := range below {
+			if len(files) == n || ctx.Err() != nil {
+				return
+			}
+			walk(d)
+		}
+	}
+	walk(strings.TrimSuffix(dir, "/"))
+	return files
+}
+
+// most is how many files one run of mmlsattr is given, and how long their names are at most
+// together: far below what Linux takes for the arguments of a program.
+const (
+	most      = 1000
+	mostBytes = 512 << 10
+)
+
+// States asks mmlsattr where each file is. A file that it tells nothing of is not in the
+// map. complaint is the first line it wrote about a file it could not read.
+func States(ctx context.Context, mmlsattr string, files []string) (states map[string]State, complaint string, err error) {
+	states = map[string]State{}
+	for len(files) > 0 && ctx.Err() == nil {
+		n, size := 0, 0
+		for n < len(files) && n < most && size+len(files[n]) < mostBytes {
+			size += len(files[n]) + 1
+			n++
+		}
+		// A name longer than all others together still goes, alone.
+		n = max(n, 1)
+		var out, errs bytes.Buffer
+		// The paths are whole, so none of them starts with a dash.
+		cmd := exec.CommandContext(ctx, mmlsattr, append([]string{"-L"}, files[:n]...)...)
+		cmd.Stdout, cmd.Stderr = &out, &errs
+		// A program that it started could hold on to the output after it was stopped.
+		cmd.WaitDelay = time.Second
+		runErr := cmd.Run()
+		maps.Copy(states, parse(&out))
+		if complaint == "" {
+			complaint, _, _ = strings.Cut(strings.TrimSpace(errs.String()), "\n")
+		}
+		// It ends with an error when one of the files could not be read, and tells of the others.
+		var exit *exec.ExitError
+		if runErr != nil && !errors.As(runErr, &exit) {
+			return states, complaint, runErr
+		}
+		files = files[n:]
+	}
+	return states, complaint, ctx.Err()
+}
+
+// parse reads what mmlsattr -L writes: a block for each file, which starts with its name.
+//
+//	file name:            /gpfs/a/data.bin
+//	metadata replication: 1 max 2
+//	...
+//	Windows attributes:   ARCHIVE OFFLINE
+//
+// Versions of Storage Scale before 5.1 call the last line Misc attributes. The states are told
+// by words that IBM Storage Archive puts there: PREMIGRATED for a file on both, and MIGRATED or
+// OFFLINE for one on tape alone, which version 1.3.4.2 writes as OFFLINE.
+func parse(r io.Reader) map[string]State {
+	states := map[string]State{}
+	s := bufio.NewScanner(r)
+	s.Buffer(nil, 1<<20)
+	name := ""
+	for s.Scan() {
+		label, value, ok := strings.Cut(s.Text(), ":")
+		if !ok {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		switch strings.ToLower(strings.TrimSpace(label)) {
+		case "file name":
+			name = value
+		case "misc attributes", "windows attributes":
+			if name == "" {
+				continue
+			}
+			words := strings.ToUpper(value)
+			switch {
+			// Before MIGRATED, which is part of it.
+			case strings.Contains(words, "PREMIGRATED"):
+				states[name] = Premigrated
+			case strings.Contains(words, "MIGRATED"), strings.Contains(words, "OFFLINE"):
+				states[name] = Migrated
+			default:
+				states[name] = Resident
+			}
+			name = ""
+		}
+	}
+	return states
+}
+
+// ErrNoEeadm is for asking about the tasks of Storage Archive where there is no eeadm, and
+// no command was given in its place.
+var ErrNoEeadm = errors.New("no eeadm here")
+
+// Tasks are the tasks of Storage Archive that run: what it copies to tape or back.
+type Tasks struct {
+	// Running is how many there are, and IDs the first few of their numbers.
+	Running int
+	IDs     []string
+}
+
+// TaskList runs eeadm task list, or a command given in its place, such as one that asks
+// another computer over ssh. The command is run by sh.
+func TaskList(ctx context.Context, command string) (Tasks, error) {
+	var cmd *exec.Cmd
+	switch {
+	case command != "":
+		cmd = exec.CommandContext(ctx, "/bin/sh", "-c", command)
+	case Eeadm() != "":
+		cmd = exec.CommandContext(ctx, Eeadm(), "task", "list")
+	default:
+		return Tasks{}, ErrNoEeadm
+	}
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	if err != nil && len(out) == 0 {
+		if ctx.Err() != nil {
+			return Tasks{}, ctx.Err()
+		}
+		return Tasks{}, err
+	}
+	return parseTasks(out), nil
+}
+
+// shownIDs is how many numbers of running tasks are kept.
+const shownIDs = 3
+
+// parseTasks reads the table that eeadm task list writes: a line of heads, then a task on each
+// line with its number first. A task that runs says "running" in a column of its own.
+func parseTasks(out []byte) Tasks {
+	var t Tasks
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	for _, line := range lines[1:] {
+		fields := strings.Fields(line)
+		running := false
+		for _, f := range fields[min(1, len(fields)):] {
+			running = running || strings.EqualFold(f, "running")
+		}
+		if !running {
+			continue
+		}
+		t.Running++
+		if len(t.IDs) < shownIDs {
+			t.IDs = append(t.IDs, fields[0])
+		}
+	}
+	return t
+}
