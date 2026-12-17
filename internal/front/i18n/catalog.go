@@ -300,6 +300,7 @@ var en = map[string]string{
 
 	// Below the table.
 	"table.more":       "... and %s more, %s",
+	"table.more-moved": "... and %s more, which moved within the rows above",
 	"table.at-least":   "≥ means at least: part of it was not read.",
 	"table.impossible": "≥ means at least: a file says it takes more space than any disk has, and is left out.",
 	"table.too-large":  "≥ means at least: the sum is too large for a number.",
@@ -617,6 +618,7 @@ var ko = map[string]string{
 	"time.years":   "%d년",
 
 	"table.more":       "... 외 %s개, %s",
+	"table.more-moved": "... 외 %s개(위 줄 안에서 옮겨짐)",
 	"table.at-least":   "≥는 최소값입니다. 읽지 못한 부분이 있습니다.",
 	"table.impossible": "≥는 최소값입니다. 어떤 디스크보다 크다고 하는 파일이 있어, 그 파일은 뺐습니다.",
 	"table.too-large":  "≥는 최소값입니다. 합계가 숫자로 나타낼 수 있는 범위를 넘습니다.",

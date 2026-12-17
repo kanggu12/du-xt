@@ -295,6 +295,21 @@ func TestDiffNamesAMoveThatARowDoesNotEndAt(t *testing.T) {
 	}
 }
 
+// TestDiffTellsLeftOutMovesAsMoved moves two folders from one folder to another: when only
+// those are left out, they have no size of their own to tell.
+func TestDiffTellsLeftOutMovesAsMoved(t *testing.T) {
+	c := compared()
+	c.Changes = []snap.Change{
+		{Path: []byte("c/p"), Before: disk(104), After: disk(4), Was: true, Is: true},
+		{Path: []byte("c/q"), Before: disk(4), After: disk(104), Was: true, Is: true},
+		{Path: []byte("c/q/x"), Before: disk(50), After: disk(50), Was: true, Is: true, From: []byte("c/p/x")},
+		{Path: []byte("c/q/y"), Before: disk(50), After: disk(50), Was: true, Is: true, From: []byte("c/p/y")},
+	}
+	if got := diffTable(c, 2); !strings.Contains(got, "\n... and 2 more, which moved within the rows above\n") {
+		t.Errorf("%s", got)
+	}
+}
+
 // TestDiffSaysWhyANewerScanWasPassedOver has a newer saved scan that was stopped, or damaged.
 func TestDiffSaysWhyANewerScanWasPassedOver(t *testing.T) {
 	c := compared()

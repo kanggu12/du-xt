@@ -94,14 +94,21 @@ func (t DiffTable) Add(c *Compared) {
 		// The two sizes of all of them, as one folder. A folder that moved into another
 		// row is in that row's sizes already.
 		var sum snap.Change
+		moved := 0
 		for _, i := range rest {
 			if k.within(i) {
+				moved++
 				continue
 			}
 			sum.Before.Disk = sum.Before.Disk.Plus(c.Changes[i].Before.Disk)
 			sum.After.Disk = sum.After.Disk.Plus(c.Changes[i].After.Disk)
 		}
-		fmt.Fprintln(t.W, i18n.T("table.more", Count(int64(len(rest))), changed(sum)))
+		// When they all are, they are told as moved: no size of 0 next to them.
+		if moved == len(rest) {
+			fmt.Fprintln(t.W, i18n.T("table.more-moved", Count(int64(len(rest)))))
+		} else {
+			fmt.Fprintln(t.W, i18n.T("table.more", Count(int64(len(rest))), changed(sum)))
+		}
 	}
 	t.notes(c)
 }
