@@ -18,3 +18,6 @@ func (Disk) Usage() (Usage, error) { return Usage{}, errors.ErrUnsupported }
 
 // Repeated does not know.
 func Repeated(string) (twice, loop bool) { return false, true }
+
+// Archive is false.
+func Archive(string) bool { return false }

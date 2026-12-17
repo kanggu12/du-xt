@@ -251,3 +251,12 @@ func TestAPlaceIsTheSameByEachWay(t *testing.T) {
 		t.Errorf("on no mount: %v", p)
 	}
 }
+
+// TestOnlyGPFSKeepsFilesOnTape asks of folders that are on other filesystems, and of none.
+func TestOnlyGPFSKeepsFilesOnTape(t *testing.T) {
+	for _, path := range []string{t.TempDir(), "/proc", "/", "/nothing/here"} {
+		if Archive(path) {
+			t.Errorf("%s is taken for GPFS", path)
+		}
+	}
+}

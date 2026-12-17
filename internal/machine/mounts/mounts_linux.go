@@ -254,3 +254,14 @@ func repeated(table []Mount, path string) (twice, loop bool) {
 	}
 	return twice, loop || twice || !own[holds.Type]
 }
+
+// gpfs is the number that statfs gives for IBM Storage Scale, once called GPFS.
+const gpfs = 0x47504653
+
+// Archive reports whether the filesystem of a path keeps files on tape as well, as GPFS
+// does with IBM Storage Archive: a file there can take less space on the disk than its
+// length.
+func Archive(path string) bool {
+	var st unix.Statfs_t
+	return unix.Statfs(path, &st) == nil && int64(st.Type) == gpfs
+}
