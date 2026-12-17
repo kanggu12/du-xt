@@ -71,14 +71,15 @@ func TestTapeTellsWhereTheFilesAre(t *testing.T) {
 	}
 	DUXT := "DUXT_EE_TASKS_CMD"
 	t.Setenv(DUXT, "exit 3")
-	if _, out, _ = call(t, dir, 100, "tape", "--tasks", "."); !strings.Contains(out, "The eeadm tasks are not known: exit status 3") {
-		t.Errorf("%s", out)
+	// What was asked is not all known.
+	if code, out, _ = call(t, dir, 100, "tape", "--tasks", "."); code != 1 || !strings.Contains(out, "The eeadm tasks are not known: exit status 3") {
+		t.Errorf("%d %s", code, out)
 	}
 	t.Setenv(DUXT, "sleep 30")
 	tasksTime = 300 * time.Millisecond
 	defer func() { tasksTime = 10 * time.Second }()
 	before := time.Now()
-	if _, out, _ = call(t, dir, 0, "tape", "--tasks", "--json", "."); !strings.Contains(out, `"tasks_error":"eeadm task list did not end within 300ms"`) || time.Since(before) > 10*time.Second {
+	if _, out, _ = call(t, dir, 0, "tape", "--tasks", "--json", "."); !strings.Contains(out, `"tasks_error":"eeadm task list did not end within 0.3 seconds"`) || time.Since(before) > 10*time.Second {
 		t.Errorf("%v %s", time.Since(before), out)
 	}
 }
@@ -158,6 +159,25 @@ func sleeping(seconds string) bool {
 		}
 	}
 	return false
+}
+
+// TestTheTimeLimitHoldsForMmlsattr gives mmlsattr that hangs: --time-limit ends the command,
+// and the program with it.
+func TestTheTimeLimitHoldsForMmlsattr(t *testing.T) {
+	dir := archived(t)
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "mmlsattr"), []byte("#!/bin/sh\nexec sleep 32.75\n"), 0o755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	start := time.Now()
+	code, out, _ := call(t, dir, 100, "tape", "--time-limit", "1s", ".")
+	if code != 1 || time.Since(start) > 10*time.Second || !strings.Contains(out, "mmlsattr told nothing of 6 of the files: it was stopped before it answered.") {
+		t.Errorf("%d in %v: %s", code, time.Since(start), out)
+	}
+	for wait := time.Now(); sleeping("32.75"); time.Sleep(20 * time.Millisecond) {
+		if time.Since(wait) > 2*time.Second {
+			t.Fatal("sleep 32.75 still runs")
+		}
+	}
 }
 
 // TestTapeWithoutMmlsattr shows the space alone, and refuses what needs mmlsattr.

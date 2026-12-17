@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -85,11 +86,20 @@ func newTape(s streams) *cobra.Command {
 		// Every entry right in the folder is a row, the files as well.
 		o.FilesTo, o.Files = 1, true
 		out, flush := buffered(s)
-		err = o.each(c.Context(), paths, s, func(r *scan.Result) {
+		// --time-limit holds for asking mmlsattr and eeadm as well.
+		ctx := c.Context()
+		if o.limit > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, o.limit)
+			defer cancel()
+		}
+		// Set when mmlsattr or eeadm did not tell all that was asked.
+		incomplete := false
+		err = o.each(ctx, paths, s, func(r *scan.Result) {
 			taped := &report.Taped{Result: r, Rows: entries(r)}
 			if mmlsattr != "" && sample > 0 {
 				taped.Sample = sample
-				taped.Complaint = states(c.Context(), mmlsattr, taped, sample, o.sampled(r.Path))
+				taped.Complaint = states(ctx, mmlsattr, taped, sample, o.sampled(r.Path))
 			}
 			// The folder itself stays, with what all of it has.
 			if resident {
@@ -97,8 +107,9 @@ func newTape(s streams) *cobra.Command {
 				taped.Rows = taped.Rows[:1+len(kept)]
 			}
 			if tasks || tasksCmd != "" {
-				taped.Tasks, taped.TasksErr = taskList(c.Context(), tasksCmd)
+				taped.Tasks, taped.TasksErr = taskList(ctx, tasksCmd)
 			}
+			incomplete = taped.Rows[0].States[hsm.Unknown] > 0 || taped.TasksErr != nil
 			switch {
 			case asJSON:
 				report.TapedJSON(out, taped)
@@ -116,9 +127,18 @@ func newTape(s streams) *cobra.Command {
 			return ferr
 		}
 		if err != nil || punch == "" {
+			if err == nil && incomplete {
+				return exitError(exitIncomplete)
+			}
 			return err
 		}
-		return writePunch(s, punch, paths[0], pool, o.older)
+		if err := writePunch(s, punch, paths[0], pool, o.older); err != nil {
+			return err
+		}
+		if incomplete {
+			return exitError(exitIncomplete)
+		}
+		return nil
 	}
 	return c
 }
@@ -166,7 +186,14 @@ func states(ctx context.Context, mmlsattr string, t *report.Taped, n int, keep f
 		}
 		all = append(all, samples[i+1]...)
 	}
-	found, complaint, _ := hsm.States(ctx, mmlsattr, all)
+	found, complaint, err := hsm.States(ctx, mmlsattr, all)
+	// One that hangs says nothing, so duxt says it.
+	switch {
+	case errors.Is(err, hsm.ErrSlow):
+		complaint = i18n.T("tape.slow", int(hsm.RunLimit.Seconds()))
+	case complaint == "" && ctx.Err() != nil:
+		complaint = i18n.T("tape.stopped")
+	}
 	for i, files := range samples {
 		for _, f := range files {
 			t.Rows[i].States[found[f]]++
@@ -215,15 +242,18 @@ func sum(rows []report.TapedRow) (all [4]int) {
 
 // taskList asks about the tasks of Storage Archive: with the command given, or the one in
 // DUXT_EE_TASKS_CMD, or eeadm itself.
-func taskList(ctx context.Context, command string) (*hsm.Tasks, error) {
-	ctx, cancel := context.WithTimeout(ctx, tasksTime)
+func taskList(given context.Context, command string) (*hsm.Tasks, error) {
+	ctx, cancel := context.WithTimeout(given, tasksTime)
 	defer cancel()
 	t, err := hsm.TaskList(ctx, cmp.Or(command, os.Getenv("DUXT_EE_TASKS_CMD")))
 	switch {
 	case errors.Is(err, hsm.ErrNoEeadm):
 		return nil, i18n.E("error.no-eeadm")
+	// Stopped by --time-limit or Ctrl-C, and not for being slow.
+	case given.Err() != nil:
+		return nil, i18n.E("error.tasks-stopped")
 	case errors.Is(err, context.DeadlineExceeded):
-		return nil, i18n.E("error.tasks-late", tasksTime)
+		return nil, i18n.E("error.tasks-late", strconv.FormatFloat(tasksTime.Seconds(), 'f', -1, 64))
 	case err != nil:
 		return nil, err
 	}
