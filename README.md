@@ -139,7 +139,7 @@ The first scan of a disk, with nothing of it in the cache:
   </picture>
 </p>
 
-[Speed](docs/internals.md#speed) says how this was measured.
+[Speed](docs/internals.md#speed) says how this was measured, with duxt 0.2.1, and that 0.4.2 reads as fast.
 
 ## What it runs on
 

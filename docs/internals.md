@@ -271,6 +271,9 @@ answers each request after a millisecond.
 With everything in the cache a scan waits for no disk. The 580,000 files and folders then take duxt 0.32 seconds, gdu
 0.40, GNU du 1.1, ncdu 1.1, dua 1.2 and dust 1.7.
 
+duxt 0.4.2 reads as fast as 0.2.1. On the same tree, made again on another computer, with everything in the cache and
+4 CPUs, both took 0.60 seconds as the middle of five runs.
+
 ## Saved scans
 
 A saved scan is `duxtsnap`, a version byte, and a deflate stream. The stream has a header (the folder, the time, whether
