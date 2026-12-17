@@ -74,15 +74,16 @@ func newDiff(s streams) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		given := paths[0]
 		cmp, whole, err := o.compare(c.Context(), s, f, paths, len(args) > 0)
 		if err != nil {
 			// What is wrong with the command line is for the one who wrote it.
 			if wrong := (usageError{}); asJSON && !errors.As(err, &wrong) {
 				out, flush := buffered(s)
-				// A file given alone tells the folder it is of, and one that cannot be read
-				// does not.
+				// A file given alone tells the folder it is of once it is read, and one that
+				// could not be read does not.
 				top := paths[0]
-				if o.from != "" && len(args) == 0 {
+				if o.from != "" && len(args) == 0 && top == given {
 					top = ""
 				}
 				report.JSONError(out, top, err)
