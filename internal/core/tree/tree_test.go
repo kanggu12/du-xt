@@ -435,6 +435,48 @@ func TestEveryFolderMeasuresAsIfAlone(t *testing.T) {
 	}
 }
 
+// TestHolesAreCountedFileByFile gives a folder a file of no blocks, small files that take
+// more than their length, and a file of no blocks with a name in each of two folders: that
+// one is in both, and once in the folder above them. A folder that was not read makes the
+// sums at least what is known.
+func TestHolesAreCountedFileByFile(t *testing.T) {
+	tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 4096}, Options{Holes: true})
+	c := tr.Contents()
+	c.Add(Entry{Name: []byte("a"), Folder: true, Disk: 4096}, true)
+	c.Add(Entry{Name: []byte("b"), Folder: true, Disk: 4096}, true)
+	c.Add(Entry{Name: []byte("closed"), Folder: true, Disk: 4096}, true)
+	c.Add(Entry{Name: []byte("stub"), Links: 1, Disk: 0, Length: 1000}, false)
+	c.Add(Entry{Name: []byte("kept"), Links: 1, Disk: 512, Length: 3000}, true)
+	for range 3 {
+		c.Add(Entry{Name: []byte("small"), Links: 1, Disk: 4096, Length: 1}, false)
+	}
+	first, _ := tr.Fill(Top, &c)
+	for i := range 2 {
+		c.Reset()
+		c.Add(Entry{Name: []byte("twice"), Dev: 1, Ino: 9, Links: 2, Disk: 0, Length: 500}, false)
+		tr.Fill(first+ID(i), &c)
+	}
+	c.Reset()
+	c.Miss(ledger.Unreadable)
+	tr.Fill(first+2, &c)
+	tr.Finish(ledger.Interrupted)
+	for id, want := range map[ID]ledger.Bytes{
+		first:     ledger.Exactly(500),
+		first + 1: ledger.Exactly(500),
+		first + 2: ledger.AtLeast(0, ledger.Unreadable),
+		first + 3: ledger.Exactly(2488),
+		Top:       ledger.AtLeast(1000+2488+500, ledger.Unreadable),
+	} {
+		if got := tr.Sizes(id).Holes; got != want {
+			t.Errorf("%s: %v, want %v", tr.Name(id), got, want)
+		}
+	}
+	// Without the option there are none.
+	if got := New(Entry{Name: []byte("f"), Length: 10}, Options{}).Sizes(Top).Holes; got != (ledger.Bytes{}) {
+		t.Errorf("%v", got)
+	}
+}
+
 func TestAKeptFileMeasuresAsItself(t *testing.T) {
 	tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 1}, Options{KeepLinked: true})
 	var c Contents
@@ -448,11 +490,11 @@ func TestAKeptFileMeasuresAsItself(t *testing.T) {
 			t.Errorf("child %d is %q, file %v", i, got, tr.IsFile(id))
 		}
 		// Removing one of the two names frees nothing.
-		if got, want := tr.Sizes(id), (Sizes{ledger.Exactly(10), ledger.Exactly(7), ledger.Exactly(0), ledger.Exactly(1)}); got != want {
+		if got, want := tr.Sizes(id), (Sizes{ledger.Exactly(10), ledger.Exactly(7), ledger.Exactly(0), ledger.Exactly(1), ledger.Bytes{}}); got != want {
 			t.Errorf("%s: %v, want %v", name, got, want)
 		}
 	}
-	if got, want := tr.Sizes(Top), (Sizes{ledger.Exactly(11), ledger.Exactly(7), ledger.Exactly(11), ledger.Exactly(2)}); got != want {
+	if got, want := tr.Sizes(Top), (Sizes{ledger.Exactly(11), ledger.Exactly(7), ledger.Exactly(11), ledger.Exactly(2), ledger.Bytes{}}); got != want {
 		t.Errorf("the folder with both: %v, want %v", got, want)
 	}
 	if got, want := tr.Linked(), []Linked{{File{1, 5}, 10, 7, 2, 2}}; !slices.Equal(got, want) {
@@ -492,7 +534,7 @@ func TestAFileInPlaceOfAFolder(t *testing.T) {
 	for _, c := range []struct{ links, freed uint64 }{{1, 8}, {2, 0}} {
 		tr := New(Entry{Name: []byte("file"), Links: c.links, Disk: 8, Length: 3}, Options{})
 		tr.Finish(ledger.Interrupted)
-		if got, want := tr.Sizes(Top), (Sizes{ledger.Exactly(8), ledger.Exactly(3), ledger.Exactly(int64(c.freed)), ledger.Exactly(1)}); got != want {
+		if got, want := tr.Sizes(Top), (Sizes{ledger.Exactly(8), ledger.Exactly(3), ledger.Exactly(int64(c.freed)), ledger.Exactly(1), ledger.Bytes{}}); got != want {
 			t.Errorf("%d links: %v, want %v", c.links, got, want)
 		}
 	}

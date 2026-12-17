@@ -44,7 +44,7 @@ $ duxt /srv
 |:---|:---|
 | DISK | the space it takes on the disk |
 | LENGTH | the length of its files; more than DISK for files with holes, and less for many small ones |
-| ON TAPE | what of LENGTH has no space on the disk: on GPFS, what is on tape only; shown there, and with `--tape` |
+| ON TAPE | what of LENGTH has no space on the disk, file by file: on GPFS, what is on tape only; shown there, and with `--tape` |
 | FREED | the space that removing it frees; shown when that is less than DISK for some entry |
 | ITEMS | the number of files and folders |
 | bar and % | its share of the folder, by DISK |

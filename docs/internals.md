@@ -204,9 +204,10 @@ run stays gentle.
 ### What is on tape
 
 Storage Archive copies a file to tape, which makes it premigrated, and can then give back its blocks and leave a stub,
-which makes it migrated. A stub keeps the length of the file and has no blocks, so what of a folder is on tape only is
-its length less its space on the disk, never below 0. It is worked out from the two sums of the folder, so small files
-that take more space than their length make it less, and a sparse file counts as well.
+which makes it migrated. A stub keeps the length of the file and has no blocks, so what of a file is on tape only is
+its length less its space on the disk, never below 0. A folder adds that up file by file: a small file that takes more
+space than its length does not make up for one on tape. A sparse file counts as well. The sums are kept apart from the
+nodes, and only when ON TAPE is shown, so the nodes stay 64 bytes.
 
 `duxt tape` asks `mmlsattr -L` about a sample of the files of each entry: the files right in a folder first, and then
 those of the folders in it, as many as `--sample` asks for. It leaves out links, names with a line break, and what the

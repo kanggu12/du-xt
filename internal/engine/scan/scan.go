@@ -58,8 +58,8 @@ type Options struct {
 	// Linked keeps the files with several names for tree.Linked, as Others does.
 	Linked bool
 	// Tape is set for a filesystem that keeps files on tape as well, as GPFS does with
-	// Storage Archive. Such a file takes less space on the disk than its length. The result
-	// says so, and nothing else changes.
+	// Storage Archive. Such a file takes less space on the disk than its length. The tree
+	// counts how much less, file by file, and nothing else changes.
 	Tape bool
 }
 
@@ -221,7 +221,7 @@ func Join(top, path string) string {
 
 // run measures what a source has. done is false when a reader did not come back.
 func run(ctx context.Context, path string, src source, o Options, p *Progress) (res *Result, done bool) {
-	s := &scan{path: path, top: tree.File{Dev: src.top.Dev, Ino: src.top.Ino}, o: o, progress: p, tree: tree.New(src.top, tree.Options{KeepLinked: o.Linked || o.Others != nil, Since: o.Since, Identity: o.Identity, Owners: o.Owners, Files: o.Files, Twice: src.twice})}
+	s := &scan{path: path, top: tree.File{Dev: src.top.Dev, Ino: src.top.Ino}, o: o, progress: p, tree: tree.New(src.top, tree.Options{KeepLinked: o.Linked || o.Others != nil, Since: o.Since, Identity: o.Identity, Owners: o.Owners, Files: o.Files, Twice: src.twice, Holes: o.Tape})}
 	s.ready.L = &s.mu
 	res = &Result{Path: path, Tree: s.tree, File: s.top, Tape: o.Tape}
 	p.count(src.top)

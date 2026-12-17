@@ -75,11 +75,11 @@ func byName(t *tree.Tree, id tree.ID) []tree.ID {
 	return ids
 }
 
-// Tape is what of the length of a folder has no space on the disk. On a filesystem that keeps
-// files on tape as well, that is what is on tape only: such a file keeps a stub of no
-// blocks on the disk. Elsewhere it is the holes of sparse files. It is added up for the
-// folder as a whole, so small files that take more space than their length make it less.
-func Tape(s tree.Sizes) ledger.Bytes { return s.Apparent.Minus(s.Disk).NotBelow(0) }
+// Tape is what of the length of a folder has no space on the disk, added up file by file. On a
+// filesystem that keeps files on tape as well, that is what is on tape only: such a file keeps
+// a stub of no blocks on the disk. Elsewhere it is the holes of sparse files. A scan counts it
+// with scan.Options.Tape.
+func Tape(s tree.Sizes) ledger.Bytes { return s.Holes }
 
 // Complete reports whether everything in the folder was measured.
 func Complete(r *scan.Result) bool { return Why(r) == 0 }

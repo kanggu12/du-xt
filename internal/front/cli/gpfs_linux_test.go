@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -23,6 +24,22 @@ func archived(t *testing.T) string {
 	return tr.Path
 }
 
+// TestSmallFilesDoNotHideWhatIsOnTape has one file on tape only among many small ones, each
+// of which takes a block for a byte: what is on tape is that file, all of it.
+func TestSmallFilesDoNotHideWhatIsOnTape(t *testing.T) {
+	tr := fstree.New(t)
+	tr.Dir("a")
+	tr.Resize("a/stub", 1<<20)
+	for i := range 300 {
+		tr.File(fmt.Sprintf("a/small%d", i), 1)
+	}
+	tr.Settle()
+	code, out, errOut := call(t, tr.Path, 0, "--tape", "--json", "-s", ".")
+	if got := least(folders(t, out)["."], "tape"); code != 0 || got != 1<<20 {
+		t.Errorf("%d, want %d (%d %s)", got, 1<<20, code, errOut)
+	}
+}
+
 // TestTapeIsTheLengthWithoutBlocks asks for what is on tape only in each format, and without.
 func TestTapeIsTheLengthWithoutBlocks(t *testing.T) {
 	dir := archived(t)
@@ -30,14 +47,12 @@ func TestTapeIsTheLengthWithoutBlocks(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("%d %s", code, errOut)
 	}
-	all := folders(t, out)
-	for path, f := range all {
-		if want := max(least(f, "apparent")-least(f, "disk"), 0); least(f, "tape") != want {
-			t.Errorf("%s: tape %d, want %d", path, least(f, "tape"), want)
+	// The files of no blocks are on tape only, all of their length; the others have none of it
+	// there, though their blocks take more than their length.
+	for path, want := range map[string]int64{".": 3<<29 + 1<<28 + 10<<20, "old": 3 << 29, "mixed": 1 << 28, "new": 0} {
+		if got := least(folders(t, out)[path], "tape"); got != want {
+			t.Errorf("%s: tape %d, want %d", path, got, want)
 		}
-	}
-	if least(all["old"], "tape") < 3<<29-1<<20 || least(all["new"], "tape") != 0 {
-		t.Errorf("old %d, new %d", least(all["old"], "tape"), least(all["new"], "tape"))
 	}
 	_, out, _ = call(t, dir, 100, "--tape", ".")
 	head, _, _ := strings.Cut(out, "\n")

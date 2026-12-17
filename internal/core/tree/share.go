@@ -133,11 +133,13 @@ func (t *Tree) place(spots []spot, f sharedFile) {
 			add.freed = f.disk
 		}
 		t.put(s.node, add)
+		t.addHoles(s.node, hole(f.disk, f.length))
 		t.age(s.node, f.ages)
 		// The next spot up adds the file itself, so it must not arrive there
 		// from here.
 		if s.up >= 0 {
 			t.put(spots[s.up].node, amount{-add.disk, -add.apparent, -add.freed, -add.inodes})
+			t.addHoles(spots[s.up].node, -hole(f.disk, f.length))
 			t.age(spots[s.up].node, f.ages.negated())
 		}
 		if t.files {
