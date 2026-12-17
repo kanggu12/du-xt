@@ -170,6 +170,19 @@ func (b Bytes) Plus(c Bytes) Bytes {
 // of c change places.
 func (b Bytes) Minus(c Bytes) Bytes { return b.Plus(c.negated()) }
 
+// NotBelow is b with every value under n raised to n: a part that cannot be less than
+// nothing, of a sum that can.
+func (b Bytes) NotBelow(n int64) Bytes {
+	if b.min >= n {
+		return b
+	}
+	if b.max <= n {
+		return Exactly(n)
+	}
+	b.min = n
+	return b
+}
+
 // negated is -b: the ends change sign and places.
 func (b Bytes) negated() Bytes { return Bytes{min: negEnd(b.max), max: negEnd(b.min), why: b.why} }
 

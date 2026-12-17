@@ -79,6 +79,21 @@ func TestAddingKeepsWhatIsUncertain(t *testing.T) {
 	}
 }
 
+func TestARangeIsRaisedToAFloor(t *testing.T) {
+	for _, c := range []struct{ b, want Bytes }{
+		{Exactly(5), Exactly(5)},
+		{Exactly(-5), Exactly(0)},
+		{Between(-5, 7, Unread), Between(0, 7, Unread)},
+		{Between(-9, -2, Unread), Exactly(0)},
+		{AtLeast(3, Unread), AtLeast(3, Unread)},
+		{AtLeast(3, Unread).Minus(AtLeast(9, Unread)), AtLeast(0, Unread)},
+	} {
+		if got := c.b.NotBelow(0); got != c.want {
+			t.Errorf("%+v: %+v, want %+v", c.b, got, c.want)
+		}
+	}
+}
+
 func TestReasonsHaveFixedNames(t *testing.T) {
 	// Every reason has a word: one added without it would print as an empty
 	// string in the JSON output.
