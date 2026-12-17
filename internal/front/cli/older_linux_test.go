@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,11 +57,17 @@ func TestOlderThanCountsTheFilesNotUsedSince(t *testing.T) {
 			t.Errorf("%s: %d, want %d (%d %s)", c.since, got, c.want, code, errOut)
 		}
 	}
-	// A file given itself counts as one in a folder does.
-	for file, want := range map[string]int64{"a/new": 0, "a/old": 100_000} {
+	// A file given itself counts as one in a folder does: one left out is no item and has no
+	// owner.
+	for file, want := range map[string][2]int64{"a/new": {0, 0}, "a/old": {100_000, 1}} {
 		code, out, errOut := call(t, tr.Path, 0, "--json", "-s", "--older-than", "30d", file)
-		if got := least(folders(t, out)["."], "apparent"); code != 0 || got != want {
+		f := folders(t, out)["."]
+		if got := [2]int64{least(f, "apparent"), least(f, "inodes")}; code != 0 || got != want {
 			t.Errorf("%s: %d, want %d (%d %s)", file, got, want, code, errOut)
+		}
+		_, out, _ = call(t, tr.Path, 0, "by", "owner", "--json", "--older-than", "30d", file)
+		if owned := strings.Contains(out, `"id":`); owned != (want[1] == 1) {
+			t.Errorf("%s: %s", file, out)
 		}
 	}
 	for _, args := range [][]string{{"by", "owner", "--older-than", "30d", "."}, {"check", "--max=1G", "--older-than", "30d", "."}} {

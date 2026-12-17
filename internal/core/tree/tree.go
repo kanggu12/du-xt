@@ -35,6 +35,9 @@ type Entry struct {
 	// it is locked, as chattr +i does. A reader that asks for rights sets it for one of another
 	// user as well, where only owners delete.
 	Fixed bool
+	// Out is set for a file given itself that a filter leaves out. It counts nothing, as such a
+	// file in a folder is not read at all, and has no owner, time or other names.
+	Out bool
 	// Dev and Ino say which file it is: two names with the same pair are links
 	// to one file.
 	Dev, Ino uint64
@@ -549,6 +552,11 @@ func (c *Contents) Add(e Entry, keep bool) {
 	if !e.Folder {
 		size.apparent = e.Length
 	}
+	// One left out is there only to have a place: of no size, at no time, with one name.
+	if e.Out {
+		e.Disk, e.Length, e.Born, e.Written, e.Links = 0, 0, 0, 0, 1
+		size = amount{}
+	}
 	// What cannot be is left out, and the sums say so.
 	var over uint8
 	if size.disk < 0 {
@@ -564,7 +572,7 @@ func (c *Contents) Add(e Entry, keep bool) {
 	if linked {
 		// Counted by share, once all of its names are known.
 		size = amount{}
-	} else if c.owners != NoOwners {
+	} else if c.owners != NoOwners && !e.Out {
 		c.own(c.owner(e), size, over)
 	}
 	where := ID(0)
