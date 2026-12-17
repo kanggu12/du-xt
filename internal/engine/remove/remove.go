@@ -279,11 +279,21 @@ func (it *Item) seen(table []mounts.Mount, apart []procs.Apart) *SeenError {
 	if points := mounts.Shown(table, it.target.Mount(), it.Path); len(points) > 0 {
 		return &SeenError{Err: ErrShown, Where: points[0]}
 	}
+	// A program with a copy of this program's mounts has those that are on a folder in it here
+	// as well: this program does not delete through them, and tells them as its own.
+	type at struct {
+		fs          uint64
+		root, point string
+	}
+	own := map[at]bool{}
+	for _, m := range table {
+		own[at{m.FS, m.Root, m.Point}] = true
+	}
 	var seen *SeenError
 	for _, other := range apart {
 		uses := func(m mounts.Mount) bool {
 			on, ok := mounts.On(other.Mounts, m)
-			return it.place.ShownBy(m) || ok && it.place.Holds(on)
+			return it.place.ShownBy(m) || ok && it.place.Holds(on) && !own[at{m.FS, m.Root, m.Point}]
 		}
 		if i := slices.IndexFunc(other.Mounts, uses); i >= 0 {
 			// The place of the first one, and all the programs.

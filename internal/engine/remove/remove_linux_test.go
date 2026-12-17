@@ -594,6 +594,43 @@ func TestWhatAContainerHasMountedStays(t *testing.T) {
 	}
 }
 
+// TestACopyOfTheMountsIsNoContainer has a program with a copy of the mounts of this one, as a
+// service gets: a mount in a folder is this program's own, and is told so.
+func TestACopyOfTheMountsIsNoContainer(t *testing.T) {
+	if !apart.Mounter(t) {
+		return
+	}
+	tr := fstree.New(t)
+	tr.File("has/file", 1)
+	tr.Dir("has/mount")
+	mount := filepath.Join(tr.Path, "has/mount")
+	if err := syscall.Mount("tmpfs", mount, "tmpfs", 0, ""); err != nil {
+		t.Skipf("mount: %v", err)
+	}
+	defer syscall.Unmount(mount, syscall.MNT_DETACH)
+	c := exec.Command("sh", "-c", `echo ready && read -r end`)
+	c.SysProcAttr = &syscall.SysProcAttr{Unshareflags: syscall.CLONE_NEWNS}
+	in, err := c.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := c.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(); err != nil {
+		t.Skipf("no mounts of its own: %v", err)
+	}
+	defer c.Wait()
+	defer in.Close()
+	if line, err := bufio.NewReader(out).ReadString('\n'); err != nil {
+		t.Skipf("%q, %v", line, err)
+	}
+	if it := look(t, tr, "has").Items[0]; it.Err != files.ErrMounted || it.Where != mount || len(it.Programs) != 0 {
+		t.Errorf("%v at %q by %+v", it.Err, it.Where, it.Programs)
+	}
+}
+
 // TestAFileInAFolderThatGoesIsNotHeld gives a folder and a file in it: the file goes with the
 // folder, and nothing holds it then, this program neither.
 func TestAFileInAFolderThatGoesIsNotHeld(t *testing.T) {
