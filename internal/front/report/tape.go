@@ -71,7 +71,6 @@ func (t TapedTable) Add(f *Taped) {
 		columns = append(columns, column{true, 3}, column{true, 3}, column{true, 3})
 	}
 	lines := []line{{head, i18n.T("col.name"), ""}}
-	unknown := 0
 	for i, r := range f.Rows {
 		name, s := f.row(i)
 		cells := []string{Size(s.Disk), Size(s.Apparent), Size(Tape(s))}
@@ -79,9 +78,6 @@ func (t TapedTable) Add(f *Taped) {
 			for _, state := range shownStates {
 				cells = append(cells, Count(int64(r.States[state])))
 			}
-		}
-		if i > 0 {
-			unknown += r.States[hsm.Unknown]
 		}
 		lines = append(lines, line{cells, visible.Text(name), ""})
 	}
@@ -97,8 +93,12 @@ func (t TapedTable) Add(f *Taped) {
 	default:
 		fmt.Fprintln(t.W, i18n.T("tape.no-mmlsattr"))
 	}
-	if unknown > 0 {
-		fmt.Fprintln(t.W, i18n.T("tape.unknown", Count(int64(unknown)), visible.Text(f.Complaint)))
+	// Of all the rows, as the folder has them, also those that --resident leaves out.
+	switch unknown := f.Rows[0].States[hsm.Unknown]; {
+	case unknown > 0 && f.Complaint != "":
+		fmt.Fprintln(t.W, i18n.T("tape.unknown-why", Count(int64(unknown)), visible.Text(f.Complaint)))
+	case unknown > 0:
+		fmt.Fprintln(t.W, i18n.T("tape.unknown", Count(int64(unknown))))
 	}
 	switch {
 	case f.TasksErr != nil:

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -19,6 +20,7 @@ import (
 	"github.com/kanggu12/du-xt/internal/engine/scan"
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/front/report"
+	"github.com/kanggu12/du-xt/internal/machine/files"
 	"github.com/kanggu12/du-xt/internal/machine/hsm"
 	"github.com/kanggu12/du-xt/internal/version"
 )
@@ -87,7 +89,7 @@ func newTape(s streams) *cobra.Command {
 			taped := &report.Taped{Result: r, Rows: entries(r)}
 			if mmlsattr != "" && sample > 0 {
 				taped.Sample = sample
-				taped.Complaint = states(c.Context(), mmlsattr, taped, sample)
+				taped.Complaint = states(c.Context(), mmlsattr, taped, sample, o.sampled(r.Path))
 			}
 			// The folder itself stays, with what all of it has.
 			if resident {
@@ -140,8 +142,9 @@ func entries(r *scan.Result) []report.TapedRow {
 }
 
 // states asks mmlsattr where up to n files of each row are, and counts them. The folder
-// itself has the sum. It returns what mmlsattr said of a file it could not read.
-func states(ctx context.Context, mmlsattr string, t *report.Taped, n int) string {
+// itself has the sum. keep leaves out of the samples what the scan left out. It returns what
+// mmlsattr said of a file it could not read.
+func states(ctx context.Context, mmlsattr string, t *report.Taped, n int, keep func(string, fs.FileInfo) bool) string {
 	top, err := filepath.Abs(t.Result.Path)
 	if err != nil {
 		top = t.Result.Path
@@ -150,10 +153,16 @@ func states(ctx context.Context, mmlsattr string, t *report.Taped, n int) string
 	samples := make([][]string, len(t.Rows))
 	for i, row := range t.Rows[1:] {
 		path := filepath.Join(top, string(t.Result.Tree.Name(row.ID)))
-		if t.Result.Tree.IsFile(row.ID) {
-			samples[i+1] = []string{path}
-		} else {
-			samples[i+1] = hsm.Sample(ctx, path, n)
+		switch {
+		// mmlsattr writes a line for each name, and a line break in one would read as two.
+		case strings.Contains(path, "\n"):
+		case t.Result.Tree.IsFile(row.ID):
+			// A link is no file of its own: mmlsattr would tell of what it leads to.
+			if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && keep(path, info) {
+				samples[i+1] = []string{path}
+			}
+		default:
+			samples[i+1] = hsm.Sample(ctx, path, n, keep)
 		}
 		all = append(all, samples[i+1]...)
 	}
@@ -165,6 +174,33 @@ func states(ctx context.Context, mmlsattr string, t *report.Taped, n int) string
 	}
 	t.Rows[0].States = sum(t.Rows[1:])
 	return complaint
+}
+
+// sampled leaves out of a sample what the scan of a folder leaves out: what --exclude names,
+// the files used after --older-than, and with -x the folders on another filesystem.
+func (o *scanOptions) sampled(given string) func(path string, info fs.FileInfo) bool {
+	top, err := filepath.Abs(given)
+	if err != nil {
+		top = given
+	}
+	var device uint64
+	if info, err := os.Stat(given); err == nil {
+		device = files.Device(info)
+	}
+	return func(path string, info fs.FileInfo) bool {
+		if !o.Exclude.Empty() {
+			// The patterns see a path as the scan does, from the folder as it was given.
+			seen := scan.Join(cmp.Or(o.As, given), strings.TrimPrefix(strings.TrimPrefix(path, top), "/"))
+			cut := strings.LastIndexByte(seen, '/') + 1
+			if o.Exclude.Match(seen[:cut], []byte(seen[cut:])) {
+				return false
+			}
+		}
+		if info.IsDir() {
+			return !o.OneFilesystem || files.Device(info) == device
+		}
+		return o.Unused == 0 || files.Used(info) <= o.Unused
+	}
 }
 
 // sum adds up the states of rows.

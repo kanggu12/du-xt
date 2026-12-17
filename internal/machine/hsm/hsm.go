@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -60,9 +61,18 @@ func program(name, at string) string {
 
 // Sample is up to n files below a folder: those right in a folder first, then those in the
 // folders inside it. Links are left out, as mmlsattr would tell of what they lead to, and
-// names with a line break in them, which its lines cannot tell apart. A folder that cannot
-// be read is passed over.
-func Sample(ctx context.Context, dir string, n int) []string {
+// paths with a line break in them, which its lines cannot tell apart. keep leaves out more,
+// as a scan does: it is asked of each file and folder, and nil keeps all. A folder that
+// cannot be read is passed over.
+func Sample(ctx context.Context, dir string, n int, keep func(path string, info fs.FileInfo) bool) []string {
+	// kept asks keep, with what Lstat says of the file.
+	kept := func(path string, e fs.DirEntry) bool {
+		if keep == nil {
+			return true
+		}
+		info, err := e.Info()
+		return err == nil && keep(path, info)
+	}
 	var files []string
 	var walk func(dir string)
 	walk = func(dir string) {
@@ -78,10 +88,10 @@ func Sample(ctx context.Context, dir string, n int) []string {
 			for _, e := range entries {
 				path := dir + "/" + e.Name()
 				switch {
-				case len(files) == n, strings.Contains(e.Name(), "\n"):
-				case e.Type().IsRegular():
+				case len(files) == n, strings.Contains(path, "\n"):
+				case e.Type().IsRegular() && kept(path, e):
 					files = append(files, path)
-				case e.IsDir():
+				case e.IsDir() && kept(path, e):
 					below = append(below, path)
 				}
 			}
@@ -162,15 +172,16 @@ func parse(r io.Reader) map[string]State {
 		if !ok {
 			continue
 		}
-		value = strings.TrimSpace(value)
 		switch strings.ToLower(strings.TrimSpace(label)) {
 		case "file name":
-			name = value
+			// Only the spaces that line the names up: a path starts with a slash, and can
+			// end with a space.
+			name = strings.TrimLeft(value, " \t")
 		case "misc attributes", "windows attributes":
 			if name == "" {
 				continue
 			}
-			words := strings.ToUpper(value)
+			words := strings.ToUpper(strings.TrimSpace(value))
 			switch {
 			// Before MIGRATED, which is part of it.
 			case strings.Contains(words, "PREMIGRATED"):

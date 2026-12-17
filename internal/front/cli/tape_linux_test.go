@@ -81,6 +81,42 @@ func TestTapeTellsWhereTheFilesAre(t *testing.T) {
 	}
 }
 
+// TestTheSampleLeavesOutWhatTheScanDoes asks with a link, --exclude and --older-than: the files
+// that the sizes leave out are not asked about either.
+func TestTheSampleLeavesOutWhatTheScanDoes(t *testing.T) {
+	dir := archived(t)
+	os.Symlink("single.bin", filepath.Join(dir, "link.bin"))
+	withMmlsattr(t, dir, map[string]string{
+		"old/a.dat": "ARCHIVE OFFLINE", "mixed/stub.dat": "ARCHIVE MIGRATED", "mixed/resident.dat": "ARCHIVE PREMIGRATED",
+		"single.bin": "ARCHIVE OFFLINE", "link.bin": "ARCHIVE OFFLINE",
+	})
+	// counts are the M, P and R of each row.
+	counts := func(args ...string) map[string][3]float64 {
+		_, out, _ := call(t, dir, 0, append(append([]string{"tape", "--json"}, args...), ".")...)
+		rows := map[string][3]float64{}
+		for path, f := range folders(t, out) {
+			m, _ := f["migrated"].(float64)
+			p, _ := f["premigrated"].(float64)
+			r, _ := f["resident"].(float64)
+			rows[path] = [3]float64{m, p, r}
+		}
+		return rows
+	}
+	// A link is no file of its own.
+	if rows := counts(); rows["link.bin"] != [3]float64{} || rows["single.bin"] != [3]float64{1, 0, 0} {
+		t.Errorf("%v", rows)
+	}
+	if rows := counts("--exclude", "stub.dat"); rows["mixed"] != [3]float64{0, 1, 0} {
+		t.Errorf("%v", rows)
+	}
+	// Only the file not used for two years is asked about.
+	long := time.Now().AddDate(-2, 0, 0)
+	os.Chtimes(filepath.Join(dir, "mixed/resident.dat"), long, long)
+	if rows := counts("--older-than", "30d"); rows["mixed"] != [3]float64{0, 1, 0} || rows["."] != [3]float64{0, 1, 0} {
+		t.Errorf("%v", rows)
+	}
+}
+
 // TestTapeWithoutMmlsattr shows the space alone, and refuses what needs mmlsattr.
 func TestTapeWithoutMmlsattr(t *testing.T) {
 	dir := archived(t)

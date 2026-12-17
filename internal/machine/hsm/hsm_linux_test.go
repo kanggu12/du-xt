@@ -3,6 +3,7 @@ package hsm
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -89,7 +90,7 @@ func TestTheSampleIsTheFirstFilesFound(t *testing.T) {
 	os.Mkdir(filepath.Join(dir, "a", "empty"), 0o755)
 	os.WriteFile(filepath.Join(dir, "a", "two\nlines"), nil, 0o644)
 	for n, want := range map[int]int{0: 0, 1: 1, 3: 3, 10: 4} {
-		got := Sample(context.Background(), dir+"/", n)
+		got := Sample(context.Background(), dir+"/", n, nil)
 		if len(got) != want {
 			t.Errorf("%d: %v", n, got)
 		}
@@ -100,10 +101,30 @@ func TestTheSampleIsTheFirstFilesFound(t *testing.T) {
 		}
 	}
 	// The files right in a folder come before those further down.
-	if got := Sample(context.Background(), filepath.Join(dir, "a"), 1); len(got) != 1 || filepath.Base(got[0]) != "three" {
+	if got := Sample(context.Background(), filepath.Join(dir, "a"), 1, nil); len(got) != 1 || filepath.Base(got[0]) != "three" {
 		t.Errorf("%v", got)
 	}
-	if got := Sample(context.Background(), filepath.Join(dir, "none"), 5); len(got) != 0 {
+	if got := Sample(context.Background(), filepath.Join(dir, "none"), 5, nil); len(got) != 0 {
+		t.Errorf("%v", got)
+	}
+	// What keep leaves out: a folder with what is in it, and a file. It is asked with what
+	// Lstat says.
+	asked := 0
+	keep := func(path string, info fs.FileInfo) bool {
+		asked++
+		if info.Name() != filepath.Base(path) {
+			t.Errorf("%s: %s", path, info.Name())
+		}
+		return info.Name() != "b" && info.Name() != "four"
+	}
+	if got := Sample(context.Background(), dir, 10, keep); len(got) != 1 || filepath.Base(got[0]) != "three" || asked == 0 {
+		t.Errorf("%v", got)
+	}
+	// A folder with a line break in its path gives nothing.
+	broken := filepath.Join(dir, "two\nlines-dir")
+	os.Mkdir(broken, 0o755)
+	os.WriteFile(filepath.Join(broken, "file"), nil, 0o644)
+	if got := Sample(context.Background(), broken, 10, nil); len(got) != 0 {
 		t.Errorf("%v", got)
 	}
 }

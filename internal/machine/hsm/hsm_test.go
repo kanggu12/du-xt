@@ -32,6 +32,7 @@ func TestTheStatesAreReadFromMmlsattr(t *testing.T) {
 		block("/g/offline", "Windows attributes:   ", "ARCHIVE OFFLINE") +
 		block("/g/old: name", "Misc attributes:      ", "ARCHIVE MIGRATED") +
 		block("/g/readonly", "Misc attributes:      ", "ARCHIVE READONLY") +
+		block("/g/ends in a space ", "Windows attributes:   ", "PREMIGRATED") +
 		"file name:            /g/none\nimmutable:            no\n" +
 		block("/g/encrypted", "Windows attributes:   ", "ARCHIVE OFFLINE") + `Encrypted:            yes
 gpfs.Encryption:
@@ -42,6 +43,7 @@ EncPar 'AES:256:XTS:FEK:HMACSHA512'
 	want := map[string]State{
 		"/g/resident": Resident, "/g/premigrated": Premigrated, "/g/offline": Migrated,
 		"/g/old: name": Migrated, "/g/readonly": Resident, "/g/encrypted": Migrated,
+		"/g/ends in a space ": Premigrated,
 	}
 	got := parse(strings.NewReader(out))
 	if len(got) != len(want) {

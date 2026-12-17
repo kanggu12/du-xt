@@ -4,6 +4,7 @@ package files
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 
 	"github.com/kanggu12/du-xt/internal/core/tree"
@@ -15,6 +16,12 @@ type Top struct {
 	Refused error
 	Once    bool
 }
+
+// Used is not known here.
+func Used(fs.FileInfo) int64 { return 0 }
+
+// Device is not known here.
+func Device(fs.FileInfo) uint64 { return 0 }
 
 // Open fails: folders are read on Linux only.
 func Open(string, Options) (*Top, error) { return nil, errors.ErrUnsupported }
