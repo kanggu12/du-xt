@@ -170,6 +170,9 @@ func (o *duOptions) run(c *cobra.Command, args []string, s streams) error {
 		}
 	}
 
+	// The time limit holds from here, also for what is asked of the folders before they are read.
+	ctx, cancel := o.timed(c.Context())
+	defer cancel()
 	out, flush := buffered(s)
 	var add func(*scan.Result)
 	failed := func(string, error) {}
@@ -179,7 +182,7 @@ func (o *duOptions) run(c *cobra.Command, args []string, s streams) error {
 		add = func(r *scan.Result) { report.JSON(out, r, choice, nil) }
 		failed = func(path string, err error) { report.JSONError(out, path, err) }
 	case o.csv:
-		w := report.NewCSV(out, slices.ContainsFunc(paths, o.tapeFor))
+		w := report.NewCSV(out, slices.ContainsFunc(paths, func(path string) bool { return o.tapeFor(ctx, path) }))
 		add = func(r *scan.Result) { w.Add(r, choice) }
 	case o.prom:
 		var results []*scan.Result
@@ -191,7 +194,7 @@ func (o *duOptions) run(c *cobra.Command, args []string, s streams) error {
 		w := report.Lines{W: out, Which: o.which, Format: o.format, Null: o.null, Terminal: s.outWidth > 0}
 		add = func(r *scan.Result) { w.Add(r, choice) }
 		if o.total {
-			o.Others = o.others(paths)
+			o.Others = o.others(ctx, paths)
 			var results []*scan.Result
 			add = func(r *scan.Result) {
 				w.Add(r, choice)
@@ -214,7 +217,7 @@ func (o *duOptions) run(c *cobra.Command, args []string, s streams) error {
 			w.Add(r)
 		}
 	}
-	err = o.each(c.Context(), paths, s, func(r *scan.Result) {
+	err = o.each(ctx, paths, s, func(r *scan.Result) {
 		add(r)
 		// A person sees each folder as soon as it is ready. An error shows up
 		// again at the end.

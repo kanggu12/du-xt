@@ -848,3 +848,23 @@ func TestThePaceEndsWithAStop(t *testing.T) {
 		}
 	})
 }
+
+// TestAFolderThatDoesNotAnswerIsLeft has the folder hang as it is opened, as on a server that does
+// not answer: the scan does not wait past its ctx.
+func TestAFolderThatDoesNotAnswerIsLeft(t *testing.T) {
+	never := make(chan struct{})
+	real := openTop
+	openTop = func(string, files.Options) (*files.Top, error) { <-never; return nil, nil }
+	t.Cleanup(func() { openTop = real })
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if r, err := Run(ctx, t.TempDir(), Options{}, &Progress{}); r != nil || !errors.Is(err, ErrUnanswered) || time.Since(start) > 2*time.Second {
+		t.Errorf("%v, %v after %v", r, err, time.Since(start))
+	}
+	// One that answers is measured.
+	openTop = real
+	if r, err := Run(t.Context(), t.TempDir(), Options{}, &Progress{}); r == nil || err != nil {
+		t.Errorf("%v, %v", r, err)
+	}
+}

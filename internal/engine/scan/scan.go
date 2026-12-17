@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"maps"
 	pathpkg "path"
 	"runtime"
@@ -157,13 +158,9 @@ func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, err
 		o.Readers, o.paced = DefaultReaders(), true
 	}
 	o.Options.Readers = o.Readers
-	top, err := files.Open(path, o.Options)
+	top, twice, loop, err := open(ctx, path, o.Options)
 	if err != nil {
 		return nil, err
-	}
-	twice, loop := false, false
-	if top.Entry.Folder {
-		twice, loop = mounts.Repeated(path)
 	}
 	top.Once = !loop
 	res, _ := run(ctx, path, source{
@@ -176,6 +173,51 @@ func Run(ctx context.Context, path string, o Options, p *Progress) (*Result, err
 		close:   top.Close,
 	}, o, p)
 	return res, nil
+}
+
+// openTop opens the folder or file that a scan starts from. Tests put another in.
+var openTop = files.Open
+
+// ErrUnanswered is for a folder or file that did not answer before ctx ended, so nothing of it
+// was read.
+var ErrUnanswered = errors.New("it did not answer before the scan was stopped")
+
+// open opens the folder or file at path, and finds whether a folder can be met in it again,
+// until ctx ends. A filesystem that a server far away has can leave the calls hanging, and they
+// do not look at ctx: they go on by themselves then, and what they open is closed.
+func open(ctx context.Context, path string, o files.Options) (top *files.Top, twice, loop bool, err error) {
+	type opened struct {
+		top         *files.Top
+		twice, loop bool
+		err         error
+	}
+	c := make(chan opened, 1)
+	opening := openTop
+	go func() {
+		top, err := opening(path, o)
+		var twice, loop bool
+		if err == nil && top.Entry.Folder {
+			twice, loop = mounts.Repeated(path)
+		}
+		c <- opened{top, twice, loop, err}
+	}()
+	var got opened
+	select {
+	case got = <-c:
+	case <-ctx.Done():
+		select {
+		// One that answered as ctx ended counts.
+		case got = <-c:
+		default:
+			go func() {
+				if late := <-c; late.err == nil {
+					late.top.Close()
+				}
+			}()
+			return nil, false, false, ErrUnanswered
+		}
+	}
+	return got.top, got.twice, got.loop, got.err
 }
 
 // Identify says which folder or file a path leads to, for Options.Others.

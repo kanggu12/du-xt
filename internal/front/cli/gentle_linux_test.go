@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kanggu12/du-xt/internal/machine/files"
 	"github.com/kanggu12/du-xt/internal/machine/host"
@@ -59,6 +61,13 @@ func TestGPFSBelowCountsAsWell(t *testing.T) {
 	if _, out, _ := call(t, dir, 0, "--json", "-x", "."); strings.Contains(out, `"tape":`) || *stepped != 1 {
 		t.Errorf("%d: %s", *stepped, out)
 	}
+	// The table for programs has the column of what is on tape only as well.
+	if _, out, _ := call(t, dir, 0, "--csv", "-s", "."); !strings.HasPrefix(out, "path,path_base64,disk,apparent,freed,inodes,at_least_because,tape\n") {
+		t.Errorf("%s", out)
+	}
+	if _, out, _ := call(t, dir, 0, "--csv", "-x", "-s", "."); strings.Contains(strings.SplitN(out, "\n", 2)[0], "tape") {
+		t.Errorf("%s", out)
+	}
 	var o scanOptions
 	first := o.following(dir)
 	archiveBelow = func(string) bool { return false }
@@ -102,5 +111,24 @@ func TestGPFSShowsTapeAndStepsBackByItself(t *testing.T) {
 	call(t, dir, 0, "-s", "--gentle", ".")
 	if *stepped != 1 {
 		t.Errorf("stepped back %d times", *stepped)
+	}
+}
+
+// TestOneThatHangsIsNotWaitedFor asks what does not answer, as a filesystem that a server far
+// away has can leave a call: the answer is not waited for past the end of ctx.
+func TestOneThatHangsIsNotWaitedFor(t *testing.T) {
+	never := make(chan struct{})
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, ok := answer(ctx, func() bool { <-never; return true }); ok || time.Since(start) > 2*time.Second {
+		t.Errorf("answered %v after %v", ok, time.Since(start))
+	}
+	if v, ok := answer(t.Context(), func() int { return 7 }); v != 7 || !ok {
+		t.Errorf("%d, %v", v, ok)
+	}
+	// Without its answer, a folder is not among those to add up.
+	if found := (&scanOptions{}).others(ctx, []string{t.TempDir()}); len(found) != 0 {
+		t.Errorf("%v", found)
 	}
 }

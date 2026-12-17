@@ -99,11 +99,45 @@ func (o *scanOptions) tapeFlag(f *pflag.FlagSet) {
 }
 
 // tapeFor reports whether what is on tape only is shown for a folder.
-func (o *scanOptions) tapeFor(path string) bool {
+// What the filesystem cannot answer in time is not.
+func (o *scanOptions) tapeFor(ctx context.Context, path string) bool {
 	if o.tape.set {
 		return o.tape.on
 	}
-	return archive(path)
+	tape, _ := answer(ctx, func() bool { return o.onTape(path) })
+	return tape
+}
+
+// onTape reports whether a folder is on GPFS, or one is mounted below it where the scan goes.
+func (o *scanOptions) onTape(path string) bool {
+	return archive(path) || !o.OneFilesystem && archiveBelow(path)
+}
+
+// answer runs f and waits for it until ctx ends: a filesystem that a server far away has can
+// leave a call hanging, and f does not look at ctx. ok is false then, and f goes on by itself.
+func answer[T any](ctx context.Context, f func() T) (v T, ok bool) {
+	c := make(chan T, 1)
+	go func() { c <- f() }()
+	select {
+	case v = <-c:
+		return v, true
+	case <-ctx.Done():
+	}
+	// One that answered as ctx ended counts.
+	select {
+	case v = <-c:
+		return v, true
+	default:
+		return v, false
+	}
+}
+
+// timed is ctx with the time limit, when there is one.
+func (o *scanOptions) timed(ctx context.Context) (context.Context, context.CancelFunc) {
+	if o.limit > 0 {
+		return context.WithTimeout(ctx, o.limit)
+	}
+	return ctx, func() {}
 }
 
 // prepare checks the options and reads the patterns.
@@ -162,7 +196,7 @@ func (o *scanOptions) following(path string) scan.Options {
 		opts.Follow = true
 	}
 	// A scan that goes on to other filesystems reaches one mounted below as well.
-	tape := archive(path) || !opts.OneFilesystem && archiveBelow(path)
+	tape := o.onTape(path)
 	opts.Tape = o.tape.on || (!o.tape.set && tape)
 	// On by itself, it is for GPFS alone, and the sparse files of the other filesystems that
 	// the scan goes through are not on tape. --tape asks for them as well.
@@ -190,11 +224,8 @@ func (o *scanOptions) following(path string) scan.Options {
 // is called for a folder that could not be measured at all. The error is an
 // exitError when something is missing.
 func (o *scanOptions) each(ctx context.Context, paths []string, s streams, done func(*scan.Result), failed func(path string, err error)) error {
-	if o.limit > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, o.limit)
-		defer cancel()
-	}
+	ctx, cancel := o.timed(ctx)
+	defer cancel()
 	whole, unstarted := true, 0
 	late := func() bool { return errors.Is(ctx.Err(), context.DeadlineExceeded) }
 	for _, path := range paths {
@@ -208,8 +239,19 @@ func (o *scanOptions) each(ctx context.Context, paths []string, s streams, done 
 		}
 		var p scan.Progress
 		hide := show(s, &p)
-		r, err := scan.Run(ctx, path, o.following(path), &p)
+		// What is asked of the folder before it is read does not look at ctx.
+		opts, ok := answer(ctx, func() scan.Options { return o.following(path) })
+		var r *scan.Result
+		var err error
+		if ok {
+			r, err = scan.Run(ctx, path, opts, &p)
+		}
 		hide()
+		if !ok || errors.Is(err, scan.ErrUnanswered) {
+			unstarted++
+			failed(path, i18n.E("error.stopped"))
+			continue
+		}
 		if err != nil {
 			whole = false
 			fmt.Fprintln(s.err, "duxt:", i18n.T("problem.folder", visible.Text(path), err))
@@ -334,12 +376,24 @@ func given(args []string) ([]string, error) {
 	return paths, nil
 }
 
-// others is which folders are given, for adding them up.
-func (o *scanOptions) others(paths []string) map[tree.File]bool {
+// others is which folders are given, for adding them up. Those after one that does not answer
+// before ctx ends are not, and are not measured either.
+func (o *scanOptions) others(ctx context.Context, paths []string) map[tree.File]bool {
+	type identified struct {
+		f  tree.File
+		ok bool
+	}
 	found := map[tree.File]bool{}
 	for _, path := range paths {
-		if f, ok := scan.Identify(path, o.Options); ok {
-			found[f] = true
+		got, answered := answer(ctx, func() identified {
+			f, ok := scan.Identify(path, o.Options)
+			return identified{f, ok}
+		})
+		if !answered {
+			break
+		}
+		if got.ok {
+			found[got.f] = true
 		}
 	}
 	return found
