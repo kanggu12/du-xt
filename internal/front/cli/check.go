@@ -150,12 +150,12 @@ func tapeShare(s tree.Sizes) float64 {
 	if length <= 0 {
 		return 100
 	}
-	return float64(atLeast(report.Tape(s))) * 100 / float64(length)
+	return report.Of(atLeast(report.Tape(s)), length)
 }
 
 // tapeLine tells a person how much of a folder is on tape only.
 func tapeLine(w io.Writer, path string, s tree.Sizes, below *bool, asked string, least float64) {
-	share := shareText(tapeShare(s), least) + "%"
+	share := report.Share(tapeShare(s), least) + "%"
 	switch {
 	case below == nil:
 		fmt.Fprintln(w, i18n.T("check.tape-unknown", path, asked))
@@ -167,21 +167,6 @@ func tapeLine(w io.Writer, path string, s tree.Sizes, below *bool, asked string,
 	default:
 		fmt.Fprintln(w, i18n.T("check.tape-within", path, share, report.Size(report.Tape(s)), asked))
 	}
-}
-
-// shareText writes a share in whole percent, or with as many decimals as it takes not to
-// read as the other side of the least, nor as none or all where it is neither: 79.7 below
-// 80 is not 80, and 99.97 is not 100.
-func shareText(share, least float64) string {
-	for decimals := range 7 {
-		text := strconv.FormatFloat(share, 'f', decimals, 64)
-		shown, _ := strconv.ParseFloat(text, 64)
-		if (shown < least) == (share < least) && (shown == 0) == (share == 0) && (shown == 100) == (share == 100) {
-			return text
-		}
-	}
-	// All the digits there are, which read as the number itself.
-	return strconv.FormatFloat(share, 'f', -1, 64)
 }
 
 // percentValue is a share in percent, like 80 or 80%. text is how it was written, with

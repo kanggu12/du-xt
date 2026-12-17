@@ -71,3 +71,24 @@ func TestANameKeepsItsEndAndItsNote(t *testing.T) {
 		t.Errorf("cut with no limit:\n%s", b.String())
 	}
 }
+
+// TestAShareReadsOnTheSideItIs writes shares near the least, none and all with the decimals
+// they need, two at most.
+func TestAShareReadsOnTheSideItIs(t *testing.T) {
+	for _, c := range []struct {
+		share, least float64
+		want         string
+	}{{79.7, 80, "79.7"}, {79.96, 80, "79.96"}, {80, 80, "80"}, {80.4, 80, "80"}, {97, 80, "97"}, {0.2, 0.5, "0.2"}, {99.97, 80, "99.97"}, {100, 100, "100"}, {79.9999999999, 80, "79.99"}, {80.0000001, 80.000001, "80"}, {80.0049, 80.0045, "80.01"}, {0, 0, "0"}, {99.9999997, 0, ">99.99"}, {0.0000001, 0, "<0.01"}, {99.9999, 99.99999, ">99.99"}} {
+		if got := Share(c.share, c.least); got != c.want {
+			t.Errorf("%v of %v: %s, want %s", c.share, c.least, got, c.want)
+		}
+	}
+	for _, c := range []struct {
+		part, whole int64
+		want        string
+	}{{0, 10, "0%"}, {10, 10, "100%"}, {1, 3, "33%"}, {1 << 30, 1<<30 + 3, ">99.99%"}, {3, 1 << 30, "<0.01%"}, {1e14 - 1, 1e14, ">99.99%"}, {997, 1000, "99.7%"}} {
+		if got := Percent(c.part, c.whole); got != c.want {
+			t.Errorf("%d of %d: %s, want %s", c.part, c.whole, got, c.want)
+		}
+	}
+}

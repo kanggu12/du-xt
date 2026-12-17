@@ -3,6 +3,7 @@ package report
 import (
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -185,17 +186,44 @@ func share(part, whole int64) (bar, percent string) {
 	return strings.Repeat("█", full) + strings.Repeat("░", barWidth-full), fmt.Sprintf("%.0f%%", of*100)
 }
 
-// Percent is part of whole in whole percent, or with as many decimals as it takes to read
-// as neither none nor all where it is neither: 99.7% of a folder on tape is not all of it.
-func Percent(part, whole int64) string {
+// Percent is part of whole, as Share writes it, with the sign.
+func Percent(part, whole int64) string { return Share(Of(part, whole), 0) + "%" }
+
+// Of is part of whole in percent. A part that is neither none nor all is neither, also where
+// the division of large numbers rounds it to one of them.
+func Of(part, whole int64) float64 {
 	of := float64(part) * 100 / float64(whole)
-	for decimals := range 7 {
-		text := strconv.FormatFloat(of, 'f', decimals, 64)
-		if shown, _ := strconv.ParseFloat(text, 64); (shown == 0) == (part == 0) && (shown == 100) == (part == whole) {
-			return text + "%"
+	switch {
+	case part == 0:
+		return 0
+	case part >= whole:
+		return 100
+	}
+	return min(max(of, math.SmallestNonzeroFloat64), math.Nextafter(100, 0))
+}
+
+// Share writes a share in percent: whole, or with one or two decimals where that takes for it
+// to read as neither none nor all where it is neither, and not as the other side of least, as
+// 79.7 below 80 and 99.97 of nearly all. Past two decimals it is cut toward its side of least,
+// and one that is still none or all is written as below 0.01 or above 99.99. A least of 0 has no
+// side.
+func Share(share, least float64) string {
+	for decimals := range 3 {
+		text := strconv.FormatFloat(share, 'f', decimals, 64)
+		shown, _ := strconv.ParseFloat(text, 64)
+		if (shown < least) == (share < least) && (shown == 0) == (share == 0) && (shown == 100) == (share == 100) {
+			return text
 		}
 	}
-	return strconv.FormatFloat(of, 'f', -1, 64) + "%"
+	switch {
+	case share < 0.01:
+		return "<0.01"
+	case share > 99.99:
+		return ">99.99"
+	case share < least:
+		return strconv.FormatFloat(math.Floor(share*100)/100, 'f', 2, 64)
+	}
+	return strconv.FormatFloat(math.Ceil(share*100)/100, 'f', 2, 64)
 }
 
 // without drops a column from a table.

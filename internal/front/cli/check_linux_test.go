@@ -36,18 +36,6 @@ func TestCheckComparesTheShareOnTape(t *testing.T) {
 	}
 }
 
-// TestAShareReadsOnTheSideItIs writes shares near the least with the decimals they need.
-func TestAShareReadsOnTheSideItIs(t *testing.T) {
-	for _, c := range []struct {
-		share, least float64
-		want         string
-	}{{79.7, 80, "79.7"}, {79.96, 80, "79.96"}, {80, 80, "80"}, {80.4, 80, "80"}, {97, 80, "97"}, {0.2, 0.5, "0.2"}, {99.97, 80, "99.97"}, {100, 100, "100"}, {79.9999999999, 80, "79.9999999999"}, {0, 0, "0"}} {
-		if got := shareText(c.share, c.least); got != c.want {
-			t.Errorf("%v of %v: %s, want %s", c.share, c.least, got, c.want)
-		}
-	}
-}
-
 // TestTheShareAndTheVerdictAgree asks near the share of a folder: what is written of the share
 // is never on the other side of the least from the verdict.
 func TestTheShareAndTheVerdictAgree(t *testing.T) {
