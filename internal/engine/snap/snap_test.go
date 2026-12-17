@@ -729,7 +729,9 @@ func TestAFailedSaveHarmsNothing(t *testing.T) {
 		}
 	}
 	// One that is kept takes the place of the file, with its rights, and the
-	// link still leads to it.
+	// link still leads to it. With no other names the file is replaced whole, so
+	// that a program that is killed meanwhile leaves the older scan.
+	was, _ := os.Stat(name)
 	f, err := CreateAt(link)
 	if err != nil {
 		t.Fatal(err)
@@ -741,6 +743,9 @@ func TestAFailedSaveHarmsNothing(t *testing.T) {
 	i, err := os.Lstat(name)
 	if b, _ := os.ReadFile(link); err != nil || string(b) != "the newer scan" || i.Mode() != 0o640 || !slices.Equal(left(dir), []string{"link.duxt", "root.duxt"}) {
 		t.Errorf("kept: %q, %v, %v, %q", b, i.Mode(), err, left(dir))
+	}
+	if os.SameFile(was, i) {
+		t.Error("written into the file, not in its place")
 	}
 	// It is the same file as before, also for the other names it has, when the
 	// new scan is shorter and when it is longer.

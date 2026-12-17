@@ -268,7 +268,7 @@ exact to the byte, as in the table of a folder.
 
 | Option | What it does |
 |:---|:---|
-| `save -o`, `--output` | write the scan to this file; it takes the place of a file of that name only once it is whole |
+| `save -o`, `--output` | write the scan to this file once it is whole; one that has other names, is another user's or has an ACL keeps them, and the scan is copied into it |
 | `diff --since` | compare with the newest scan saved at this time or before; it takes the same times as `duxt grew` |
 | `diff --from` | compare with a scan saved with `-o`. Without a folder, it measures the folder that the scan is of. |
 | `diff --from` and `--to` | compare two saved scans, and scan nothing |
