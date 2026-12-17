@@ -29,7 +29,7 @@ duxt needs no space on the disk to run. When there is no space to install it, it
 
 ```sh
 curl -fsSL \
-  https://github.com/kanggu12/du-xt/releases/download/v0.4.0/du-xt-0.4.0-linux-installer.sh |
+  https://github.com/kanggu12/du-xt/releases/download/v0.4.1/du-xt-0.4.1-linux-installer.sh |
   TMPDIR=/dev/shm DUXT_BIN_DIR=/dev/shm sh
 /dev/shm/duxt now /
 ```
