@@ -68,6 +68,7 @@ func (o *duOptions) flags(c *cobra.Command) {
 	f.VarP(&o.threshold, "threshold", "t", i18n.T("help.threshold"))
 	f.BoolVarP(&o.null, "null", "0", false, i18n.T("help.null"))
 	o.scanOptions.flags(f)
+	o.ageFlag(f)
 	f.BoolVar(&o.json, "json", false, i18n.T("help.json-each"))
 	f.BoolVar(&o.csv, "csv", false, i18n.T("help.csv"))
 	f.BoolVar(&o.prom, "prom", false, i18n.T("help.prom"))

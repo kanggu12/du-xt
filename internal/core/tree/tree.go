@@ -53,6 +53,9 @@ type Entry struct {
 	// UID and GID are the file's owner and group. Only a tree with
 	// Options.Owners looks at them.
 	UID, GID uint32
+	// Used is when the file was last read or written, in nanoseconds since 1970, where a
+	// reader was asked to leave out what was used lately. 0 is not known.
+	Used int64
 }
 
 // File says which file it is.

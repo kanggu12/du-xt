@@ -790,6 +790,10 @@ func (r *Reader) pass(here *Folder, d []byte, e tree.Entry, err error, each Each
 	if r.twice(here, number, d[direntType] == unix.DT_DIR, &e) {
 		return true
 	}
+	// Left out after it was remembered: it is not new when it comes again under another name.
+	if !e.Folder && e.Used > r.top.opts.Unused && r.top.opts.Unused != 0 {
+		return true
+	}
 	e.Name = name
 	if r.top.opts.OneFilesystem && e.Dev != r.top.Entry.Dev {
 		if here.elsewhere++; here.elsewhere == 1 || string(name) < here.at {
@@ -816,10 +820,14 @@ const (
 
 // wanted is what this top asks about each file.
 func (t *Top) wanted() int {
+	w := wanted
 	if t.opts.Times {
-		return wanted | times
+		w |= times
 	}
-	return wanted
+	if t.opts.Unused != 0 {
+		w |= unix.STATX_ATIME | unix.STATX_MTIME
+	}
+	return w
 }
 
 // wanted is what is asked about a name.
@@ -892,6 +900,9 @@ func (r *Reader) entry() tree.Entry {
 		if r.top.opts.Times {
 			e.Written = max(st.Mtim.Nano(), st.Ctim.Nano())
 		}
+		if r.top.opts.Unused != 0 {
+			e.Used = max(st.Atim.Nano(), st.Mtim.Nano())
+		}
 		return e
 	}
 	st := &r.info
@@ -910,6 +921,10 @@ func (r *Reader) entry() tree.Entry {
 		if e.Written = nanos(st.Mtime); e.Born == 0 {
 			e.Written = max(e.Written, nanos(st.Ctime))
 		}
+	}
+	// A filesystem mounted with noatime keeps the time of reading from before.
+	if r.top.opts.Unused != 0 {
+		e.Used = max(nanos(st.Atime), nanos(st.Mtime))
 	}
 	return e
 }

@@ -23,6 +23,9 @@ type Options struct {
 	// Readers is how many readers there will be. While some of them have no folder,
 	// others can be helped with a large one. 0 is none to help.
 	Readers int
+	// Unused leaves out the files that were read or written after this moment, in
+	// nanoseconds since 1970. Folders stay. 0 leaves out none.
+	Unused int64
 }
 
 // Place says where a folder below the top is. The zero value is the top.

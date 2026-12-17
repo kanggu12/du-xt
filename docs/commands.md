@@ -57,6 +57,10 @@ $ duxt /srv
 In a narrow terminal the names come first: the bar leaves, and then ITEMS, LENGTH, FREED and the percentage. A path that
 is still too long loses its middle. `duxt` with no folder, in a terminal, opens [the screen](screen.md).
 
+`--older-than 90d` counts only the files that were not read or written in the last 90 days; a date like `2026-01-01`
+works as well. The folders stay, and the sizes are of the files that are left. A filesystem mounted with `noatime` does
+not record reading, so there it is when they were written. `by` and `check` take it as well.
+
 The words follow the locale, in English or Korean. `DUXT_LANG=en` or `ko` sets them. The reasons that the system gives,
 such as `permission denied`, stay in English.
 
@@ -305,7 +309,8 @@ $ duxt by owner /srv
 
 A file with several names counts once, so the owners together have what the folder has. The names come from
 `/etc/passwd` and `/etc/group`, and then from `getent`, which knows the users of a directory such as LDAP. An owner
-without a name is shown by its number, as 999 here, which is often the user inside a container.
+without a name is shown by its number, as 999 here, which is often the user inside a container. `--older-than 1y`
+adds up only the files not used in a year, as [the table](#duxt) does.
 
 For programs: [`--json` and `--csv`](formats.md#duxt-by).
 
@@ -316,7 +321,8 @@ duxt check --max=500G /srv
 ```
 
 compares the space on the disk with a limit, or the length of the files with `--apparent-size`. A limit is a number with
-`K`, `M`, `G` or `T` for powers of 1024, or `KB`, `MB`, `GB` or `TB` for powers of 1000.
+`K`, `M`, `G` or `T` for powers of 1024, or `KB`, `MB`, `GB` or `TB` for powers of 1000. With `--older-than 90d` only
+the files not used in that time count.
 
 The exit code is 0 within the limit and 3 over it. If part of the folder could not be read, it is 3 when the rest is
 over the limit already, and 1 when it is not.

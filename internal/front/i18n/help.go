@@ -58,6 +58,7 @@ options, or into a file or a program, it writes lines as du does.`,
 	"help.jobs":        "read `n` folders at once (default %d)",
 	"help.time-limit":  "stop after this `time`, like 30s or 5m, and show what was measured",
 	"help.errors":      "list everything that could not be read",
+	"help.older-than":  "count only the files not read or written since this `time`, like 90d or 2026-01-01",
 
 	"help.now.short": "Show what fills a disk right now, without reading its folders",
 	"help.now.long": `Show what fills a disk right now, without reading its folders.
@@ -268,6 +269,7 @@ var helpKo = map[string]string{
 	"help.jobs":        "폴더를 한 번에 `n`개씩 읽기(기본값 %d)",
 	"help.time-limit":  "이 시간(`time`)이 지나면 멈추고 잰 데까지 보기. 예: 30s, 5m",
 	"help.errors":      "읽지 못한 것 모두 보기",
+	"help.older-than":  "이 시간(`time`) 뒤로 읽거나 쓰지 않은 파일만 세기. 예: 90d, 2026-01-01",
 
 	"help.now.short": "폴더를 읽지 않고 지금 디스크를 채우는 것 보기",
 	"help.now.long": `폴더를 읽지 않고 지금 디스크를 채우는 것을 보여 줍니다.

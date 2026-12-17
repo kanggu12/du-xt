@@ -40,6 +40,8 @@ type scanOptions struct {
 	// patterns are all the patterns of --exclude and --exclude-from, once
 	// prepare has read them.
 	patterns []string
+	// older is --older-than, for the commands that have it.
+	older sinceValue
 }
 
 // ownFlags adds the options to one of duxt's own commands.
@@ -59,6 +61,11 @@ func (o *scanOptions) flags(f *pflag.FlagSet) {
 	f.VarP((*jobsValue)(&o.Readers), "jobs", "j", i18n.T("help.jobs", scan.DefaultReaders()))
 	f.Var((*lengthValue)(&o.limit), "time-limit", i18n.T("help.time-limit"))
 	f.BoolVar(&o.allErrors, "errors", false, i18n.T("help.errors"))
+}
+
+// ageFlag adds --older-than to a command.
+func (o *scanOptions) ageFlag(f *pflag.FlagSet) {
+	f.Var(&o.older, "older-than", i18n.T("help.older-than"))
 }
 
 // prepare checks the options and reads the patterns.
@@ -86,6 +93,15 @@ func (o *scanOptions) prepare() error {
 	}
 	o.Exclude = pattern.New(patterns)
 	o.patterns = patterns
+	if o.older.set {
+		// From the moment the command starts, as --since.
+		from, err := parseSince(o.older.text, time.Now())
+		if err != nil {
+			return usageError{err}
+		}
+		// 0 is none, and 1970 itself leaves out nothing either.
+		o.Unused = max(from.UnixNano(), 1)
+	}
 	return nil
 }
 

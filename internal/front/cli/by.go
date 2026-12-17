@@ -23,6 +23,7 @@ func newBy(s streams) *cobra.Command {
 	f := c.Flags()
 	f.SortFlags = false
 	o.ownFlags(f)
+	o.ageFlag(f)
 	f.BoolVar(&asJSON, "json", false, i18n.T("help.json-each"))
 	f.BoolVar(&asCSV, "csv", false, i18n.T("help.csv"))
 	c.RunE = func(c *cobra.Command, args []string) error {

@@ -31,6 +31,7 @@ func newCheck(s streams) *cobra.Command {
 	f.Var(&limit, "max", i18n.T("help.check.max"))
 	f.BoolVar(&apparent, "apparent-size", false, i18n.T("help.check.apparent"))
 	o.ownFlags(f)
+	o.ageFlag(f)
 	f.BoolVar(&asJSON, "json", false, i18n.T("help.json-each"))
 	c.RunE = func(c *cobra.Command, args []string) error {
 		if !limit.set {
