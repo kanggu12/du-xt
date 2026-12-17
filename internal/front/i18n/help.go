@@ -62,7 +62,7 @@ options, or into a file or a program, it writes lines as du does.`,
 	"help.no-gentle":   "read at full speed on GPFS as well",
 	"help.tape":        "show the length that has no space on the disk: on GPFS what is on tape only, elsewhere the holes of sparse files (on by itself on GPFS)",
 	"help.no-tape":     "leave out what is on tape only on GPFS as well",
-	"help.older-than":  "count only the files not read or written since this `time`, like 90d or 2026-01-01",
+	"help.older-than":  "count only the files not read or written since this `time`, like 90d or 2026-01-01; 90 alone is days",
 
 	"help.now.short": "Show what fills a disk right now, without reading its folders",
 	"help.now.long": `Show what fills a disk right now, without reading its folders.
@@ -242,6 +242,7 @@ filesystem mounted in them are refused. Links are deleted and not followed.`,
 	"usage.minus-zero":    "-0 shows nothing",
 	"usage.length":        "not a length of time: use one like 30s, 5m or 2h",
 	"usage.back":          "not a length of time: use one like 90m, 36h, 7d, 2w or 1y",
+	"usage.back-none":     "a length of time above 0, like 90m, 36h, 7d, 2w or 1y",
 	"usage.time":          "not a time: use one like 7d or 36h, or a date like 2026-12-01",
 	"usage.future":        "is in the future",
 	"usage.1970":          "is before 1970",
@@ -311,7 +312,7 @@ var helpKo = map[string]string{
 	"help.no-gentle":   "GPFS에서도 제 속도로 읽기",
 	"help.tape":        "디스크에 공간이 없는 길이 보기. GPFS에서는 테이프에만 있는 양, 다른 곳에서는 희소 파일의 빈 곳(GPFS에서는 저절로 켜짐)",
 	"help.no-tape":     "GPFS에서도 테이프에만 있는 양을 보이지 않기",
-	"help.older-than":  "최근 이 기간(`time`) 동안, 또는 이 날짜 이후로 읽거나 쓰지 않은 파일만 세기. 예: 90d, 2026-01-01",
+	"help.older-than":  "최근 이 기간(`time`) 동안, 또는 이 날짜 이후로 읽거나 쓰지 않은 파일만 세기. 예: 90d, 2026-01-01, 숫자만 쓰면 날 수",
 
 	"help.now.short": "폴더를 읽지 않고 지금 디스크를 채우는 것 보기",
 	"help.now.long": `폴더를 읽지 않고 지금 디스크를 채우는 것을 보여 줍니다.
@@ -484,6 +485,7 @@ du -x처럼 폴더가 있는 디스크만 봅니다. 남은 공간과 차는 속
 	"usage.minus-zero":    "-0이면 보일 것이 없습니다",
 	"usage.length":        "시간으로 읽을 수 없습니다. 30s, 5m, 2h처럼 적습니다",
 	"usage.back":          "시간으로 읽을 수 없습니다. 90m, 36h, 7d, 2w, 1y처럼 적습니다",
+	"usage.back-none":     "0보다 긴 시간을 90m, 36h, 7d, 2w, 1y처럼 적습니다",
 	"usage.time":          "언제인지 읽을 수 없습니다. 7d, 36h 같은 기간이나 2026-12-01 같은 날짜로 적습니다",
 	"usage.future":        "아직 오지 않은 때입니다",
 	"usage.1970":          "1970년 이전입니다",

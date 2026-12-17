@@ -75,9 +75,14 @@ func TestOlderThanCountsTheFilesNotUsedSince(t *testing.T) {
 			t.Errorf("%v: %d %s", args, code, errOut)
 		}
 	}
-	for _, since := range []string{"2999-01-01", "soon", "0d"} {
-		if code, _, _ := call(t, tr.Path, 0, "--older-than", since, "."); code != 2 {
-			t.Errorf("%s: %d", since, code)
+	for since, want := range map[string]string{"2999-01-01": "in the future", "soon": "--older-than soon: ", "0d": "--older-than 0d: a length of time above 0", "0": "--older-than 0: a length"} {
+		if code, _, errOut := call(t, tr.Path, 0, "--older-than", since, "."); code != 2 || !strings.Contains(errOut, want) {
+			t.Errorf("%s: %d %s", since, code, errOut)
 		}
+	}
+	// A number alone is days.
+	code, out, errOut := call(t, tr.Path, 0, "--json", "-s", "--older-than", "30", ".")
+	if got := least(folders(t, out)["."], "apparent"); code != 0 || got != 100_007 {
+		t.Errorf("%d (%d %s)", got, code, errOut)
 	}
 }

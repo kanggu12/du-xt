@@ -66,8 +66,8 @@ So it is for a folder with GPFS mounted below it, unless `-x` keeps the scan on 
 on any filesystem, where it is the holes of sparse files, and `--no-tape` leaves it out on GPFS. The sum is added up
 file by file, so small files that take more space than their length do not make it less.
 
-`--older-than 90d` counts only the files that were not read or written in the last 90 days; a date like `2026-01-01`
-works as well. The folders stay, and the sizes are of the files that are left. A filesystem mounted with `noatime` does
+`--older-than 90d` counts only the files that were not read or written in the last 90 days; `90` alone is days, and a
+date like `2026-01-01` works as well. The folders stay, and the sizes are of the files that are left. A filesystem mounted with `noatime` does
 not record reading, so there it is when they were written. `by` and `check` take it as well.
 
 The words follow the locale, in English or Korean. `DUXT_LANG=en` or `ko` sets them. The reasons that the system gives,

@@ -153,6 +153,20 @@ func (v *sinceValue) Set(s string) error {
 func (v *sinceValue) String() string { return "" }
 func (v *sinceValue) Type() string   { return "time" }
 
+// olderValue is --older-than: a time as --since takes it, or a number alone, which is days
+// as other tools take it.
+type olderValue sinceValue
+
+func (v *olderValue) Set(s string) error {
+	if _, err := strconv.ParseUint(s, 10, 32); err == nil {
+		s += "d"
+	}
+	return (*sinceValue)(v).Set(s)
+}
+
+func (v *olderValue) String() string { return "" }
+func (v *olderValue) Type() string   { return "time" }
+
 // ago is a length of time back, like 36h or 1.5d.
 var ago = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)(m|h|d|w|y)$`)
 
@@ -169,7 +183,10 @@ func parseSince(s string, now time.Time) (time.Time, error) {
 		n, err := strconv.ParseFloat(m[1], 64)
 		back := time.Duration(n * float64(agoUnits[m[2]]))
 		// More than a few centuries does not fit, and means nothing here.
-		if err != nil || n <= 0 || n > 100*365 || back <= 0 {
+		switch {
+		case err == nil && n == 0:
+			return time.Time{}, errors.New(i18n.T("usage.back-none"))
+		case err != nil || n < 0 || n > 100*365 || back <= 0:
 			return time.Time{}, errors.New(i18n.T("usage.back"))
 		}
 		return now.Add(-back), nil

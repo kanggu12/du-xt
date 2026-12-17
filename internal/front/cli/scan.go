@@ -90,7 +90,7 @@ func (o *scanOptions) flags(f *pflag.FlagSet) {
 
 // ageFlag adds --older-than to a command.
 func (o *scanOptions) ageFlag(f *pflag.FlagSet) {
-	f.Var(&o.older, "older-than", i18n.T("help.older-than"))
+	f.Var((*olderValue)(&o.older), "older-than", i18n.T("help.older-than"))
 }
 
 // tapeFlag adds --tape and --no-tape to a command that shows what is on tape only.
