@@ -28,11 +28,12 @@
    which the `≤` says.
 4. **The selected entry,** and a sentence on what it grew.
 5. **Its space:** on the disk, with its share of the open folder, the length of its files, and what deleting it
-   [gives back](full-disk.md#what-deleting-gives-back).
+   [gives back](full-disk.md#what-deleting-gives-back). On GPFS with Storage Archive, or with `--tape`, *on tape* is
+   the part of the length that is [on tape only](commands.md#duxt).
 6. **Its growth** in the last hour, day, week, month and year, each bar against its size now.
-7. **The largest folders in it.** For the row of files, such as `(3 files)`, it lists the largest files by name. That row
-   has all that is right in the folder, also the space of its own list of names, so it can be a little more than its
-   files together.
+7. **The largest folders in it.** For the row of files, such as `(3 files)`, it lists the largest files by name. That
+   row has all that is right in the folder, also the space of its own list of names, so it can be a little more than
+   its files together.
 8. **The status line and the keys.** The line says how much was measured, when, and what could not be read.
 
 A terminal narrower than 100 columns has no right side. Its sentence is on the status line then, and the files are under
@@ -112,8 +113,11 @@ snapshots are left out of `/`, and the free space is that of the whole disk.
 | `--cross-file-system` | go into the other filesystems mounted inside too, as du does |
 | `--read-only` | take the keys away that delete |
 | `--theme dark` or `light` | the colors, for a terminal that does not tell its own |
-| `--exclude`, `-X`, `-j`, `--time-limit` | as for [every scan](commands.md#options-of-every-scan) |
+| `--older-than` | count only the files not used for that long, as [`duxt FOLDER`](commands.md#duxt) does |
+| `--tape`, `--no-tape` | show what is on tape only beside the length, or not; on GPFS it is shown by itself |
+| `--exclude`, `-X`, `-j`, `--time-limit`, `--gentle` | as for [every scan](commands.md#options-of-every-scan) |
 
 The screen ends with the exit code of its last scan, as `duxt FOLDER` would. Without a terminal, or in one that only
-adds text (`TERM=dumb`), `duxt browse` ends with an error, and `duxt` alone writes what `duxt .` does. The words follow
+adds text (`TERM=dumb`), `duxt browse` ends with an error, and `duxt` alone writes what `duxt .` does. `duxt` with
+no folder takes the options of the scan in this table as well, and opens the screen with them. The words follow
 the locale, in English or Korean, and `DUXT_LANG=en` or `ko` sets them.

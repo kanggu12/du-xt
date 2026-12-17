@@ -708,6 +708,9 @@ func (t *Tree) Sizes(id ID) Sizes {
 	}
 }
 
+// CountsHoles reports whether the tree counts Sizes.Holes, with Options.Holes.
+func (t *Tree) CountsHoles() bool { return t.holes != nil }
+
 // holesOf is Sizes.Holes: a part of the length, so a range wherever the length is one.
 func (t *Tree) holesOf(id ID, n *node) ledger.Bytes {
 	if t.holes == nil {
@@ -742,6 +745,11 @@ func (t *Tree) Files(id ID) Sizes {
 	// list of names stays when the files go. Where the folder's sum fits, so does this: it is right
 	// in the end, whatever went past the end of a number on the way.
 	own, over := n.sum, n.over
+	// The holes are counted as the length is, where they are counted at all.
+	var holes int64
+	if t.holes != nil {
+		holes = t.holes[id/perPage][id%perPage]
+	}
 	own.inodes--
 	own.freed -= int64(t.lists[id/perPage][id%perPage]) * 512
 	for c := range ID(n.count) {
@@ -750,6 +758,9 @@ func (t *Tree) Files(id ID) Sizes {
 		own.freed -= kid.sum.freed
 		own.apparent -= kid.sum.apparent
 		own.inodes -= kid.sum.inodes
+		if t.holes != nil {
+			holes -= t.holes[(n.first+c)/perPage][(n.first+c)%perPage]
+		}
 	}
 	// Add back the files with several links that the subfolders took twice.
 	if m := t.meets[id]; m != nil {
@@ -757,6 +768,7 @@ func (t *Tree) Files(id ID) Sizes {
 		own.freed += m.sum.freed
 		own.apparent += m.sum.apparent
 		own.inodes += m.sum.inodes
+		holes += m.holes
 	}
 	size := func(v int64, bit, odd uint8) ledger.Bytes {
 		// Nothing is known of a difference of sums that did not fit.
@@ -773,7 +785,22 @@ func (t *Tree) Files(id ID) Sizes {
 		Apparent: size(own.apparent, overApparent, oddApparent),
 		Freed:    size(own.freed, overFreed, oddDisk),
 		Inodes:   size(own.inodes, overInodes, 0),
+		Holes:    t.filesHoles(holes, over, why),
 	}
+}
+
+// filesHoles is Sizes.Holes of the files right in a folder, as Files is: a part of their length.
+func (t *Tree) filesHoles(holes int64, over uint8, why ledger.Reason) ledger.Bytes {
+	if t.holes == nil {
+		return ledger.Bytes{}
+	}
+	if over&overApparent != 0 {
+		return ledger.AtLeast(0, why|ledger.TooLarge)
+	}
+	if why != 0 {
+		holes = max(holes, 0)
+	}
+	return ranged(holes, over, 0, oddApparent, why)
 }
 
 // Newest is when anything in the tree was last written to, in nanoseconds since 1970, or 0

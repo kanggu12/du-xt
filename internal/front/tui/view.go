@@ -702,7 +702,12 @@ func (m model) details(w, h int) []string {
 	}
 	lines = append(lines,
 		"  "+label(i18n.T("tui.disk"))+Fg(t.Muted).Render(fitRight(share, 4))+size(r.sizes.Disk, room-4)+t.Bar(barW, whole, Part{least(r.sizes.Disk), t.Muted}),
-		"  "+label(i18n.T("tui.length"))+size(r.sizes.Apparent, room),
+		"  "+label(i18n.T("tui.length"))+size(r.sizes.Apparent, room))
+	// What of the length is on tape only, on GPFS or with --tape.
+	if m.res.Tree.CountsHoles() {
+		lines = append(lines, "  "+label(i18n.T("tui.tape"))+size(r.sizes.Holes, room))
+	}
+	lines = append(lines,
 		"  "+label(i18n.T("tui.freed"))+size(r.sizes.Freed, room),
 		"  "+label(i18n.T("tui.items"))+number(items, counted, room),
 		"")

@@ -28,6 +28,8 @@ func newBrowse(s streams) *cobra.Command {
 	f := c.Flags()
 	f.SortFlags = false
 	o.ownFlags(f)
+	o.ageFlag(f)
+	o.tapeFlag(f)
 	f.BoolVar(&sf.cross, "cross-file-system", false, i18n.T("help.browse.cross"))
 	// -x is what the screen does anyway; it stays for the habit of typing it.
 	// --errors is for lines: the screen marks what could not be read itself.

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/kanggu12/du-xt/internal/core/ledger"
 	"github.com/kanggu12/du-xt/internal/core/tree"
@@ -100,6 +101,18 @@ func (o *duOptions) check() error {
 	return nil
 }
 
+// screenOptions are the options of duxt that the screen takes as well. -x is what the screen
+// does anyway.
+var screenOptions = []string{"one-file-system", "exclude", "exclude-from", "dereference-args", "jobs", "time-limit", "gentle", "no-gentle", "older-than", "tape", "no-tape"}
+
+// forScreen reports whether the options given are all ones that the screen takes. Any other
+// is for lines.
+func forScreen(f *pflag.FlagSet) bool {
+	screen := true
+	f.Visit(func(f *pflag.Flag) { screen = screen && slices.Contains(screenOptions, f.Name) })
+	return screen
+}
+
 // which is the size that the lines show.
 func (o *duOptions) which(s tree.Sizes) ledger.Bytes {
 	switch {
@@ -113,8 +126,8 @@ func (o *duOptions) which(s tree.Sizes) ledger.Bytes {
 
 // run measures the folders given and writes them.
 func (o *duOptions) run(c *cobra.Command, args []string, s streams) error {
-	// duxt alone in a terminal is the screen, with the options it takes.
-	if len(args) == 0 && s.draws() && c.Flags().NFlag() == 0 {
+	// duxt alone in a terminal is the screen, also with the options it takes.
+	if len(args) == 0 && s.draws() && forScreen(c.Flags()) {
 		if err := o.prepare(); err != nil {
 			return err
 		}

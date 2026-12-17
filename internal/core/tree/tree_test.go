@@ -477,6 +477,40 @@ func TestHolesAreCountedFileByFile(t *testing.T) {
 	}
 }
 
+// TestTheFilesRightInAFolderHaveTheirHoles counts the holes of the files right in a folder, a
+// file with a name there and one further down among them, once.
+func TestTheFilesRightInAFolderHaveTheirHoles(t *testing.T) {
+	tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 4096}, Options{Holes: true, Files: true})
+	c := tr.Contents()
+	c.Add(Entry{Name: []byte("a"), Folder: true, Disk: 4096}, true)
+	c.Add(Entry{Name: []byte("stub"), Links: 1, Disk: 0, Length: 1000}, false)
+	c.Add(Entry{Name: []byte("sparse"), Links: 1, Disk: 512, Length: 3000}, false)
+	c.Add(Entry{Name: []byte("twice"), Dev: 1, Ino: 9, Links: 2, Disk: 0, Length: 500}, false)
+	first, _ := tr.Fill(Top, &c)
+	c.Reset()
+	c.Add(Entry{Name: []byte("also"), Dev: 1, Ino: 9, Links: 2, Disk: 0, Length: 500}, false)
+	tr.Fill(first, &c)
+	tr.Finish(ledger.Interrupted)
+	if got := tr.Files(Top).Holes; got != ledger.Exactly(1000+2488+500) {
+		t.Errorf("top: %v", got)
+	}
+	if got := tr.Files(first).Holes; got != ledger.Exactly(500) {
+		t.Errorf("a: %v", got)
+	}
+	if got := tr.Sizes(Top).Holes; got != ledger.Exactly(1000+2488+500) {
+		t.Errorf("all: %v", got)
+	}
+	// Without the option there are none.
+	none := New(Entry{Name: []byte("top"), Folder: true}, Options{Files: true})
+	c = none.Contents()
+	c.Add(Entry{Name: []byte("stub"), Links: 1, Disk: 0, Length: 1000}, false)
+	none.Fill(Top, &c)
+	none.Finish(ledger.Interrupted)
+	if got := none.Files(Top).Holes; got != (ledger.Bytes{}) {
+		t.Errorf("%v", got)
+	}
+}
+
 func TestAKeptFileMeasuresAsItself(t *testing.T) {
 	tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 1}, Options{KeepLinked: true})
 	var c Contents

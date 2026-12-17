@@ -57,7 +57,8 @@ $ duxt /srv
 </p>
 
 In a narrow terminal the names come first: the bar leaves, and then ITEMS, LENGTH, FREED, the percentage and ON TAPE. A
-path that is still too long loses its middle. `duxt` with no folder, in a terminal, opens [the screen](screen.md).
+path that is still too long loses its middle. `duxt` with no folder, in a terminal, opens [the screen](screen.md), also
+with the options of the scan that it takes, such as `--older-than` or `--exclude`.
 
 On IBM Storage Scale, once called GPFS, IBM Storage Archive moves files to tape and leaves stubs of no blocks: a file
 there takes less space on the disk than its length. There the table has the column ON TAPE and a line under it with what
@@ -67,8 +68,9 @@ on any filesystem, where it is the holes of sparse files, and `--no-tape` leaves
 file by file, so small files that take more space than their length do not make it less.
 
 `--older-than 90d` counts only the files that were not read or written in the last 90 days; `90` alone is days, and a
-date like `2026-01-01` works as well. The folders stay, and the sizes are of the files that are left. A filesystem mounted with `noatime` does
-not record reading, so there it is when they were written. `by` and `check` take it as well.
+date like `2026-01-01` works as well. The folders stay, and the sizes are of the files that are left. A filesystem
+mounted with `noatime` does not record reading, so there it is when they were written. `by`, `check`, `tape` and the
+screen take it as well.
 
 The words follow the locale, in English or Korean. `DUXT_LANG=en` or `ko` sets them. The reasons that the system gives,
 such as `permission denied`, stay in English.

@@ -919,6 +919,17 @@ func TestTheRestOfWhatGrewHasBoth(t *testing.T) {
 	}
 }
 
+// TestTheScreenTakesTheOptionsOfTheScan opens the screen from duxt alone with the options of
+// the scan that it takes as well, and writes lines with any other.
+func TestTheScreenTakesTheOptionsOfTheScan(t *testing.T) {
+	for args, want := range map[string]bool{"": true, "--older-than 90d": true, "--tape -x --exclude a -j 2": true, "--gentle --time-limit 1m": true, "-s": false, "--older-than 90d -h": false, "--errors": false, "--json": false} {
+		root := newRoot(streams{}, nil)
+		if err := root.ParseFlags(strings.Fields(args)); err != nil || forScreen(root.Flags()) != want {
+			t.Errorf("%q: %v %v", args, !want, err)
+		}
+	}
+}
+
 // TestATerminalThatOnlyAddsTextHasNoScreen runs what opens the screen in one: duxt alone writes
 // the table, and browse says that it cannot. A question can still be asked there.
 func TestATerminalThatOnlyAddsTextHasNoScreen(t *testing.T) {

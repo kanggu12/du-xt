@@ -208,8 +208,8 @@ same way, and the folder has `tape`; without `--max` there is no `limit` and `ov
 
 The folder itself comes first, then what is right in it, the largest first. `migrated`, `premigrated` and `resident` are
 M, P and R, and `unknown` the files of the sample that `mmlsattr` told nothing of. `mmlsattr` says whether it is there.
-`sample` is 0 without it or with `--sample 0`, and the counts are left out then. `tasks` is there with `--tasks` or `--tasks-cmd`, and `tasks_error` in its place when they
-could not be found out; `ids` are the first three.
+`sample` is 0 without it or with `--sample 0`, and the counts are left out then. `tasks` is there with `--tasks` or
+`--tasks-cmd`, and `tasks_error` in its place when they could not be found out; `ids` are the first three.
 
 ## duxt delete
 

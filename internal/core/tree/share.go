@@ -181,6 +181,8 @@ func nameKey(dir File, name []byte) uint64 {
 // subfolders' sums says: the files with several links that meet there.
 type meet struct {
 	sum amount
+	// holes are the holes of the files of sum, with Options.Holes.
+	holes int64
 	// over is set for ages that did not fit.
 	over uint8
 	// ages are in the layout of a node's ages.
@@ -198,22 +200,22 @@ type meet struct {
 func (t *Tree) meetAt(spots []spot, i int, f sharedFile, freed int64) {
 	s := spots[i]
 	if freed > 0 && (!s.here || slices.ContainsFunc(spots, func(below spot) bool { return below.up == i })) {
-		t.meetAdd(s.node, amount{freed: -freed}, age{})
+		t.meetAdd(s.node, amount{freed: -freed}, 0, age{})
 	}
 	// What the file is in a sum.
-	one := amount{disk: f.disk, apparent: f.length, inodes: 1}
+	one, holes := amount{disk: f.disk, apparent: f.length, inodes: 1}, hole(f.disk, f.length)
 	if s.up >= 0 {
 		// The way from this spot is one that arrives at the spot above.
-		t.meetAdd(spots[s.up].node, one, f.ages)
+		t.meetAdd(spots[s.up].node, one, holes, f.ages)
 	}
 	if !s.here {
 		// No name here: every way up is a subfolder's, so one is taken back.
-		t.meetAdd(s.node, amount{-one.disk, -one.apparent, 0, -one.inodes}, f.ages.negated())
+		t.meetAdd(s.node, amount{-one.disk, -one.apparent, 0, -one.inodes}, -holes, f.ages.negated())
 	}
 }
 
-// meetAdd adds one file's size and ages to what Files adds back at a folder.
-func (t *Tree) meetAdd(id ID, a amount, ages age) {
+// meetAdd adds one file's size, holes and ages to what Files adds back at a folder.
+func (t *Tree) meetAdd(id ID, a amount, holes int64, ages age) {
 	if t.meets == nil {
 		t.meets = map[ID]*meet{}
 	}
@@ -227,6 +229,7 @@ func (t *Tree) meetAdd(id ID, a amount, ages age) {
 	m.sum.apparent += a.apparent
 	m.sum.freed += a.freed
 	m.sum.inodes += a.inodes
+	m.holes += holes
 	// A file older than every moment adds to no age.
 	if ages.touched != 0 && !addAge(m.ages, ages, len(t.since)) {
 		m.over |= overAges

@@ -2,8 +2,11 @@ package cli
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kanggu12/du-xt/internal/testutil/fstree"
 )
@@ -22,6 +25,32 @@ func archived(t *testing.T) string {
 	tr.Resize("single.bin", 10<<20)
 	tr.Settle()
 	return tr.Path
+}
+
+// TestTheScreenShowsWhatIsOnTape shows the length without blocks beside the length, of a
+// folder and of a file, only where it is counted.
+func TestTheScreenShowsWhatIsOnTape(t *testing.T) {
+	dir := archived(t)
+	code, out, errOut := call(t, dir, 0, "browse", "--snapshot", "120x30", "--tape", ".")
+	if out = ansi.Strip(out); code != 0 || !regexp.MustCompile(`length +256M +\n.*on tape +256M +\n`).MatchString(out) {
+		t.Errorf("%d %s\n%s", code, errOut, out)
+	}
+	// The row of the files right in it, and the file opened from there.
+	for _, keys := range []string{"end", "end,right"} {
+		_, out, _ = call(t, dir, 0, "browse", "--snapshot", "120x30", "--tape", "--keys", keys, ".")
+		if !regexp.MustCompile(`on tape +10\.0M +\n`).MatchString(ansi.Strip(out)) {
+			t.Errorf("%s: %s", keys, ansi.Strip(out))
+		}
+	}
+	_, out, _ = call(t, dir, 0, "browse", "--snapshot", "120x30", "--keys", "right", "mixed")
+	if out = ansi.Strip(out); strings.Contains(out, "on tape") || !strings.Contains(out, "length") {
+		t.Errorf("without --tape: %s", out)
+	}
+	// The files left out are left out of the screen as well.
+	code, out, _ = call(t, dir, 0, "browse", "--snapshot", "120x30", "--older-than", "1d", ".")
+	if out = ansi.Strip(out); code != 0 || strings.Contains(out, "300K") || !strings.Contains(out, "mixed/") {
+		t.Errorf("--older-than: %d %s", code, out)
+	}
 }
 
 // TestSmallFilesDoNotHideWhatIsOnTape has one file on tape only among many small ones, each

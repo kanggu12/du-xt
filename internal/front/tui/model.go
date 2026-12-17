@@ -812,6 +812,10 @@ func (m model) fileRows(dir tree.ID) []row {
 		}
 		r := row{id: dir, file: true, name: f.Name, grew: make([]tree.Growth, len(periods))}
 		r.sizes = tree.Sizes{Disk: ledger.Exactly(f.Disk), Apparent: ledger.Exactly(f.Length), Freed: ledger.Exactly(f.Disk), Inodes: ledger.Exactly(1)}
+		// Its length without blocks, as the scan counts it.
+		if m.res.Tree.CountsHoles() {
+			r.sizes.Holes = ledger.Exactly(max(f.Length-f.Disk, 0))
+		}
 		// With another name somewhere the space stays.
 		if f.Links > 1 {
 			r.sizes.Freed = ledger.Exactly(0)
