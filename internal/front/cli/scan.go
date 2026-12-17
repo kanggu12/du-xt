@@ -61,8 +61,9 @@ func pair(f *pflag.FlagSet, c *choice, name, on, off string) {
 	f.VarPF(action(func() { *c = choice{on: false, set: true} }), "no-"+name, "", off).NoOptDefVal = "true"
 }
 
-// archive tells a filesystem that keeps files on tape as well. Tests put another one in.
-var archive = mounts.Archive
+// archive tells a filesystem that keeps files on tape as well, and archiveBelow one mounted
+// below a folder. Tests put others in.
+var archive, archiveBelow = mounts.Archive, mounts.ArchiveBelow
 
 // stepBack lowers the priority of the program once: it is for good.
 var stepBack = sync.OnceFunc(func() { _ = host.StepBack() })
@@ -160,15 +161,17 @@ func (o *scanOptions) following(path string) scan.Options {
 	if _, err := os.Stat(path); o.own && err == nil {
 		opts.Follow = true
 	}
-	tape := archive(path)
+	// A scan that goes on to other filesystems reaches one mounted below as well.
+	tape := archive(path) || !opts.OneFilesystem && archiveBelow(path)
 	opts.Tape = o.tape.on || (!o.tape.set && tape)
 	// A filesystem that many computers share answers all of them. The program steps back
-	// for good, and the folders after this one are read as gently.
+	// for good, and the folders after this one are read with as few readers.
 	if o.gentle.on || (!o.gentle.set && tape) {
 		stepBack()
-		if opts.Readers == 0 {
-			opts.Readers = host.Readers(host.Now())
+		if o.Readers == 0 {
+			o.Readers = host.Readers(host.Now())
 		}
+		opts.Readers = o.Readers
 	}
 	return opts
 }

@@ -62,8 +62,9 @@ path that is still too long loses its middle. `duxt` with no folder, in a termin
 On IBM Storage Scale, once called GPFS, IBM Storage Archive moves files to tape and leaves stubs of no blocks: a file
 there takes less space on the disk than its length. There the table has the column ON TAPE and a line under it with what
 of the length is on tape only, the formats for programs have it too, and the scan is [gentle](#options-of-every-scan).
-`--tape` shows ON TAPE on any filesystem, where it is the holes of sparse files, and `--no-tape` leaves it out on GPFS.
-The sum is of the folder as a whole, so small files that take more space than their length make it less.
+So it is for a folder with GPFS mounted below it, unless `-x` keeps the scan on one filesystem. `--tape` shows ON TAPE
+on any filesystem, where it is the holes of sparse files, and `--no-tape` leaves it out on GPFS. The sum is added up
+file by file, so small files that take more space than their length do not make it less.
 
 `--older-than 90d` counts only the files that were not read or written in the last 90 days; a date like `2026-01-01`
 works as well. The folders stay, and the sizes are of the files that are left. A filesystem mounted with `noatime` does
@@ -510,7 +511,7 @@ For programs: [`--json`](formats.md#duxt-doctor).
 | `-j`, `--jobs` | read this many folders at once; [by default](internals.md#scanning) 16, and up to 32 with more CPUs |
 | `--time-limit` | stop after this time, like `30s` or `5m`, and show what was measured |
 | `--errors` | list everything that could not be read; the screen has no such option |
-| `--gentle`, `--no-gentle` | a gentle scan, or not: on by itself on GPFS, which every computer that mounts it shares |
+| `--gentle`, `--no-gentle` | a gentle scan, or not: on by itself on GPFS, which every computer that mounts it shares, and with GPFS below unless `-x` is given |
 
 A gentle scan runs at the lowest CPU priority and in the idle I/O class, as `nice -n 19` and `ionice -c 3` do, and reads
 as many folders at once as there are CPUs that nobody uses, up to 8, or one when more than 60% of the memory is in use.

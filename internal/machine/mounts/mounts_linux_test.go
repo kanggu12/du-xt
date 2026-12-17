@@ -136,6 +136,16 @@ func TestAFilesystemMountedTwiceIsRepeated(t *testing.T) {
 	}
 }
 
+// TestGPFSBelowIsFound looks for GPFS mounted in a folder, below it.
+func TestGPFSBelowIsFound(t *testing.T) {
+	table := []Mount{{Point: "/", Type: "ext4"}, {Point: "/mnt/gpfs1", Type: "gpfs"}, {Point: "/mnt/gpfs1/in", Type: "xfs"}, {Point: "/data", Type: "xfs"}}
+	for path, want := range map[string]bool{"/": true, "/mnt": true, "/mnt/gpfs1": false, "/mnt/gpfs1/in": false, "/data": false, "/mnt/gpfs": false} {
+		if got := archiveBelow(table, path); got != want {
+			t.Errorf("%s: %v, want %v", path, got, want)
+		}
+	}
+}
+
 // TestTheFolderOneIsInIsResolved goes into a folder by a link. A shell keeps the path with the
 // link, and the table of mounts has the one without.
 func TestTheFolderOneIsInIsResolved(t *testing.T) {

@@ -8,6 +8,8 @@ import "runtime"
 type Busy struct {
 	// Load is the number of programs that wanted a CPU in the last minute, on average.
 	Load float64
+	// CPUs is how many CPUs the computer has, of which Load is. 0 is not known.
+	CPUs int
 	// Used is the share of the memory in use, from 0 to 1. It is 0 where it is not known.
 	Used float64
 }
@@ -26,6 +28,14 @@ func Readers(b Busy) int {
 	if b.Used > crowded {
 		return 1
 	}
-	free := runtime.NumCPU() - int(b.Load+0.5)
+	// The CPUs this program may use, which a container or its limit of CPU time can make
+	// fewer than those of the computer.
+	ours := runtime.GOMAXPROCS(0)
+	// The load is of the whole computer, and its part on ours as large as theirs is of all.
+	busy := b.Load
+	if b.CPUs > ours {
+		busy = b.Load * float64(ours) / float64(b.CPUs)
+	}
+	free := ours - int(busy+0.5)
 	return min(max(free, 1), Most)
 }

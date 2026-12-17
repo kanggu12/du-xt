@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -264,4 +265,20 @@ const gpfs = 0x47504653
 func Archive(path string) bool {
 	var st unix.Statfs_t
 	return unix.Statfs(path, &st) == nil && int64(st.Type) == gpfs
+}
+
+// ArchiveBelow reports whether GPFS is mounted somewhere below a folder, where a scan that
+// goes on to other filesystems reaches it.
+func ArchiveBelow(path string) bool {
+	table, err := Table("self")
+	if err != nil {
+		return false
+	}
+	real, err := resolved(path)
+	return err == nil && archiveBelow(table, real)
+}
+
+// archiveBelow is ArchiveBelow for a table, which calls GPFS by its old name.
+func archiveBelow(table []Mount, path string) bool {
+	return slices.ContainsFunc(table, func(m Mount) bool { return m.Type == "gpfs" && m.Point != path && within(m.Point, path) })
 }

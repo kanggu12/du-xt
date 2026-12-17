@@ -5,21 +5,44 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
 
-// Now reads what the computer does: the load from /proc/loadavg, and the memory from
-// /proc/meminfo. What cannot be read is 0.
+// Now reads what the computer does: the load from /proc/loadavg, its CPUs from
+// /sys/devices/system/cpu/online, and the memory from /proc/meminfo. What cannot be read is 0.
 func Now() Busy {
 	var b Busy
 	if s, err := os.ReadFile("/proc/loadavg"); err == nil {
 		fmt.Sscan(string(s), &b.Load)
 	}
+	if s, err := os.ReadFile("/sys/devices/system/cpu/online"); err == nil {
+		b.CPUs = online(string(s))
+	}
 	if s, err := os.ReadFile("/proc/meminfo"); err == nil {
 		b.Used = used(s)
 	}
 	return b
+}
+
+// online counts the CPUs in a list such as "0-3,8-11": numbers and ranges of them. One it
+// cannot read is 0.
+func online(list string) int {
+	n := 0
+	for part := range strings.SplitSeq(strings.TrimSpace(list), ",") {
+		from, to, ranged := strings.Cut(part, "-")
+		if !ranged {
+			to = from
+		}
+		a, errA := strconv.Atoi(from)
+		b, errB := strconv.Atoi(to)
+		if errA != nil || errB != nil || b < a {
+			return 0
+		}
+		n += b - a + 1
+	}
+	return n
 }
 
 // used is the share of the memory in use in the text of /proc/meminfo: what is not

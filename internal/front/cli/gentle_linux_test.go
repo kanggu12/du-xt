@@ -11,12 +11,33 @@ import (
 func onGPFS(t *testing.T) *int {
 	stepped := new(int)
 	archive, stepBack = func(string) bool { return true }, func() { *stepped++ }
-	t.Cleanup(func() { archive, stepBack = realArchive, realStepBack })
+	t.Cleanup(func() { archive, archiveBelow, stepBack = realArchive, realArchiveBelow, realStepBack })
 	return stepped
 }
 
 // The ones that the program has, put back after a test.
-var realArchive, realStepBack = archive, stepBack
+var realArchive, realArchiveBelow, realStepBack = archive, archiveBelow, stepBack
+
+// TestGPFSBelowCountsAsWell has GPFS mounted below the folder given: a scan that goes on to
+// other filesystems is as one of GPFS, and one that stays on one is not. A folder after it
+// is read with as few readers.
+func TestGPFSBelowCountsAsWell(t *testing.T) {
+	dir := archived(t)
+	stepped := onGPFS(t)
+	archive, archiveBelow = func(string) bool { return false }, func(string) bool { return true }
+	if _, out, _ := call(t, dir, 0, "--json", "."); !strings.Contains(out, `"tape":`) || *stepped != 1 {
+		t.Errorf("%d: %s", *stepped, out)
+	}
+	if _, out, _ := call(t, dir, 0, "--json", "-x", "."); strings.Contains(out, `"tape":`) || *stepped != 1 {
+		t.Errorf("%d: %s", *stepped, out)
+	}
+	var o scanOptions
+	first := o.following(dir)
+	archiveBelow = func(string) bool { return false }
+	if then := o.following(dir); first.Readers == 0 || then.Readers != first.Readers || then.Tape {
+		t.Errorf("%+v, then %+v", first, then)
+	}
+}
 
 // TestGPFSShowsTapeAndStepsBackByItself measures a folder that is taken for GPFS, with and
 // without the options that it sets.

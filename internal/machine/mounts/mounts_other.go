@@ -21,3 +21,6 @@ func Repeated(string) (twice, loop bool) { return false, true }
 
 // Archive is false.
 func Archive(string) bool { return false }
+
+// ArchiveBelow is never so here.
+func ArchiveBelow(string) bool { return false }

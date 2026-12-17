@@ -117,3 +117,12 @@ func TestEveryThreadStepsBack(t *testing.T) {
 		}
 	}
 }
+
+// TestTheCPUsOnlineAreCounted reads lists of CPUs as the kernel writes them.
+func TestTheCPUsOnlineAreCounted(t *testing.T) {
+	for list, want := range map[string]int{"0\n": 1, "0-127\n": 128, "0-3,8-11": 8, "0,2,4-5": 4, "": 0, "3-1": 0, "x": 0} {
+		if got := online(list); got != want {
+			t.Errorf("%q: %d, want %d", list, got, want)
+		}
+	}
+}

@@ -192,14 +192,15 @@ each folder where ways meet, what to add back, which is few folders even on a di
 ### A shared filesystem
 
 A filesystem like GPFS answers every computer that mounts it, and a scan from one of them takes its time from all the
-others. On GPFS, found by the number that `statfs` gives, and with `--gentle` elsewhere, duxt lowers its priority and
-reads with fewer readers.
+others. On GPFS, found by the number that `statfs` gives, below the folder by the table of mounts when the scan goes on
+to other filesystems, and with `--gentle` elsewhere, duxt lowers its priority and reads with fewer readers.
 Each of its threads gets the lowest priority for CPUs, 19, and the idle class for the disk, the same as `nice -n 19
 ionice -c 3`, and the threads that the runtime starts later take them over. `mmlsattr`, which `duxt tape` runs, inherits
-them too. The readers are as many as there are CPUs that nobody uses, by the load of the last minute in
-`/proc/loadavg`, from 1 to 8, and one when `/proc/meminfo` says that more than 60% of the memory is in use. The priority
-is for this computer; the other computers gain from the fewer readers. duxt does not raise it again, so the rest of the
-run stays gentle.
+them too. The readers are as many as there are CPUs that nobody uses, from 1 to 8, and one when `/proc/meminfo` says
+that more than 60% of the memory is in use. The CPUs are those that duxt may use, which a container or its limit can
+make fewer, and the load of the last minute in `/proc/loadavg`, which is of the whole computer, counts on them by their
+share of all CPUs. The priority is for this computer; the other computers gain from the fewer readers. duxt does not
+raise either again, so the rest of the run stays gentle.
 
 ### What is on tape
 
