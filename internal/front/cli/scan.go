@@ -243,11 +243,22 @@ func (o *scanOptions) each(ctx context.Context, paths []string, s streams, done 
 		}
 		var p scan.Progress
 		hide := show(s, &p)
-		// What is asked of the folder before it is read does not look at ctx.
-		opts, ok := inTime(ctx, func() scan.Options { return o.following(path) })
+		// What is asked of the folder before it is read does not look at ctx. It is asked of
+		// a copy, which is left to it when it does not answer in time.
+		type asked struct {
+			opts    scan.Options
+			readers int
+		}
+		got, ok := inTime(ctx, func() asked {
+			own := *o
+			opts := own.following(path)
+			return asked{opts, own.Readers}
+		})
+		opts := got.opts
 		var r *scan.Result
 		var err error
 		if ok {
+			o.Readers = got.readers
 			r, err = scan.Run(ctx, path, opts, &p)
 		}
 		hide()

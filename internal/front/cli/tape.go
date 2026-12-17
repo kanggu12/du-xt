@@ -107,7 +107,9 @@ func newTape(s streams) *cobra.Command {
 		// Set when mmlsattr or eeadm did not tell all that was asked.
 		incomplete := false
 		err = o.each(ctx, paths, s, func(r *scan.Result) {
-			taped := &report.Taped{Result: r, Rows: entries(r), Mmlsattr: mmlsattr != "", Archive: o.onTape(r.Path)}
+			// It answered before the scan, and does not look at ctx.
+			archive, _ := inTime(ctx, func() bool { return o.onTape(r.Path) })
+			taped := &report.Taped{Result: r, Rows: entries(r), Mmlsattr: mmlsattr != "", Archive: archive}
 			if mmlsattr != "" && sample > 0 {
 				taped.Sample = sample
 				taped.Complaint = states(ctx, mmlsattr, taped, sample, o.sampled(r.Path))
