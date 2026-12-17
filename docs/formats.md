@@ -126,7 +126,8 @@ three for the whole folder, one for each moment of the table's first lines. `-d`
 ```
 
 The folders are those that changed. `was` and `is` say whether a folder was there in each scan, and `from` is the path
-of a moved one before. `grew` is the range that the change of the space on the disk is in.
+of a moved one before. `grew` is the range that the change of the space on the disk is in. When `--from` names a file
+that cannot be read and no folder was given, `top` is `null` beside the `error`.
 
 ## duxt now
 

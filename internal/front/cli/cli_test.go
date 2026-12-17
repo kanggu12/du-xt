@@ -190,7 +190,9 @@ func TestCommandLines(t *testing.T) {
 		{"diff gone", exitIncomplete, "", "cannot read gone: no such file"},
 		{"by owner --json gone", exitIncomplete, `"error":"no such file or directory","by":"owner","owners":[]}`, "gone: no such file"},
 		{"check --max=102400 a", exitOver, "a: 104K, over the limit of 102400", ""},
-		{"diff --from gone a", exitIncomplete, "", "gone"},
+		{"diff --from gone a", exitIncomplete, "", "duxt: gone: no such file"},
+		// No folder given, and none known.
+		{"diff --from gone --json", exitIncomplete, `{"schema":1,"top":null,"complete":false,"error":"gone: no such file or directory","folders":[]}`, "duxt: gone: no such file"},
 		{"diff --from b.txt a", exitIncomplete, "", "b.txt: not a saved scan"},
 		// A variable that is not set is no wish for what comes without the option.
 		{"diff --from= a", exitUsage, "", "a file with an empty name"},

@@ -73,10 +73,15 @@ func JSON(w io.Writer, r *scan.Result, c Choice, limit *Limit) {
 }
 
 // JSONError writes the object for a folder that could not be measured at all, so
-// that every folder asked about has one.
+// that every folder asked about has one. path is "" for a folder that was not given
+// and could not be found out: it is null then.
 func JSONError(w io.Writer, path string, err error) {
 	fmt.Fprintf(w, `{"schema":%d,`, schema)
-	named(w, "top", path)
+	if path == "" {
+		io.WriteString(w, `"top":null`)
+	} else {
+		named(w, "top", path)
+	}
 	fmt.Fprintf(w, `,"complete":false,"error":%s,"folders":[]}`+"\n", value(text(i18n.Plain(err))))
 }
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -78,7 +79,13 @@ func newDiff(s streams) *cobra.Command {
 			// What is wrong with the command line is for the one who wrote it.
 			if wrong := (usageError{}); asJSON && !errors.As(err, &wrong) {
 				out, flush := buffered(s)
-				report.JSONError(out, paths[0], err)
+				// A file given alone tells the folder it is of, and one that cannot be read
+				// does not.
+				top := paths[0]
+				if o.from != "" && len(args) == 0 {
+					top = ""
+				}
+				report.JSONError(out, top, err)
 				if err := flush(); err != nil {
 					return err
 				}
@@ -228,6 +235,10 @@ type openedScan struct {
 // nor to change what is read here.
 func openScan(name string) (*openedScan, error) {
 	f, err := os.Open(name)
+	// The file, and what is wrong with it: "open" says nothing more.
+	if at := (*fs.PathError)(nil); errors.As(err, &at) {
+		return nil, fmt.Errorf("%s: %w", name, at.Err)
+	}
 	if err != nil {
 		return nil, err
 	}
