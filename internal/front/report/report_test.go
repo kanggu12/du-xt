@@ -95,7 +95,7 @@ func TestJSON(t *testing.T) {
 
 func TestCSV(t *testing.T) {
 	var b strings.Builder
-	w := NewCSV(&b)
+	w := NewCSV(&b, false)
 	w.Add(sample("x/", "big", "comma, quote\"\n", "\xff"), Choice{Depth: NoLimit})
 	rows, err := csv.NewReader(strings.NewReader(b.String())).ReadAll()
 	if err != nil {

@@ -18,6 +18,7 @@ var en = map[string]string{
 	"col.after":    "AFTER",
 	"col.owner":    "OWNER",
 	"col.group":    "GROUP",
+	"col.tape":     "ON TAPE",
 
 	// duxt grew.
 	"grew.since":   "Since %s (%s ago):",
@@ -295,6 +296,7 @@ var en = map[string]string{
 	"table.at-least":   "≥ means at least: part of it was not read.",
 	"table.impossible": "≥ means at least: a file says it takes more space than any disk has, and is left out.",
 	"table.too-large":  "≥ means at least: the sum is too large for a number.",
+	"table.tape":       "On tape only: %s, %s of the length.",
 
 	// duxt check.
 	"check.over":    "%s: %s, over the limit of %s",
@@ -340,6 +342,7 @@ var ko = map[string]string{
 	"col.after":    "후",
 	"col.owner":    "소유자",
 	"col.group":    "그룹",
+	"col.tape":     "테이프에만",
 
 	"grew.since":   "%s 이후(%s 전부터):",
 	"grew.nothing": "%s에는 %s 이후(%s 전부터) 새로 생기거나 다시 쓴 것이 없습니다.",
@@ -585,6 +588,7 @@ var ko = map[string]string{
 	"table.at-least":   "≥는 최소값입니다. 읽지 못한 부분이 있습니다.",
 	"table.impossible": "≥는 최소값입니다. 어떤 디스크보다 크다고 하는 파일이 있어, 그 파일은 뺐습니다.",
 	"table.too-large":  "≥는 최소값입니다. 합계가 숫자로 나타낼 수 있는 범위를 넘습니다.",
+	"table.tape":       "테이프에만 있는 양: %s, 길이의 %s.",
 
 	"check.over":    "%s: %s, 한도 %s 초과",
 	"check.within":  "%s: %s, 한도 %s 이내",

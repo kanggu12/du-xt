@@ -57,6 +57,10 @@ type Options struct {
 	Files bool
 	// Linked keeps the files with several names for tree.Linked, as Others does.
 	Linked bool
+	// Tape is set for a filesystem that keeps files on tape as well, as GPFS does with
+	// Storage Archive. Such a file takes less space on the disk than its length. The result
+	// says so, and nothing else changes.
+	Tape bool
 }
 
 // Result is a measured folder.
@@ -88,6 +92,8 @@ type Result struct {
 	// Left is how many known folders were not read because the scan was
 	// stopped.
 	Left int
+	// Tape is Options.Tape.
+	Tape bool
 }
 
 // Problem is a folder that could not be measured whole.
@@ -217,7 +223,7 @@ func Join(top, path string) string {
 func run(ctx context.Context, path string, src source, o Options, p *Progress) (res *Result, done bool) {
 	s := &scan{path: path, top: tree.File{Dev: src.top.Dev, Ino: src.top.Ino}, o: o, progress: p, tree: tree.New(src.top, tree.Options{KeepLinked: o.Linked || o.Others != nil, Since: o.Since, Identity: o.Identity, Owners: o.Owners, Files: o.Files, Twice: src.twice})}
 	s.ready.L = &s.mu
-	res = &Result{Path: path, Tree: s.tree, File: s.top}
+	res = &Result{Path: path, Tree: s.tree, File: s.top, Tape: o.Tape}
 	p.count(src.top)
 	done = true
 	switch {

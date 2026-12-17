@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -69,6 +70,7 @@ func (o *duOptions) flags(c *cobra.Command) {
 	f.BoolVarP(&o.null, "null", "0", false, i18n.T("help.null"))
 	o.scanOptions.flags(f)
 	o.ageFlag(f)
+	o.tapeFlag(f)
 	f.BoolVar(&o.json, "json", false, i18n.T("help.json-each"))
 	f.BoolVar(&o.csv, "csv", false, i18n.T("help.csv"))
 	f.BoolVar(&o.prom, "prom", false, i18n.T("help.prom"))
@@ -164,7 +166,7 @@ func (o *duOptions) run(c *cobra.Command, args []string, s streams) error {
 		add = func(r *scan.Result) { report.JSON(out, r, choice, nil) }
 		failed = func(path string, err error) { report.JSONError(out, path, err) }
 	case o.csv:
-		w := report.NewCSV(out)
+		w := report.NewCSV(out, slices.ContainsFunc(paths, o.tapeFor))
 		add = func(r *scan.Result) { w.Add(r, choice) }
 	case o.prom:
 		var results []*scan.Result

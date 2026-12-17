@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -55,6 +56,9 @@ func JSON(w io.Writer, r *scan.Result, c Choice, limit *Limit) {
 		line = appendRange(append(line, `,"apparent":`...), f.sizes.Apparent)
 		line = appendRange(append(line, `,"freed":`...), f.sizes.Freed)
 		line = appendRange(append(line, `,"inodes":`...), f.sizes.Inodes)
+		if r.Tape {
+			line = appendRange(append(line, `,"tape":`...), Tape(f.sizes))
+		}
 		w.Write(append(line, '}'))
 	})
 	io.WriteString(w, "]}\n")
@@ -111,12 +115,21 @@ func appendRange(to []byte, b ledger.Bytes) []byte {
 
 // CSV writes the folders as rows. The header comes first, once for all folders
 // given.
-type CSV struct{ w *csv.Writer }
+type CSV struct {
+	w *csv.Writer
+	// tape adds a column at the end for what is on tape only.
+	tape bool
+}
 
-// NewCSV writes the header.
-func NewCSV(w io.Writer) CSV {
-	c := CSV{csv.NewWriter(w)}
-	c.w.Write([]string{"path", "path_base64", "disk", "apparent", "freed", "inodes", "at_least_because"})
+// NewCSV writes the header. tape is set when any of the folders is on a filesystem that
+// keeps files on tape as well. The others leave that column empty.
+func NewCSV(w io.Writer, tape bool) CSV {
+	c := CSV{csv.NewWriter(w), tape}
+	head := []string{"path", "path_base64", "disk", "apparent", "freed", "inodes", "at_least_because"}
+	if tape {
+		head = append(head, "tape")
+	}
+	c.w.Write(head)
 	c.w.Flush()
 	return c
 }
@@ -130,7 +143,14 @@ func (c CSV) Add(r *scan.Result, choice Choice) {
 		}
 		num := func(b ledger.Bytes) string { return strconv.FormatInt(least(b), 10) }
 		why := f.sizes.Disk.Why() | f.sizes.Apparent.Why() | f.sizes.Freed.Why() | f.sizes.Inodes.Why()
-		c.w.Write([]string{text(path), raw, num(f.sizes.Disk), num(f.sizes.Apparent), num(f.sizes.Freed), num(f.sizes.Inodes), strings.Join(why.Names(), " ")})
+		row := []string{text(path), raw, num(f.sizes.Disk), num(f.sizes.Apparent), num(f.sizes.Freed), num(f.sizes.Inodes), strings.Join(why.Names(), " ")}
+		switch {
+		case c.tape && r.Tape:
+			row = append(row, num(Tape(f.sizes)))
+		case c.tape:
+			row = append(row, "")
+		}
+		c.w.Write(row)
 	})
 	c.w.Flush()
 }
@@ -144,6 +164,10 @@ var metrics = []struct {
 	{"duxt_apparent_bytes", "Length of the files in the folder.", func(_ *scan.Result, f row) (int64, bool) { return least(f.sizes.Apparent), true }},
 	{"duxt_freed_bytes", "Space that removing the folder frees.", func(_ *scan.Result, f row) (int64, bool) { return least(f.sizes.Freed), true }},
 	{"duxt_inodes", "Files and folders in the folder, itself included.", func(_ *scan.Result, f row) (int64, bool) { return least(f.sizes.Inodes), true }},
+	// Only for a folder on a filesystem that keeps files on tape as well.
+	{"duxt_tape_bytes", "Length of the files in the folder that has no space on the disk: what is on tape only.", func(r *scan.Result, f row) (int64, bool) {
+		return least(Tape(f.sizes)), r.Tape
+	}},
 	{"duxt_complete", "1, or 0 when part of the folder was not measured and the other values are the least they can be.", func(r *scan.Result, f row) (int64, bool) {
 		// For the folders given only: they cover those below.
 		if f.path != "" {
@@ -160,7 +184,12 @@ var metrics = []struct {
 // collector reads. All values of one metric have to be together, so it takes every
 // folder given at once. failed are the ones that could not be measured at all.
 func Prometheus(w io.Writer, results []*scan.Result, failed []string, c Choice) {
+	tape := slices.ContainsFunc(results, func(r *scan.Result) bool { return r.Tape })
 	for i, m := range metrics {
+		// A metric with no values says nothing.
+		if m.name == "duxt_tape_bytes" && !tape {
+			continue
+		}
 		fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s gauge\n", m.name, m.help, m.name)
 		// The same folder can be given twice, and a file with the same value
 		// twice is refused as a whole.

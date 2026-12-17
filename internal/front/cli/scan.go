@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -24,6 +25,8 @@ import (
 	"github.com/kanggu12/du-xt/internal/front/i18n"
 	"github.com/kanggu12/du-xt/internal/front/report"
 	"github.com/kanggu12/du-xt/internal/machine/files"
+	"github.com/kanggu12/du-xt/internal/machine/host"
+	"github.com/kanggu12/du-xt/internal/machine/mounts"
 )
 
 // scanOptions are the options of every command that measures folders.
@@ -42,7 +45,27 @@ type scanOptions struct {
 	patterns []string
 	// older is --older-than, for the commands that have it.
 	older sinceValue
+	// tape is --tape and --no-tape. With neither, it is on for a folder on GPFS.
+	tape choice
+	// gentle is --gentle and --no-gentle, and the same.
+	gentle choice
 }
+
+// choice is what a pair of options like --tape and --no-tape say: on or off, and whether
+// either was given. The last one given counts.
+type choice struct{ on, set bool }
+
+// pair adds the two options of a choice.
+func pair(f *pflag.FlagSet, c *choice, name, on, off string) {
+	f.VarPF(action(func() { *c = choice{on: true, set: true} }), name, "", on).NoOptDefVal = "true"
+	f.VarPF(action(func() { *c = choice{on: false, set: true} }), "no-"+name, "", off).NoOptDefVal = "true"
+}
+
+// archive tells a filesystem that keeps files on tape as well. Tests put another one in.
+var archive = mounts.Archive
+
+// stepBack lowers the priority of the program once: it is for good.
+var stepBack = sync.OnceFunc(func() { _ = host.StepBack() })
 
 // ownFlags adds the options to one of duxt's own commands.
 func (o *scanOptions) ownFlags(f *pflag.FlagSet) {
@@ -61,11 +84,25 @@ func (o *scanOptions) flags(f *pflag.FlagSet) {
 	f.VarP((*jobsValue)(&o.Readers), "jobs", "j", i18n.T("help.jobs", scan.DefaultReaders()))
 	f.Var((*lengthValue)(&o.limit), "time-limit", i18n.T("help.time-limit"))
 	f.BoolVar(&o.allErrors, "errors", false, i18n.T("help.errors"))
+	pair(f, &o.gentle, "gentle", i18n.T("help.gentle"), i18n.T("help.no-gentle"))
 }
 
 // ageFlag adds --older-than to a command.
 func (o *scanOptions) ageFlag(f *pflag.FlagSet) {
 	f.Var(&o.older, "older-than", i18n.T("help.older-than"))
+}
+
+// tapeFlag adds --tape and --no-tape to a command that shows what is on tape only.
+func (o *scanOptions) tapeFlag(f *pflag.FlagSet) {
+	pair(f, &o.tape, "tape", i18n.T("help.tape"), i18n.T("help.no-tape"))
+}
+
+// tapeFor reports whether what is on tape only is shown for a folder.
+func (o *scanOptions) tapeFor(path string) bool {
+	if o.tape.set {
+		return o.tape.on
+	}
+	return archive(path)
 }
 
 // prepare checks the options and reads the patterns.
@@ -122,6 +159,16 @@ func (o *scanOptions) following(path string) scan.Options {
 	opts := o.Options
 	if _, err := os.Stat(path); o.own && err == nil {
 		opts.Follow = true
+	}
+	tape := archive(path)
+	opts.Tape = o.tape.on || (!o.tape.set && tape)
+	// A filesystem that many computers share answers all of them. The program steps back
+	// for good, and the folders after this one are read as gently.
+	if o.gentle.on || (!o.gentle.set && tape) {
+		stepBack()
+		if opts.Readers == 0 {
+			opts.Readers = host.Readers(host.Now())
+		}
 	}
 	return opts
 }

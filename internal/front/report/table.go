@@ -56,6 +56,7 @@ func (t Table) Add(r *scan.Result) {
 	}
 
 	whole := least(top.Disk)
+	sizes := []tree.Sizes{top}
 	lines := []line{
 		{[]string{i18n.T("col.disk"), i18n.T("col.apparent"), i18n.T("col.freed"), i18n.T("col.inodes"), "", ""}, i18n.T("col.name"), ""},
 		entry(top, 0, 0, visible.Text(r.Path)),
@@ -71,10 +72,14 @@ func (t Table) Add(r *scan.Result) {
 		s := tr.Sizes(id)
 		freed = freed || Size(s.Freed) != Size(s.Disk)
 		lines = append(lines, entry(s, least(s.Disk), whole, name))
+		sizes = append(sizes, s)
 	}
 	columns := entryColumns()
 	if !freed {
 		columns = without(freedColumn, columns, lines)
+	}
+	if r.Tape {
+		columns = withTape(columns, lines, sizes)
 	}
 	lay(t.W, t.Width, columns, lines)
 	if rest := ids[len(shown):]; len(rest)+r.Dropped > 0 {
@@ -90,8 +95,26 @@ func (t Table) Add(r *scan.Result) {
 		}
 		fmt.Fprintln(t.W, i18n.T("table.more", Count(int64(len(rest)+r.Dropped)), Size(sum)))
 	}
+	if length := least(top.Apparent); r.Tape && length > 0 {
+		tape := Tape(top)
+		_, percent := share(least(tape), length)
+		fmt.Fprintln(t.W, i18n.T("table.tape", Size(tape), percent))
+	}
 	leastNotes(t.W, r)
 }
+
+// withTape puts a column behind the length with what of it is on tape only. It stays in a
+// narrow terminal after all others but the space, as it is what such a disk is about.
+func withTape(columns []column, lines []line, sizes []tree.Sizes) []column {
+	lines[0].cells = slices.Insert(lines[0].cells, tapeColumn, i18n.T("col.tape"))
+	for i, s := range sizes {
+		lines[i+1].cells = slices.Insert(lines[i+1].cells, tapeColumn, Size(Tape(s)))
+	}
+	return slices.Insert(columns, tapeColumn, column{true, 6})
+}
+
+// tapeColumn is the place of that column: behind the space and the length.
+const tapeColumn = 2
 
 // leastNotes explains the ≥ in a table, with a line for each thing it can mean there.
 func leastNotes(w io.Writer, r *scan.Result) {
