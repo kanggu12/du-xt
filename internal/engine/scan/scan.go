@@ -206,9 +206,9 @@ func open(ctx context.Context, path string, o files.Options) (top *files.Top, tw
 	case got = <-c:
 	case <-ctx.Done():
 		select {
-		// One that answered as ctx ended counts.
+		// One that answers soon after counts: a scan that had no time at all has its top.
 		case got = <-c:
-		default:
+		case <-time.After(grace):
 			go func() {
 				if late := <-c; late.err == nil {
 					late.top.Close()

@@ -127,8 +127,11 @@ func TestOneThatHangsIsNotWaitedFor(t *testing.T) {
 	if v, ok := answer(t.Context(), func() int { return 7 }); v != 7 || !ok {
 		t.Errorf("%d, %v", v, ok)
 	}
-	// Without its answer, a folder is not among those to add up.
-	if found := (&scanOptions{}).others(ctx, []string{t.TempDir()}); len(found) != 0 {
+	// One that answers soon after counts.
+	if v, ok := answer(ctx, func() int { return 7 }); v != 7 || !ok {
+		t.Errorf("late: %d, %v", v, ok)
+	}
+	if found := (&scanOptions{}).others(ctx, []string{t.TempDir()}); len(found) != 1 {
 		t.Errorf("%v", found)
 	}
 }

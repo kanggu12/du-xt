@@ -113,8 +113,9 @@ func (o *scanOptions) onTape(path string) bool {
 	return archive(path) || !o.OneFilesystem && archiveBelow(path)
 }
 
-// answer runs f and waits for it until ctx ends: a filesystem that a server far away has can
-// leave a call hanging, and f does not look at ctx. ok is false then, and f goes on by itself.
+// answer runs f and waits for it until a moment after ctx ends: a filesystem that a server far
+// away has can leave a call hanging, and f does not look at ctx. ok is false then, and f goes on
+// by itself.
 func answer[T any](ctx context.Context, f func() T) (v T, ok bool) {
 	c := make(chan T, 1)
 	go func() { c <- f() }()
@@ -123,14 +124,17 @@ func answer[T any](ctx context.Context, f func() T) (v T, ok bool) {
 		return v, true
 	case <-ctx.Done():
 	}
-	// One that answered as ctx ended counts.
+	// One that answers soon after counts: one that had no time at all is asked as well.
 	select {
 	case v = <-c:
 		return v, true
-	default:
+	case <-time.After(answerGrace):
 		return v, false
 	}
 }
+
+// answerGrace is how long answer waits once ctx ended, as long as a scan waits for its readers.
+const answerGrace = 500 * time.Millisecond
 
 // timed is ctx with the time limit, when there is one.
 func (o *scanOptions) timed(ctx context.Context) (context.Context, context.CancelFunc) {
