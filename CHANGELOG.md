@@ -24,6 +24,11 @@ gentler scan on a filesystem that many computers share.
 - `--older-than 90d` counts only the files not read or written in that time, for `duxt`, `by`, `check` and `tape`.
 - `duxt doctor` says on GPFS whether `mmlsattr` and `eeadm` are there.
 
+### Changed
+
+- A terminal that is closed stops duxt as Ctrl-C does, in order, unless `nohup` started it. The programs that duxt
+  started stop with it.
+
 ## [0.3.1] - 2026-12-17
 
 Fixes scans that missed what was renamed while they ran, a crash on the screen, and answers that were wrong in rare

@@ -525,8 +525,9 @@ du's format have the bare number, as with du. In both cases the reasons are on s
 
 `--errors` lists everything that could not be read. Without it, the first five are listed.
 
-`--time-limit=5m` stops after that time, and Ctrl-C stops at once. Both show what was measured until then. The first two
-levels of folders are read first, so the large ones are in the result. A server that does not answer delays the result
+`--time-limit=5m` stops after that time, and Ctrl-C stops at once. Both show what was measured until then. A terminal
+that is closed stops it as Ctrl-C does, unless `nohup` started duxt. The first two levels of folders are read first, so
+the large ones are in the result. A server that does not answer delays the result
 by half a second.
 
 ## Exit codes
