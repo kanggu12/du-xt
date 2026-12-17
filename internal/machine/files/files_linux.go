@@ -401,27 +401,37 @@ const (
 	searchPart  = 4
 )
 
+// looks is how often a folder that is not in the list of a large one that changes is looked for.
+// It would have to be renamed during each of them to be there all the same.
+const looks = 5
+
 // search opens a folder by its inode number in the folder that it was in.
 func (r *Reader) search(in int, at Place) (int, error) {
 	t := r.top
 	readers := t.readers()
-	// More than one try: names can change places again and again.
-	for range 4 {
+	// More than one try: names can change places again and again, and others be made there all
+	// the time.
+	misses := 0
+	for try, begun := 0, time.Now(); try < 4 || misses > 0 || time.Since(begun) < brief; try++ {
 		// The readers look at the same time, and each has its part of the limit.
 		if time.Duration(t.searched.Load()) > (searchFirst+time.Since(t.opened)/searchPart)*time.Duration(readers) {
 			return -1, ErrMoved
 		}
 		start := time.Now()
 		// A name that is given while the others are listed can be missed, and the
-		// folder has another time of change then.
+		// folder has another time of change then. The names of one part are of one moment.
 		before := r.changed(in)
-		name, now, err := r.find(in, at.File.Ino, at.Name)
+		name, now, parts, err := r.find(in, at.File.Ino, at.Name)
 		t.searched.Add(int64(time.Since(start)))
+		if gone(err) {
+			// That one was deleted as well, for which it had to be empty.
+			return -1, nil
+		}
 		if err != nil {
 			return -1, err
 		}
 		if name == "" {
-			if r.changed(in) != before {
+			if misses++; parts > 1 && misses < looks && r.changed(in) != before {
 				continue
 			}
 			if now == 0 {
@@ -429,6 +439,7 @@ func (r *Reader) search(in int, at Place) (int, error) {
 			}
 			return r.renumbered(in, at, now)
 		}
+		misses = 0
 		fd, err := opening(func() (int, error) { return unix.Openat(in, name, enterFlags, 0) })
 		if ok, err := r.right(at, &fd, err); ok || err != nil {
 			return fd, err
@@ -467,18 +478,19 @@ func (r *Reader) changed(fd int) unix.Timespec {
 }
 
 // find looks through an open folder for a folder by its inode number, and returns its
-// name, or "". now is the number that something called old has there, or 0.
-func (r *Reader) find(in int, ino uint64, old string) (name string, now uint64, err error) {
+// name, or "". now is the number that something called old has there, or 0, and parts is how many
+// buffers the names took.
+func (r *Reader) find(in int, ino uint64, old string) (name string, now uint64, parts int, err error) {
 	// Not in itself: an open folder remembers how far it was read.
 	fd, err := opening(func() (int, error) { return unix.Openat(in, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0) })
 	if err != nil {
-		return "", 0, err
+		return "", 0, 0, err
 	}
 	defer unix.Close(fd)
-	for {
+	for ; ; parts++ {
 		n, err := retry(func() (int, error) { return unix.Getdents(fd, r.buf[:]) })
 		if err != nil || n == 0 {
-			return "", now, err
+			return "", now, parts, err
 		}
 		for rest := r.buf[:n]; len(rest) > 0; {
 			size := binary.NativeEndian.Uint16(rest[direntSize:])
@@ -487,8 +499,10 @@ func (r *Reader) find(in int, ino uint64, old string) (name string, now uint64, 
 			if name == old {
 				now = number
 			}
-			if number == ino && name != "." && name != ".." {
-				return name, now, nil
+			// A new file often gets the number of the folder that was just deleted.
+			folder := rest[direntType] == unix.DT_DIR || rest[direntType] == unix.DT_UNKNOWN
+			if number == ino && folder && name != "." && name != ".." {
+				return name, now, parts, nil
 			}
 			rest = rest[size:]
 		}

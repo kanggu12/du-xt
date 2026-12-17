@@ -131,8 +131,9 @@ rotation gives it, and nobody can lead it elsewhere by replacing a folder with a
 the folder whose name was listed, by device and inode number: two folders that change places would be one counted twice
 and one left out. Where another one has the name, or none, the folder is looked for by its inode number. The time for
 that is limited to a quarter of the scan's, as a large folder can be deleted while it is read. One that is not found in
-time may be anywhere, and the size is marked `≥`. A folder that moves into one that was read before is missed, and looks
-as if it was deleted.
+time may be anywhere, and the size is marked `≥`. One that is in none of five lists was deleted, as it would have to be
+renamed during each of them. A folder that moves into one that was read before is missed, and looks as if it was
+deleted.
 
 A name can also be gone between the moment it is listed and the moment it is measured, or something else can have it by
 then, and a folder with many names is listed in several parts, so that one thing can be in two of them or in none. The

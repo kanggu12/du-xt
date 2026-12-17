@@ -601,6 +601,46 @@ func TestLookingForFoldersHasAnEnd(t *testing.T) {
 	}
 }
 
+// TestAFolderDeletedInABusyOneIsNoError deletes folders of a large one in which another program
+// makes and deletes files all the time. Every list of it has changed by its end, and none has them.
+func TestAFolderDeletedInABusyOneIsNoError(t *testing.T) {
+	tr := fstree.New(t)
+	for i := range 4000 {
+		tr.Dir(fmt.Sprintf("a-name-that-is-not-too-short-%05d", i))
+	}
+	r := on(t, tr.Path, Options{}, false, false).Reader()
+	_, in, err := names(t, r, Place{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		at := filepath.Join(tr.Path, "busy")
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if err := errors.Join(os.WriteFile(at, nil, 0o600), os.Remove(at)); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	}()
+	for _, at := range in[:20] {
+		if err := os.Remove(filepath.Join(tr.Path, at.Path)); err != nil {
+			t.Error(err)
+		}
+		if list, _, err := names(t, r, at); err != nil || len(list) != 0 {
+			t.Errorf("%q, %v", list, err)
+		}
+	}
+	close(stop)
+	<-done
+}
+
 // TestAStoppedReaderGivesWhatItHas stops a reader in the middle of a large folder whose
 // names are shared out.
 func TestAStoppedReaderGivesWhatItHas(t *testing.T) {
