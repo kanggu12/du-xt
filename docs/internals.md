@@ -21,7 +21,7 @@ The packages are in layers, and a package imports from its own layer and the one
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/layers-dark.svg">
-    <img alt="The packages in layers, each importing from its own layer and the ones below. cmd: duxt. front, what people and programs see: cli, tui, report, i18n. engine, what a command does: scan, now, snap, remove, doctor. machine, what the system is asked: files, procs, fanwatch, mounts, accounts. core, sums and words without input or output: tree, ledger, pattern, units, visible." src="assets/layers-light.svg">
+    <img alt="The packages in layers, each importing from its own layer and the ones below. cmd: duxt. front, what people and programs see: cli, tui, report, i18n. engine, what a command does: scan, now, snap, remove, doctor. machine, what the system is asked: files, procs, fanwatch, mounts, accounts, host, hsm. core, sums and words without input or output: tree, ledger, pattern, units, visible." src="assets/layers-light.svg">
   </picture>
 </p>
 
@@ -42,6 +42,8 @@ The packages are in layers, and a package imports from its own layer and the one
 | | `fanwatch` | the files made, written, moved and deleted on a filesystem, with fanotify |
 | | `mounts` | the filesystem that holds a folder, and how full it is |
 | | `accounts` | the names of users and groups |
+| | `host` | how busy the computer is, and stepping back for others |
+| | `hsm` | where files are on GPFS with Storage Archive, the tasks that move them, and the script that stubs them |
 | core | `tree` | the folders of a scan and their sums; no I/O, like all of core |
 | | `ledger` | sizes as ranges, and the comparison with what the filesystem reports |
 | | `pattern` | `--exclude` |
@@ -186,6 +188,40 @@ which all links of the file were found. The result does not depend on the order 
 The screen has a row for the files right in a folder: the folder less its subfolders. Each subfolder a way comes up from
 counts the file, and the folder once, so that difference is short where ways meet. For the screen the tree keeps, for
 each folder where ways meet, what to add back, which is few folders even on a disk of backups linked day to day.
+
+### A shared filesystem
+
+A filesystem like GPFS answers every computer that mounts it, and a scan from one of them takes its time from all the
+others. On GPFS, found by the number that `statfs` gives, and with `--gentle` elsewhere, duxt steps back before it reads.
+Each of its threads gets the lowest priority for CPUs, 19, and the idle class for the disk, the same as `nice -n 19
+ionice -c 3`, and the threads that the runtime starts later take them over. `mmlsattr`, which `duxt tape` runs, inherits
+them too. The readers are as many as there are CPUs that nobody uses, by the load of the last minute in
+`/proc/loadavg`, from 1 to 8, and one when `/proc/meminfo` says that more than 60% of the memory is in use. A program
+may lower its own priority but not raise it again, so the rest of the run stays gentle.
+
+### What is on tape
+
+Storage Archive copies a file to tape, which makes it premigrated, and can then give back its blocks and leave a stub,
+which makes it migrated. A stub keeps the length of the file and has no blocks, so what of a folder is on tape only is
+its length less its space on the disk, never below 0. It is worked out from the two sums of the folder, so small files
+that take more space than their length make it less, and a sparse file counts as well.
+
+`duxt tape` asks `mmlsattr -L` about a sample of the files of each entry: the files right in a folder first, and then
+those of the folders in it, as many as `--sample` asks for. The names go to one run of `mmlsattr` up to a thousand at a
+time. In its answer each file has a block that starts with `file name:`, and the line `Windows attributes:`, called
+`Misc attributes:` before Storage Scale 5.1, has the words that Storage Archive sets: `PREMIGRATED`, and `MIGRATED`, or
+`OFFLINE` as version 1.3.4.2 writes it. `eeadm task list` has a line of heads and then a task on each line, its number
+first, with `running` for one that runs.
+
+The script of `--punch` has a policy with the rules of IBM's guide to the policies of Storage Scale: a file is
+premigrated when its `MISC_ATTRIBUTES` have `M` and not `V`, and migrated with `V`. Its `MIGRATE` rule takes the
+premigrated files below the folder to an external pool of `eeadm`, which stubs them, as they are on tape already.
+
+### Files not used lately
+
+`--older-than` makes each reader ask `statx` for when a file was last read and written, and leave out a file used after
+the moment. It is left out as a file that is not there, so the sums above it never had it. A folder stays, so its space
+counts.
 
 ### Growth
 

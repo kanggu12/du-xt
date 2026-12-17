@@ -63,6 +63,7 @@ duxt save /srv                # keep the size of every folder, to compare with l
 duxt diff /srv                # what changed since then; --since 7d: since a week ago
 duxt check --max=500G /srv    # exit code 3 when it is over the limit
 duxt delete /srv/old          # show what goes and what comes back, and delete it when you type yes
+duxt tape /gpfs/archive       # on GPFS: what is on tape, and which files are on the disk, on tape or both
 duxt --json /srv              # every folder, for a program; also --csv and --prom
 ```
 
@@ -82,6 +83,9 @@ With Go, `go install github.com/kanggu12/du-xt/cmd/duxt@latest` builds duxt from
   them again, shows what goes, what comes back and which programs use them, and deletes when you type `yes`.
   A folder that the system needs, or with another disk mounted in it, stays.
 - **What changed, to the byte.** `duxt save` and `duxt diff` compare two scans, with the folders made, deleted or moved.
+- **GPFS with tape.** On IBM Storage Scale with Storage Archive the table has what is on tape only, `duxt tape` tells
+  which files of each folder are on the disk, on tape or both, and writes the policy that gives back the space of those
+  on both. A scan there steps back for the other computers that share it.
 - **For scripts.** du's lines and options, JSON, CSV and Prometheus, and exit codes that tell "over the limit" from
   "could not measure".
 - **Light.** One program of 8 MB. Measuring changes nothing, and it opens no connection.
@@ -121,6 +125,7 @@ Other tools find what is large. duxt is for what is new.
 | du's options and lines | yes | yes | | | | |
 | A screen to go through the folders | yes | | yes | yes | yes | |
 | Deletes from its screen | yes | | yes | yes | yes | |
+| What is on tape, on GPFS | yes | | | | | |
 
 GNU du 9.7, ncdu 2.9.1, gdu 6.0.0, dua 3.2.0 and dust 1.2.8, in December 2026.
 
@@ -139,8 +144,9 @@ The first scan of a disk, with nothing of it in the cache:
 
 Linux on x64 or arm64. `duxt grew` tells new files from older ones where the filesystem records when each file was made,
 as ext4, XFS, Btrfs and tmpfs do; elsewhere it says so and counts them as written to. `duxt now` sees each file written
-and closed when it runs as root on Linux 5.9 or newer, and otherwise the files programs hold open. `duxt doctor` says
-which of these work on a folder.
+and closed when it runs as root on Linux 5.9 or newer, and otherwise the files programs hold open. On IBM Storage Scale,
+`duxt tape` reads `mmlsattr` and `eeadm` as IBM documents them, and was tested with programs that write the same.
+`duxt doctor` says which of these work on a folder.
 
 ## Documentation
 
