@@ -93,8 +93,7 @@ func (t TapedTable) Add(f *Taped) {
 	shown := layShown(t.W, t.Width, columns, lines)
 	_, top := f.row(0)
 	if length := least(top.Apparent); length > 0 {
-		_, percent := share(least(Tape(top)), length)
-		fmt.Fprintln(t.W, i18n.T("table.tape", Size(Tape(top)), percent))
+		fmt.Fprintln(t.W, i18n.T("table.tape", Size(Tape(top)), Percent(least(Tape(top)), length)))
 	}
 	switch {
 	// The columns that it is about can have left a narrow terminal.

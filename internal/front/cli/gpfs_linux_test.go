@@ -56,7 +56,7 @@ func TestTapeIsTheLengthWithoutBlocks(t *testing.T) {
 	}
 	_, out, _ = call(t, dir, 100, "--tape", ".")
 	head, _, _ := strings.Cut(out, "\n")
-	if !strings.Contains(head, "LENGTH  ON TAPE") || !strings.Contains(out, "On tape only: 1.8G, 100% of the length.") {
+	if !strings.Contains(head, "LENGTH  ON TAPE") || !strings.Contains(out, "On tape only: 1.8G, 99.97% of the length.") {
 		t.Errorf("%s", out)
 	}
 	// In a narrow terminal it stays after the others are gone.

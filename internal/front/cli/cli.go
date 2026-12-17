@@ -266,7 +266,11 @@ func wrongOption(root, c *cobra.Command, args []string, err error) string {
 		if f.Shorthand != "" {
 			option = "-" + f.Shorthand + ", " + option
 		}
-		return i18n.T("usage.bad-value", option+" "+bad.GetValue(), bad.Unwrap())
+		// An empty value, as in --min-tape=, is not written.
+		if v := bad.GetValue(); v != "" {
+			option += " " + v
+		}
+		return i18n.T("usage.bad-value", option, bad.Unwrap())
 	}
 	return err.Error()
 }

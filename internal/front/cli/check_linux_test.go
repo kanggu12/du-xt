@@ -21,6 +21,14 @@ func TestCheckComparesTheShareOnTape(t *testing.T) {
 	if code != 3 || !strings.Contains(out, `"min_tape":80,"below":true,"folders"`) || strings.Contains(out, `"limit"`) {
 		t.Errorf("%d %s", code, out)
 	}
+	// A folder of no length has nothing on the disk only.
+	code, out, _ = call(t, dir, 0, "check", "--min-tape=80", "--older-than", "1d", "new")
+	if code != 0 || out != "new: no length, so nothing of it is on the disk only\n" {
+		t.Errorf("%d %q", code, out)
+	}
+	if code, _, errOut := call(t, dir, 0, "check", "--min-tape=", "."); code != 2 || !strings.Contains(errOut, "duxt: --min-tape: not a share") {
+		t.Errorf("%d %s", code, errOut)
+	}
 	for _, args := range [][]string{{"check", "."}, {"check", "--min-tape=101", "."}, {"check", "--min-tape=x", "."}, {"check", "--min-tape=NaN", "."}, {"check", "--min-tape=-Inf", "."}} {
 		if code, _, _ := call(t, dir, 0, args...); code != 2 {
 			t.Errorf("%v: %d", args, code)
@@ -33,7 +41,7 @@ func TestAShareReadsOnTheSideItIs(t *testing.T) {
 	for _, c := range []struct {
 		share, least float64
 		want         string
-	}{{79.7, 80, "79.7"}, {79.96, 80, "79.96"}, {80, 80, "80"}, {80.4, 80, "80"}, {97, 80, "97"}, {0.2, 0.5, "0"}, {100, 100, "100"}, {79.9999999999, 80, "79.9999999999"}, {0, 0, "0"}} {
+	}{{79.7, 80, "79.7"}, {79.96, 80, "79.96"}, {80, 80, "80"}, {80.4, 80, "80"}, {97, 80, "97"}, {0.2, 0.5, "0.2"}, {99.97, 80, "99.97"}, {100, 100, "100"}, {79.9999999999, 80, "79.9999999999"}, {0, 0, "0"}} {
 		if got := shareText(c.share, c.least); got != c.want {
 			t.Errorf("%v of %v: %s, want %s", c.share, c.least, got, c.want)
 		}

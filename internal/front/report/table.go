@@ -96,9 +96,7 @@ func (t Table) Add(r *scan.Result) {
 		fmt.Fprintln(t.W, i18n.T("table.more", Count(int64(len(rest)+r.Dropped)), Size(sum)))
 	}
 	if length := least(top.Apparent); r.Tape && length > 0 {
-		tape := Tape(top)
-		_, percent := share(least(tape), length)
-		fmt.Fprintln(t.W, i18n.T("table.tape", Size(tape), percent))
+		fmt.Fprintln(t.W, i18n.T("table.tape", Size(Tape(top)), Percent(least(Tape(top)), length)))
 	}
 	leastNotes(t.W, r)
 }

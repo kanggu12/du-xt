@@ -159,6 +159,9 @@ func tapeLine(w io.Writer, path string, s tree.Sizes, below *bool, asked string,
 	switch {
 	case below == nil:
 		fmt.Fprintln(w, i18n.T("check.tape-unknown", path, asked))
+	// Nothing of it is on the disk only, which a share of nothing does not say well.
+	case atLeast(s.Apparent) <= 0:
+		fmt.Fprintln(w, i18n.T("check.tape-empty", path))
 	case *below:
 		fmt.Fprintln(w, i18n.T("check.tape-below", path, share, report.Size(report.Tape(s)), asked))
 	default:
@@ -167,11 +170,13 @@ func tapeLine(w io.Writer, path string, s tree.Sizes, below *bool, asked string,
 }
 
 // shareText writes a share in whole percent, or with as many decimals as it takes not to
-// read as the other side of the least: 79.7 below 80 is not 80.
+// read as the other side of the least, nor as none or all where it is neither: 79.7 below
+// 80 is not 80, and 99.97 is not 100.
 func shareText(share, least float64) string {
 	for decimals := range 7 {
 		text := strconv.FormatFloat(share, 'f', decimals, 64)
-		if shown, _ := strconv.ParseFloat(text, 64); (shown < least) == (share < least) {
+		shown, _ := strconv.ParseFloat(text, 64)
+		if (shown < least) == (share < least) && (shown == 0) == (share == 0) && (shown == 100) == (share == 100) {
 			return text
 		}
 	}

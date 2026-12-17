@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -182,6 +183,19 @@ func share(part, whole int64) (bar, percent string) {
 	of := float64(part) / float64(whole)
 	full := min(int(of*barWidth+0.5), barWidth)
 	return strings.Repeat("█", full) + strings.Repeat("░", barWidth-full), fmt.Sprintf("%.0f%%", of*100)
+}
+
+// Percent is part of whole in whole percent, or with as many decimals as it takes to read
+// as neither none nor all where it is neither: 99.7% of a folder on tape is not all of it.
+func Percent(part, whole int64) string {
+	of := float64(part) * 100 / float64(whole)
+	for decimals := range 7 {
+		text := strconv.FormatFloat(of, 'f', decimals, 64)
+		if shown, _ := strconv.ParseFloat(text, 64); (shown == 0) == (part == 0) && (shown == 100) == (part == whole) {
+			return text + "%"
+		}
+	}
+	return strconv.FormatFloat(of, 'f', -1, 64) + "%"
 }
 
 // without drops a column from a table.

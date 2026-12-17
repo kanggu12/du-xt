@@ -322,6 +322,7 @@ var en = map[string]string{
 	"check.tape-below":   "%s: %s on tape only (%s), below %s",
 	"check.tape-within":  "%s: %s on tape only (%s), at least %s",
 	"check.tape-unknown": "%s: part of it was not read, so whether at least %s is on tape only is not known",
+	"check.tape-empty":   "%s: no length, so nothing of it is on the disk only",
 
 	// While a scan runs.
 	"progress": "%s items, %s, %s  %s",
@@ -631,6 +632,7 @@ var ko = map[string]string{
 	"check.tape-below":   "%s: 테이프에만 %s(%s), 기준 %s 미만",
 	"check.tape-within":  "%s: 테이프에만 %s(%s), 기준 %s 이상",
 	"check.tape-unknown": "%s: 읽지 못한 부분이 있어 테이프에만 %s 이상 있는지 알 수 없음",
+	"check.tape-empty":   "%s: 길이가 0이라 디스크에만 있는 것이 없음",
 
 	"progress": "%s개, %s, %s  %s",
 

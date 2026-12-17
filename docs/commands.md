@@ -337,8 +337,8 @@ The exit code is 0 within the limit and 3 over it. If part of the folder could n
 over the limit already, and 1 when it is not.
 
 `--min-tape=80` compares the share of the length that is on tape only, on GPFS with Storage Archive. It is 3 when less
-of it is, and 1 when part of the folder could not be read, as that part can be on the disk or on tape. With `--max` as
-well, both are told:
+of it is, and 1 when part of the folder could not be read, as that part can be on the disk or on tape. Elsewhere the
+share is that of the holes of sparse files, as ON TAPE is. With `--max` as well, both are told:
 
 ```
 $ duxt check --min-tape=80 /gpfs/archive/2025 /gpfs/archive/2026
@@ -346,13 +346,15 @@ $ duxt check --min-tape=80 /gpfs/archive/2025 /gpfs/archive/2026
 /gpfs/archive/2026: 68% on tape only (8.2T), below 80%
 ```
 
-A share that would round to the other side of the least is written with decimals, as 79.7%.
+A share that would round to the other side of the least, or to 0% or 100% when it is neither, is written with
+decimals, as 79.7%. A folder of no length passes: nothing of it is on the disk only.
 
 For programs: [`--json`](formats.md#duxt-check).
 
 ## duxt tape
 
-`duxt tape FOLDER` shows what of a folder on IBM Storage Scale is on tape, for each entry right in it:
+`duxt tape FOLDER` shows what of a folder on IBM Storage Scale is on tape, for each entry right in it. On another
+filesystem ON TAPE is the holes of sparse files, as with `--tape`, and M, P and R need `mmlsattr`:
 
 ```
 $ duxt tape /gpfs/archive
