@@ -2,12 +2,14 @@ package hsm
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fake is a program in place of mmlsattr. It writes a block for each file, with the attributes
@@ -106,6 +108,40 @@ func TestTheSampleIsTheFirstFilesFound(t *testing.T) {
 	}
 }
 
+// TestALateListIsStoppedWithWhatItStarted gives a command that writes the heads of the list and
+// then waits, in a program that sh starts: both stop when the time is up.
+func TestALateListIsStoppedWithWhatItStarted(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := TaskList(ctx, `printf 'TaskID Type Priority Status\n'; sleep 30.25; true`); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("%v", err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("took %v", took)
+	}
+	// What is gone does not show its command line any more.
+	for wait := time.Now(); ; time.Sleep(20 * time.Millisecond) {
+		if !sleeping("30.25") {
+			break
+		}
+		if time.Since(wait) > 2*time.Second {
+			t.Fatal("sleep 30.25 still runs")
+		}
+	}
+}
+
+// sleeping reports whether a program sleep runs for so many seconds.
+func sleeping(seconds string) bool {
+	lines, _ := filepath.Glob("/proc/[0-9]*/cmdline")
+	for _, l := range lines {
+		if b, err := os.ReadFile(l); err == nil && string(b) == "sleep\x00"+seconds+"\x00" {
+			return true
+		}
+	}
+	return false
+}
+
 // TestTasksRunACommand runs a command in place of eeadm, as one that asks another computer.
 func TestTasksRunACommand(t *testing.T) {
 	tasks, err := TaskList(context.Background(), `printf 'TaskID Type Priority Status\n 12 migrate M running\n 13 recall H waiting\n'`)
@@ -114,6 +150,16 @@ func TestTasksRunACommand(t *testing.T) {
 	}
 	if _, err := TaskList(context.Background(), "exit 3"); err == nil {
 		t.Error("no error")
+	}
+	// A list that ends in a failure is no list, with what it said of why: to its errors, or
+	// else in its output, where eeadm writes its own.
+	for _, command := range []string{
+		`printf 'TaskID Type Priority Status\n'; echo 'GLESL700E: no such pool' >&2; exit 1`,
+		`printf 'TaskID Type Priority Status\nGLESL700E: no such pool\n'; exit 1`,
+	} {
+		if _, err := TaskList(context.Background(), command); err == nil || !strings.Contains(err.Error(), "GLESL700E: no such pool") {
+			t.Errorf("%s: %v", command, err)
+		}
 	}
 	t.Setenv("PATH", t.TempDir())
 	if Eeadm() == "" {

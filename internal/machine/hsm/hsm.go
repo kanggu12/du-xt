@@ -7,8 +7,10 @@ package hsm
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -121,12 +123,14 @@ func States(ctx context.Context, mmlsattr string, files []string) (states map[st
 		// The paths are whole, so none of them starts with a dash.
 		cmd := exec.CommandContext(ctx, mmlsattr, append([]string{"-L"}, files[:n]...)...)
 		cmd.Stdout, cmd.Stderr = &out, &errs
+		// It can be a script that runs another program.
+		apart(cmd)
 		// A program that it started could hold on to the output after it was stopped.
 		cmd.WaitDelay = time.Second
 		runErr := cmd.Run()
 		maps.Copy(states, parse(&out))
 		if complaint == "" {
-			complaint, _, _ = strings.Cut(strings.TrimSpace(errs.String()), "\n")
+			complaint = firstLine(errs.String())
 		}
 		// It ends with an error when one of the files could not be read, and tells of the others.
 		var exit *exec.ExitError
@@ -205,15 +209,40 @@ func TaskList(ctx context.Context, command string) (Tasks, error) {
 	default:
 		return Tasks{}, ErrNoEeadm
 	}
+	apart(cmd)
 	cmd.WaitDelay = time.Second
-	out, err := cmd.Output()
-	if err != nil && len(out) == 0 {
-		if ctx.Err() != nil {
-			return Tasks{}, ctx.Err()
-		}
-		return Tasks{}, err
+	var out, errs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	err := cmd.Run()
+	switch {
+	case err == nil:
+		return parseTasks(out.Bytes()), nil
+	case ctx.Err() != nil:
+		// Stopped, or out of time: what it wrote so far can be part of the list.
+		return Tasks{}, ctx.Err()
 	}
-	return parseTasks(out), nil
+	// Why, as it wrote it: to its errors, or else at the end of the list, where eeadm writes
+	// its own.
+	if why := cmp.Or(firstLine(errs.String()), lastLine(out.String())); why != "" {
+		return Tasks{}, fmt.Errorf("%w: %s", err, why)
+	}
+	return Tasks{}, err
+}
+
+// lastLine is the last line of a text that has more than spaces.
+func lastLine(text string) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+// firstLine is the first line of a text that has more than spaces.
+func firstLine(text string) string {
+	for line := range strings.Lines(text) {
+		if line = strings.TrimSpace(line); line != "" {
+			return line
+		}
+	}
+	return ""
 }
 
 // shownIDs is how many numbers of running tasks are kept.
