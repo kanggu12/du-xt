@@ -56,6 +56,13 @@ func TestOlderThanCountsTheFilesNotUsedSince(t *testing.T) {
 			t.Errorf("%s: %d, want %d (%d %s)", c.since, got, c.want, code, errOut)
 		}
 	}
+	// A file given itself counts as one in a folder does.
+	for file, want := range map[string]int64{"a/new": 0, "a/old": 100_000} {
+		code, out, errOut := call(t, tr.Path, 0, "--json", "-s", "--older-than", "30d", file)
+		if got := least(folders(t, out)["."], "apparent"); code != 0 || got != want {
+			t.Errorf("%s: %d, want %d (%d %s)", file, got, want, code, errOut)
+		}
+	}
 	for _, args := range [][]string{{"by", "owner", "--older-than", "30d", "."}, {"check", "--max=1G", "--older-than", "30d", "."}} {
 		if code, _, errOut := call(t, tr.Path, 0, args...); code != 0 {
 			t.Errorf("%v: %d %s", args, code, errOut)

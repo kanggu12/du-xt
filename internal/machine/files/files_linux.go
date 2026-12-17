@@ -207,6 +207,10 @@ func Open(path string, o Options) (*Top, error) {
 	if t.Entry.Folder {
 		t.Refused = refused
 	}
+	// A file given itself is left out as one in a folder would be: it counts nothing.
+	if !t.Entry.Folder && t.Entry.Used > t.opts.Unused && t.opts.Unused != 0 {
+		t.Entry.Disk, t.Entry.Length = 0, 0
+	}
 	return t, nil
 }
 
