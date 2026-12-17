@@ -77,7 +77,7 @@ func (t DiffTable) Add(c *Compared) {
 	if top, ok := k.at(""); ok {
 		lines = append(lines, line{[]string{sizeIf(top.Before.Disk, top.Was), sizeIf(top.After.Disk, top.Is), changed(top)}, visible.Text(c.Path), ""})
 	}
-	rows := k.kids[""]
+	rows := k.rows()
 	shown := rows
 	if t.Rows > 0 && len(rows) > t.Rows+1 {
 		shown = rows[:t.Rows]
@@ -89,9 +89,13 @@ func (t DiffTable) Add(c *Compared) {
 	}
 	lay(t.W, t.Width, []column{{true, 1}, {true, 2}, {true, 0}}, lines)
 	if rest := rows[len(shown):]; len(rest) > 0 {
-		// The two sizes of all of them, as one folder.
+		// The two sizes of all of them, as one folder. A folder that moved into another
+		// row is in that row's sizes already.
 		var sum snap.Change
 		for _, i := range rest {
+			if k.within(i) {
+				continue
+			}
 			sum.Before.Disk = sum.Before.Disk.Plus(c.Changes[i].Before.Disk)
 			sum.After.Disk = sum.After.Disk.Plus(c.Changes[i].After.Disk)
 		}
@@ -209,12 +213,52 @@ func index(changes []snap.Change) changeIndex {
 		k.kids[in] = append(k.kids[in], i)
 	}
 	for _, list := range k.kids {
-		slices.SortFunc(list, func(a, b int) int {
-			ga, gb := brought(changes[a]), brought(changes[b])
-			return cmp.Or(cmp.Compare(max(gb, -gb), max(ga, -ga)), bytes.Compare(changes[a].Path, changes[b].Path))
-		})
+		k.order(list)
 	}
 	return k
+}
+
+// order sorts changes the most first, and then by path.
+func (k changeIndex) order(list []int) {
+	slices.SortFunc(list, func(a, b int) int {
+		ga, gb := brought(k.changes[a]), brought(k.changes[b])
+		return cmp.Or(cmp.Compare(max(gb, -gb), max(ga, -ga)), bytes.Compare(k.changes[a].Path, k.changes[b].Path))
+	})
+}
+
+// within reports whether a change is in a folder below the top that changed as well,
+// right above it or further up.
+func (k changeIndex) within(i int) bool {
+	for in := parent(k.changes[i].Path); len(in) > 0; in = parent(in) {
+		if _, ok := k.byPath[string(in)]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// rows are the changes that the table has a row for, the most first: those in no folder
+// that changed, as a folder whose name changed in one that did not, and a folder that
+// moved, wherever it is, unless a row ends at it already.
+func (k changeIndex) rows() []int {
+	var rows []int
+	for i, c := range k.changes {
+		if len(c.Path) > 0 && !k.within(i) {
+			rows = append(rows, i)
+		}
+	}
+	ends := map[int]bool{}
+	for _, i := range rows {
+		end, _ := k.deepest(i)
+		ends[end] = true
+	}
+	for i, c := range k.changes {
+		if c.From != nil && !ends[i] && k.within(i) {
+			rows = append(rows, i)
+		}
+	}
+	k.order(rows)
+	return rows
 }
 
 // brought is how much a folder changed the one it is in: its own change, and for one
@@ -242,8 +286,8 @@ func (k changeIndex) at(path string) (snap.Change, bool) {
 // deepest follows a folder down while one folder in it holds nearly all of its
 // change, as GrewTable does, and returns that one with the path to it.
 func (k changeIndex) deepest(i int) (end int, name string) {
-	path := string(k.changes[i].Path)
-	name = visible.Text(path[strings.LastIndexByte(path, '/')+1:]) + "/"
+	// The whole path from the top: a row can begin further down.
+	name = visible.Text(string(k.changes[i].Path)) + "/"
 	// Against where the row began, as tree.Deepest: a tenth lost at each step
 	// would add up.
 	whole := k.changes[i].Measured()

@@ -261,6 +261,40 @@ func TestDiffShowsAFolderThatMovedIntoAnother(t *testing.T) {
 	}
 }
 
+// TestDiffShowsAMoveInAFolderThatDidNotChange renames a folder in one whose size stayed: it
+// is a row of its own, with its whole path.
+func TestDiffShowsAMoveInAFolderThatDidNotChange(t *testing.T) {
+	c := compared()
+	c.Changes = []snap.Change{
+		{Path: []byte("d/renamed"), Before: disk(12), After: disk(12), Was: true, Is: true, From: []byte("d/e")},
+	}
+	if got := diffTable(c, 0); !strings.Contains(got, "12.0K  12.0K       0  d/renamed/ (moved from d/e/)\n") {
+		t.Errorf("%s", got)
+	}
+}
+
+// TestDiffNamesAMoveThatARowDoesNotEndAt moves a folder into one that grew by more: that one
+// is a row, and the move is one as well, without adding to the rows left out twice.
+func TestDiffNamesAMoveThatARowDoesNotEndAt(t *testing.T) {
+	c := compared()
+	c.Changes = []snap.Change{
+		{Path: []byte("a"), Before: disk(108), After: disk(4), Was: true, Is: true},
+		{Path: []byte("c"), Before: disk(4), After: disk(160), Was: true, Is: true},
+		{Path: []byte("c/b"), Before: disk(104), After: disk(104), Was: true, Is: true, From: []byte("a/b")},
+		{Path: []byte("c/new"), After: disk(52), Is: true},
+	}
+	got := diffTable(c, 0)
+	for _, want := range []string{"+156K  c/\n", "-104K  a/\n", "c/b/ (moved from a/b/)\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+	// Left out, the move is counted once, in c.
+	if got := diffTable(c, 1); !strings.Contains(got, "\n... and 2 more, -104K\n") {
+		t.Errorf("%s", got)
+	}
+}
+
 func TestDiffTableDoesNotHideWhatWasDeleted(t *testing.T) {
 	c := compared()
 	made, gone := snap.Change{Path: []byte("daily/new"), After: disk(1000), Is: true}, snap.Change{Path: []byte("daily/old"), Before: disk(900), Was: true}
