@@ -487,6 +487,8 @@ $ duxt doctor /srv/data
 - **answers** are the times of up to 200 names of the folder, asked one after another as a scan with one reader asks
   them. A network filesystem answers each over the network, so they are what a scan of it waits for.
 
+On GPFS a line **duxt tape** says whether `mmlsattr` and `eeadm` are there.
+
 A link to a folder is followed, and every line is about that folder. The exit code is 1 when the folder, or every name
 in it, cannot be read, and 0 otherwise, whatever the filesystem can or cannot do.
 

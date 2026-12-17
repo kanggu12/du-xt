@@ -11,6 +11,7 @@ import (
 	"github.com/kanggu12/du-xt/internal/engine/snap"
 	"github.com/kanggu12/du-xt/internal/machine/fanwatch"
 	"github.com/kanggu12/du-xt/internal/machine/files"
+	"github.com/kanggu12/du-xt/internal/machine/hsm"
 	"github.com/kanggu12/du-xt/internal/machine/mounts"
 	"github.com/kanggu12/du-xt/internal/machine/procs"
 )
@@ -48,7 +49,15 @@ type Report struct {
 	// Probe is how fast the filesystem answered about the folder's names.
 	Probe    files.Probe
 	ProbeErr error
+	// Archive is set for a filesystem that keeps files on tape as well, as GPFS does. Mmlsattr
+	// and Eeadm are where the programs of Storage Scale and Storage Archive are for it, or
+	// empty where they are not.
+	Archive         bool
+	Mmlsattr, Eeadm string
 }
+
+// archive tells a filesystem that keeps files on tape as well. Tests put another one in.
+var archive = mounts.Archive
 
 // Run looks at a folder, given as an absolute path, and at the store of saved
 // scans.
@@ -77,6 +86,9 @@ func Run(path string, store snap.Store, storeErr error) *Report {
 		}
 	}
 	r.Probe, r.ProbeErr = files.Ask(path, Asks)
+	if r.Archive = archive(path); r.Archive {
+		r.Mmlsattr, r.Eeadm = hsm.Mmlsattr(), hsm.Eeadm()
+	}
 	return r
 }
 

@@ -35,6 +35,9 @@ func Doctor(w io.Writer, r *doctor.Report, now time.Time) {
 		{i18n.T("doctor.saved"), saved(r, now)},
 		{i18n.T("doctor.answers"), answers(r)},
 	}
+	if r.Archive {
+		parts = append(parts, [2]string{"duxt tape", taping(r)})
+	}
 	// The labels make one column, as wide as the widest in the language.
 	width := 0
 	for _, p := range parts {
@@ -47,6 +50,22 @@ func Doctor(w io.Writer, r *doctor.Report, now time.Time) {
 			fmt.Fprintf(w, "  %s  %s\n", strings.Repeat(" ", width), l)
 		}
 	}
+}
+
+// taping says what `duxt tape` can find out on a filesystem that keeps files on tape as well.
+func taping(r *doctor.Report) string {
+	lines := []string{i18n.T("doctor.archive")}
+	if r.Mmlsattr != "" {
+		lines = append(lines, i18n.T("doctor.mmlsattr", visible.Text(r.Mmlsattr)))
+	} else {
+		lines = append(lines, i18n.T("doctor.no-mmlsattr"))
+	}
+	if r.Eeadm != "" {
+		lines = append(lines, i18n.T("doctor.eeadm", visible.Text(r.Eeadm)))
+	} else {
+		lines = append(lines, i18n.T("doctor.no-eeadm"))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // unknown is a part that could not be found out.
@@ -204,5 +223,17 @@ func DoctorJSON(w io.Writer, r *doctor.Report) {
 		fmt.Fprintf(w, `,"answers":{"names":%d,"refused":%d,"list_ns":%d,"middle_ns":%d,"p99_ns":%d,"slowest_ns":%d}`,
 			len(r.Probe.Asks), r.Probe.Refused, r.Probe.List.Nanoseconds(), middle.Nanoseconds(), p99.Nanoseconds(), slowest.Nanoseconds())
 	}
+	fmt.Fprintf(w, `,"archive":%v`, r.Archive)
+	if r.Archive {
+		fmt.Fprintf(w, `,"mmlsattr":%s,"eeadm":%s`, program(r.Mmlsattr), program(r.Eeadm))
+	}
 	io.WriteString(w, "}\n")
+}
+
+// program is the path of a program as JSON, null where there is none.
+func program(path string) []byte {
+	if path == "" {
+		return []byte("null")
+	}
+	return value(text(path))
 }

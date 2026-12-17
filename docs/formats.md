@@ -273,7 +273,8 @@ the reason:
 ```
 
 `dated` says whether the filesystem records when files are made, and `events` whether fanotify can watch it. `refused`
-is how many programs' open files cannot be read. A part that could not be found out is `null`, with its error beside it,
+is how many programs' open files cannot be read. `archive` says whether it is GPFS, and there `mmlsattr` and `eeadm` are
+the paths of those programs, or `null`. A part that could not be found out is `null`, with its error beside it,
 as `answers_error`.
 
 ## CSV

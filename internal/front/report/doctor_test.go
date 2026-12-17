@@ -168,3 +168,34 @@ func TestDoctorJSON(t *testing.T) {
 		}
 	}
 }
+
+// TestDoctorOnGPFS has the part about duxt tape, with and without the programs.
+func TestDoctorOnGPFS(t *testing.T) {
+	r := examined()
+	r.Archive, r.Mmlsattr = true, "/usr/lpp/mmfs/bin/mmlsattr"
+	var b strings.Builder
+	Doctor(&b, r, time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC))
+	want := `  duxt tape  IBM Storage Scale: the table shows what is on tape only, and a scan steps back for others (--gentle).
+             mmlsattr at /usr/lpp/mmfs/bin/mmlsattr tells which files are on the disk, on tape, or on both.
+             No eeadm here: --tasks-cmd can ask a node of Storage Archive.
+`
+	if !strings.HasSuffix(b.String(), want) {
+		t.Errorf("got\n%s", b.String())
+	}
+	b.Reset()
+	DoctorJSON(&b, r)
+	if !strings.HasSuffix(b.String(), `,"archive":true,"mmlsattr":"/usr/lpp/mmfs/bin/mmlsattr","eeadm":null}`+"\n") {
+		t.Errorf("%s", b.String())
+	}
+	// Elsewhere it is not there.
+	b.Reset()
+	Doctor(&b, examined(), time.Now())
+	if strings.Contains(b.String(), "duxt tape") {
+		t.Errorf("%s", b.String())
+	}
+	b.Reset()
+	DoctorJSON(&b, examined())
+	if !strings.HasSuffix(b.String(), `,"archive":false}`+"\n") {
+		t.Errorf("%s", b.String())
+	}
+}
