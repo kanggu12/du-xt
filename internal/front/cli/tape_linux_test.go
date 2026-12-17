@@ -226,12 +226,18 @@ func TestTheTimeLimitHoldsForMmlsattr(t *testing.T) {
 	}
 }
 
-// TestTapeWithoutMmlsattr shows the space alone, and refuses what needs mmlsattr.
+// TestTapeWithoutMmlsattr shows the space alone, and refuses what needs mmlsattr. Off GPFS
+// what has no space on the disk is holes, and mmlsattr is not missed.
 func TestTapeWithoutMmlsattr(t *testing.T) {
 	dir := archived(t)
 	t.Setenv("PATH", t.TempDir())
 	code, out, _ := call(t, dir, 100, "tape", ".")
-	if head, _, _ := strings.Cut(out, "\n"); code != 0 || strings.Contains(head, " M ") || !strings.Contains(out, "needs mmlsattr of IBM Storage Scale") {
+	if code != 0 || !strings.Contains(out, "Not on the disk, in the holes of sparse files: ") || strings.Contains(out, "mmlsattr") || strings.Contains(out, "On tape only") {
+		t.Errorf("%d %s", code, out)
+	}
+	onGPFS(t)
+	code, out, _ = call(t, dir, 100, "tape", ".")
+	if head, _, _ := strings.Cut(out, "\n"); code != 0 || strings.Contains(head, " M ") || !strings.Contains(out, "needs mmlsattr of IBM Storage Scale") || !strings.Contains(out, "On tape only: ") {
 		t.Errorf("%d %s", code, out)
 	}
 	if code, _, errOut := call(t, dir, 100, "tape", "--resident", "."); code != 2 || !strings.Contains(errOut, "--resident needs mmlsattr") {

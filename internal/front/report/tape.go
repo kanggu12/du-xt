@@ -28,6 +28,8 @@ type Taped struct {
 	// Mmlsattr is set when mmlsattr is there, which Sample 0 does not tell: --sample 0 asks
 	// nothing of it either.
 	Mmlsattr bool
+	// Archive is set when the folder is on GPFS, or one is mounted in it.
+	Archive bool
 	// Complaint is the first thing mmlsattr said of a file it could not read.
 	Complaint string
 	// Tasks are those of Storage Archive, when they were asked for. TasksErr is why they are
@@ -93,13 +95,18 @@ func (t TapedTable) Add(f *Taped) {
 	shown := layShown(t.W, t.Width, columns, lines)
 	_, top := f.row(0)
 	if length := least(top.Apparent); length > 0 {
-		fmt.Fprintln(t.W, i18n.T("table.tape", Size(Tape(top)), Percent(least(Tape(top)), length)))
+		if f.Archive {
+			fmt.Fprintln(t.W, i18n.T("table.tape", Size(Tape(top)), Percent(least(Tape(top)), length)))
+		} else {
+			// Off GPFS nothing is on tape: what has no space on the disk is in holes.
+			fmt.Fprintln(t.W, i18n.T("table.holes", Size(Tape(top)), Percent(least(Tape(top)), length)))
+		}
 	}
 	switch {
 	// The columns that it is about can have left a narrow terminal.
 	case f.Sample > 0 && shown[len(shown)-1]:
 		fmt.Fprintln(t.W, i18n.T("tape.legend", Count(int64(f.Sample))))
-	case !f.Mmlsattr:
+	case !f.Mmlsattr && f.Archive:
 		fmt.Fprintln(t.W, i18n.T("tape.no-mmlsattr"))
 	}
 	// Of all the rows, as the folder has them, also those that --resident leaves out.

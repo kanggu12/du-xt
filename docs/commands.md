@@ -358,7 +358,8 @@ For programs: [`--json`](formats.md#duxt-check).
 ## duxt tape
 
 `duxt tape FOLDER` shows what of a folder on IBM Storage Scale is on tape, for each entry right in it. On another
-filesystem ON TAPE is the holes of sparse files, as with `--tape`, and M, P and R need `mmlsattr`:
+filesystem ON TAPE is the holes of sparse files, as with `--tape`, and the line under the table calls them that. M, P
+and R need `mmlsattr`:
 
 ```
 $ duxt tape /gpfs/archive

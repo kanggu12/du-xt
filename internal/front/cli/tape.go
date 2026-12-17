@@ -102,16 +102,12 @@ func newTape(s streams) *cobra.Command {
 		o.FilesTo, o.Files = 1, true
 		out, flush := buffered(s)
 		// --time-limit holds for asking mmlsattr and eeadm as well.
-		ctx := c.Context()
-		if o.limit > 0 {
-			var cancel context.CancelFunc
-			ctx, cancel = context.WithTimeout(ctx, o.limit)
-			defer cancel()
-		}
+		ctx, cancel := o.timed(c.Context())
+		defer cancel()
 		// Set when mmlsattr or eeadm did not tell all that was asked.
 		incomplete := false
 		err = o.each(ctx, paths, s, func(r *scan.Result) {
-			taped := &report.Taped{Result: r, Rows: entries(r), Mmlsattr: mmlsattr != ""}
+			taped := &report.Taped{Result: r, Rows: entries(r), Mmlsattr: mmlsattr != "", Archive: o.onTape(r.Path)}
 			if mmlsattr != "" && sample > 0 {
 				taped.Sample = sample
 				taped.Complaint = states(ctx, mmlsattr, taped, sample, o.sampled(r.Path))
