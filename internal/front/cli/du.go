@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"io"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -253,11 +254,12 @@ func (a action) Type() string { return "bool" }
 type depth int
 
 func (d *depth) Set(s string) error {
-	n, err := strconv.ParseUint(strings.TrimPrefix(s, "+"), 10, 31)
+	n, err := strconv.ParseUint(strings.TrimPrefix(s, "+"), 10, 64)
 	if err != nil {
 		return errors.New(i18n.T("usage.depth"))
 	}
-	*d = depth(n)
+	// As du: a depth that no folder has is all of them.
+	*d = depth(min(n, math.MaxInt32))
 	return nil
 }
 

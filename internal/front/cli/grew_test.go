@@ -37,6 +37,12 @@ func TestSinceTakesLengthsAndDates(t *testing.T) {
 			t.Errorf("%q: %v, want an error", in, got)
 		}
 	}
+	// Before 1970, as a length or as a date.
+	for _, in := range []string{"100y", "1960-01-01"} {
+		if _, err := parseSince(in, now); err == nil || !strings.Contains(err.Error(), "1970") {
+			t.Errorf("%q: %v", in, err)
+		}
+	}
 }
 
 func TestTheMomentAskedForJoinsTheTimeline(t *testing.T) {

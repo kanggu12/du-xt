@@ -188,6 +188,9 @@ func parseSince(s string, now time.Time) (time.Time, error) {
 			return time.Time{}, errors.New(i18n.T("usage.back-none"))
 		case err != nil || n < 0 || n > 100*365 || back <= 0:
 			return time.Time{}, errors.New(i18n.T("usage.back"))
+		// As for a date.
+		case now.Add(-back).Unix() < 0:
+			return time.Time{}, errors.New(i18n.T("usage.1970"))
 		}
 		return now.Add(-back), nil
 	}

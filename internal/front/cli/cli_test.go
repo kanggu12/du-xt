@@ -169,6 +169,9 @@ func TestCommandLines(t *testing.T) {
 		// What du takes, with its names for the human sizes.
 		{"-s -B human-readable a", exitDone, "K\ta\n", ""},
 		{"-d +0 a", exitDone, "\ta\n", ""},
+		// Deeper than any folder, as du takes it.
+		{"-d 4294967296 a", exitDone, "\ta\n", ""},
+		{"-d 18446744073709551616 a", exitUsage, "", "depth"},
 		{"-B 1Y a", exitUsage, "", "too large for a number"},
 		{"now --for 5 a", exitUsage, "", "--for 5: not a length of time"},
 		{"-d", exitUsage, "", "-d needs a value"},

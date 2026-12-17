@@ -313,4 +313,5 @@ mv /var/lib/node_exporter/duxt.prom.new /var/lib/node_exporter/duxt.prom
 | `duxt_tape_bytes` | the length that has no space on the disk, on tape only; on GPFS or with `--tape` |
 | `duxt_complete` | 1, or 0 when part of the folder was not measured and the others are the least they can be |
 
-Each has the label `path`. In it a backslash is written as `\\`, and a byte that is not UTF-8 as `\\xff`.
+Each has the label `path`. In its value a backslash is `\\` and a byte that is not UTF-8 is `\xff`, so that two
+paths never have one label. The file escapes the backslashes once more, as Prometheus asks: `\\\\` and `\\xff`.
