@@ -233,7 +233,7 @@ var en = map[string]string{
 	"tui.space":           "Space · of %s",
 	"tui.disk":            "disk",
 	"tui.length":          "length",
-	"tui.tape":            "on tape",
+	"tui.tape":            "tape only",
 	"tui.items":           "items",
 	"tui.growth":          "Growth · against its %s now",
 	"tui.new":             "new",

@@ -28,7 +28,7 @@
    which the `≤` says.
 4. **The selected entry,** and a sentence on what it grew.
 5. **Its space:** on the disk, with its share of the open folder, the length of its files, and what deleting it
-   [gives back](full-disk.md#what-deleting-gives-back). On GPFS with Storage Archive, or with `--tape`, *on tape* is
+   [gives back](full-disk.md#what-deleting-gives-back). On GPFS with Storage Archive, or with `--tape`, *tape only* is
    the part of the length that is [on tape only](commands.md#duxt).
 6. **Its growth** in the last hour, day, week, month and year, each bar against its size now.
 7. **The largest folders in it.** For the row of files, such as `(3 files)`, it lists the largest files by name. That
@@ -114,7 +114,7 @@ snapshots are left out of `/`, and the free space is that of the whole disk.
 | `--read-only` | take the keys away that delete |
 | `--theme dark` or `light` | the colors, for a terminal that does not tell its own |
 | `--older-than` | count only the files not used for that long, as [`duxt FOLDER`](commands.md#duxt) does |
-| `--tape`, `--no-tape` | show what is on tape only beside the length, or not; on GPFS it is shown by itself |
+| `--tape`, `--no-tape` | show what is on tape only beside the length, or not; on GPFS it is shown by itself, and elsewhere it is the holes of sparse files |
 | `--exclude`, `-X`, `-j`, `--time-limit`, `--gentle` | as for [every scan](commands.md#options-of-every-scan) |
 
 The screen ends with the exit code of its last scan, as `duxt FOLDER` would. Without a terminal, or in one that only

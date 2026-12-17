@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/kanggu12/du-xt/internal/machine/hsm"
 )
 
 // fakeMmlsattr is mmlsattr for the tests: the states of the files are in a list beside it,
@@ -200,6 +202,21 @@ func TestTheTimeLimitHoldsForMmlsattr(t *testing.T) {
 		if time.Since(wait) > 2*time.Second {
 			t.Fatal("sleep 32.75 still runs")
 		}
+	}
+	// Without a time limit, a run that does not end on its own is stopped, and said so.
+	saved := hsm.RunLimit
+	hsm.RunLimit = 500 * time.Millisecond
+	defer func() { hsm.RunLimit = saved }()
+	code, out, _ = call(t, dir, 100, "tape", ".")
+	if code != 1 || !strings.Contains(out, "a run did not end within 0.5 seconds, and the files after it were not asked about.") {
+		t.Errorf("%d: %s", code, out)
+	}
+	// eeadm task list as well, with what was asked before it.
+	os.WriteFile(filepath.Join(bin, "mmlsattr"), []byte(fakeMmlsattr), 0o755)
+	t.Setenv("DUXT_EE_TASKS_CMD", "exec sleep 33.25")
+	code, out, _ = call(t, dir, 100, "tape", "--tasks", "--time-limit", "1s", ".")
+	if code != 1 || !strings.Contains(out, "The eeadm tasks are not known: eeadm task list was stopped before it answered.") {
+		t.Errorf("%d: %s", code, out)
 	}
 }
 

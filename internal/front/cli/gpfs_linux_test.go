@@ -32,18 +32,18 @@ func archived(t *testing.T) string {
 func TestTheScreenShowsWhatIsOnTape(t *testing.T) {
 	dir := archived(t)
 	code, out, errOut := call(t, dir, 0, "browse", "--snapshot", "120x30", "--tape", ".")
-	if out = ansi.Strip(out); code != 0 || !regexp.MustCompile(`length +256M +\n.*on tape +256M +\n`).MatchString(out) {
+	if out = ansi.Strip(out); code != 0 || !regexp.MustCompile(`length +256M +\n.*tape only +256M +\n`).MatchString(out) {
 		t.Errorf("%d %s\n%s", code, errOut, out)
 	}
 	// The row of the files right in it, and the file opened from there.
 	for _, keys := range []string{"end", "end,right"} {
 		_, out, _ = call(t, dir, 0, "browse", "--snapshot", "120x30", "--tape", "--keys", keys, ".")
-		if !regexp.MustCompile(`on tape +10\.0M +\n`).MatchString(ansi.Strip(out)) {
+		if !regexp.MustCompile(`tape only +10\.0M +\n`).MatchString(ansi.Strip(out)) {
 			t.Errorf("%s: %s", keys, ansi.Strip(out))
 		}
 	}
 	_, out, _ = call(t, dir, 0, "browse", "--snapshot", "120x30", "--keys", "right", "mixed")
-	if out = ansi.Strip(out); strings.Contains(out, "on tape") || !strings.Contains(out, "length") {
+	if out = ansi.Strip(out); strings.Contains(out, "tape only") || !strings.Contains(out, "length") {
 		t.Errorf("without --tape: %s", out)
 	}
 	// The files left out are left out of the screen as well.

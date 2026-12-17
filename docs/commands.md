@@ -63,9 +63,10 @@ with the options of the scan that it takes, such as `--older-than` or `--exclude
 On IBM Storage Scale, once called GPFS, IBM Storage Archive moves files to tape and leaves stubs of no blocks: a file
 there takes less space on the disk than its length. There the table has the column ON TAPE and a line under it with what
 of the length is on tape only, the formats for programs have it too, and the scan is [gentle](#options-of-every-scan).
-So it is for a folder with GPFS mounted below it, unless `-x` keeps the scan on one filesystem. `--tape` shows ON TAPE
-on any filesystem, where it is the holes of sparse files, and `--no-tape` leaves it out on GPFS. The sum is added up
-file by file, so small files that take more space than their length do not make it less.
+So it is for a folder with GPFS mounted below it, unless `-x` keeps the scan on one filesystem, and then ON TAPE counts
+the files on GPFS alone. `--tape` shows ON TAPE on any filesystem, where it is the holes of sparse files, and
+`--no-tape` leaves it out on GPFS. The sum is added up file by file, so small files that take more space than their
+length do not make it less.
 
 `--older-than 90d` counts only the files that were not read or written in the last 90 days; `90` alone is days, and a
 date like `2026-01-01` works as well. The folders stay, and the sizes are of the files that are left. A filesystem
@@ -348,8 +349,9 @@ $ duxt check --min-tape=80 /gpfs/archive/2025 /gpfs/archive/2026
 /gpfs/archive/2026: 68% on tape only (8.2T), below 80%
 ```
 
-A share that would round to the other side of the least, or to 0% or 100% when it is neither, is written with
-decimals, as 79.7%. A folder of no length passes: nothing of it is on the disk only.
+A share that would round to the other side of the least, or to 0% or 100% when it is neither, is written with one or
+two decimals, as 79.7%, and past them as `>99.99%` or `<0.01%`. A folder of no length passes: nothing of it is on the
+disk only.
 
 For programs: [`--json`](formats.md#duxt-check).
 
@@ -373,8 +375,9 @@ M, P and R count up to 10 files of each: M on tape only, P on the disk and on ta
 DISK, LENGTH and ON TAPE are those of [the table](#duxt). M, P and R come from `mmlsattr -L` of IBM Storage Scale, for
 the first files found in each entry, up to `--sample` of them, 10 by default; a file is asked about itself, and a link
 is not asked about. The sample leaves out what the sizes leave out, with `--exclude`, `-x` and `--older-than`. They are
-a sample: a folder of a million files with R 0 can have some on the disk only. An entry that `mmlsattr` told nothing of
-has `-` in M, P and R, and a line under the table says why. Without `mmlsattr` in `PATH` or `/usr/lpp/mmfs/bin` the
+a sample: a folder of a million files with R 0 can have some on the disk only. An entry with no file that `mmlsattr`
+told of has `-` in M, P and R: an empty folder, one whose files are all left out, or one that `mmlsattr` told nothing
+of, for which a line under the table says why. Without `mmlsattr` in `PATH` or `/usr/lpp/mmfs/bin` the
 table has no M, P and R, and says so. In a narrow terminal ON TAPE stays longest, then M, P and R.
 
 | Option | What it does |
@@ -391,7 +394,8 @@ A P file is on tape already, so its space on the disk can be given back without 
 files below the folder to that pool, which leaves stubs. Storage Archive has to know the pool. The script is for root on
 a node of Storage Archive, and duxt does not run it. The file has to be new, and the folders that Storage Scale and
 Storage Archive keep for themselves, such as `.SpaceMan` and `.snapshots`, are left out. The policy is for all of the
-folder, so `--punch` takes no `--exclude`, and it is written also when the scan was stopped or could not read a part.
+folder, so `--punch` takes no `--exclude`. It is written also when the scan reached `--time-limit` or could not read a
+part, and not when Ctrl-C stopped duxt.
 
 duxt reads `mmlsattr` and `eeadm` as IBM documents their output, and it was tested with programs that write the same,
 not on a Storage Scale cluster.

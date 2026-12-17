@@ -8,7 +8,7 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ### Added
 
-- The screen shows *on tape* beside the length, on GPFS or with `--tape`, and takes `--older-than`, `--tape` and
+- The screen shows *tape only* beside the length, on GPFS or with `--tape`, and takes `--older-than`, `--tape` and
   `--no-tape`. `duxt` with no folder opens it also with the options of the scan that it takes.
 - `--older-than 30` is 30 days.
 - JSON of `duxt tape` has `mmlsattr`, which says whether it was there.
@@ -17,21 +17,24 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 - ON TAPE is added up file by file. In 0.4.0 it was each folder's length less its space on the disk, so the small files
   of a folder, each of which takes more space than its length, could hide what is on tape.
-- A scan that reaches GPFS below the folder given, as `duxt /` does, is gentle and shows ON TAPE, unless `-x` is given.
-  A gentle scan counts the CPUs that a container has, not those of the machine.
+- A scan that reaches GPFS below the folder given, as `duxt /` does, is gentle and shows ON TAPE of the files on GPFS,
+  unless `-x` is given. A gentle scan counts the CPUs that a container has, not those of the machine.
 - `mmlsattr` and `eeadm task list` are held to `--time-limit`, and a run of `mmlsattr` that does not end in a minute
-  stops the asking. A program that they leave behind no longer holds duxt. `duxt tape` ends with 1 when they did not
-  tell all that was asked.
+  stops the asking. A program that they leave behind no longer holds duxt, and is stopped. `duxt tape` ends with 1 when
+  they did not tell all that was asked.
 - `duxt tape` looks at 100 names at most for each file of its sample, and no longer reads all of a large folder for a
   few files.
-- `duxt tape` on a single file asks `mmlsattr` about it. Rows that nothing is known of show `-` instead of 0, the
-  legend says so, and in a narrow terminal LENGTH leaves before ON TAPE.
+- `duxt tape` on a single file asks `mmlsattr` about it. Rows that nothing is known of show `-` instead of 0, and the
+  legend says so. In a narrow terminal DISK and LENGTH leave before M, P and R, which leave with the legend, and ON TAPE
+  stays longest. With `--sample 0` it no longer says that `mmlsattr` is missing.
 - A file given by itself that `--older-than` leaves out counts no item and no owner.
-- `--punch` writes its script also when the scan was stopped or could not read a part, checks that the file is new
-  before the scan, refuses `--exclude` and a file in place of a folder, and leaves out the files read or written fewer
-  than that many days ago to the second, where it took the days of the calendar and reading alone.
-- A share of the length on tape is not written as 0% or 100% when it is neither. `duxt check` on a folder of no length
-  says so.
+- `--punch` writes its script also when the scan reached `--time-limit` or could not read a part, and not after Ctrl-C.
+  It checks that the file is new before the scan, refuses `--exclude` and a file in place of a folder, and leaves out
+  the files read or written fewer than that many days ago to the second, where it took the days of the calendar and
+  reading alone.
+- A share of the length on tape is not written as 0% or 100% when it is neither: it has two decimals at most, then
+  `>99.99%` or `<0.01%`. `duxt check` on a folder of no length says so. A file whose space on the disk is not known
+  adds nothing to ON TAPE.
 - `--sample` takes a number of 0 or more and says so otherwise, `--min-tape=` with no value says what is wrong, and
   `--older-than 0d` says that it needs more than 0.
 

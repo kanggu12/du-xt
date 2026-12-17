@@ -59,8 +59,6 @@ func newTape(s streams) *cobra.Command {
 		switch {
 		case asJSON && asCSV:
 			return usage(i18n.T("usage.formats", "--json, --csv"))
-		case sample < 0:
-			return usage(i18n.T("usage.sample"))
 		case punch != "" && !hsm.PoolName(pool):
 			return usage(i18n.T("usage.pool"))
 		case punch == "" && pool != "":
@@ -91,7 +89,7 @@ func newTape(s streams) *cobra.Command {
 			if info, err := os.Stat(paths[0]); err != nil {
 				return err
 			} else if !info.IsDir() {
-				return usage(i18n.T("usage.punch-folder"))
+				return usage(i18n.T("usage.punch-folder", visible.Text(paths[0])))
 			}
 		}
 		mmlsattr := hsm.Mmlsattr()
@@ -143,8 +141,9 @@ func newTape(s streams) *cobra.Command {
 		if ferr := flush(); ferr != nil {
 			return ferr
 		}
-		// The policy does not depend on what the scan met, and the folder is there.
-		if punch != "" {
+		// The policy does not depend on what the scan met, and the folder is there. Ctrl-C
+		// stops all of it, as when the options were wrong.
+		if punch != "" && c.Context().Err() == nil {
 			if err := writePunch(s, punch, paths[0], pool, o.older); err != nil {
 				return err
 			}

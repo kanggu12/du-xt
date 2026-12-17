@@ -207,8 +207,9 @@ raise either again, so the rest of the run stays gentle.
 Storage Archive copies a file to tape, which makes it premigrated, and can then give back its blocks and leave a stub,
 which makes it migrated. A stub keeps the length of the file and has no blocks, so what of a file is on tape only is
 its length less its space on the disk, never below 0. A folder adds that up file by file: a small file that takes more
-space than its length does not make up for one on tape. A sparse file counts as well. The sums are kept apart from the
-nodes, and only when ON TAPE is shown, so the nodes stay 64 bytes.
+space than its length does not make up for one on tape. A sparse file counts as well, and a file whose space is not
+known does not. When GPFS below the folder turns ON TAPE on, only the files on GPFS count, by the number of their
+filesystem. The sums are kept apart from the nodes, and only when ON TAPE is shown, so the nodes stay 64 bytes.
 
 `duxt tape` asks `mmlsattr -L` about a sample of the files of each entry: the files right in a folder first, and then
 those of the folders in it, as many as `--sample` asks for. It leaves out links, names with a line break, and what the
@@ -429,8 +430,10 @@ same screen also runs on a real folder.
 
 There is no GPFS in the tests. A stub of Storage Archive is a sparse file, which has a length and no blocks, as a stub
 has. `mmlsattr` and `eeadm task list` are scripts in their place that answer in the form IBM documents, from a list of
-the states of the files, and others that end with an error, hang, or leave a program behind that holds their output. The detection of GPFS reads a mount table written for the test. The policy that `--punch` writes is
-compared with the rules of IBM's guide line by line, and is not run.
+the states of the files, and others that end with an error, hang, or leave a program behind that holds their output.
+GPFS below a folder is found in a mount table written for the test, and the commands are run with GPFS stood in for:
+the folder taken for GPFS, or for one with GPFS below. The policy that `--punch` writes is checked against the lines it
+has to have, written from IBM's guide, and is not run.
 
 Cases with a mount run in a mount namespace of their own. The case with a closed folder runs as a user without root's
 rights. With `COMPARE_ALL=1`, as in CI, a case that cannot run is a failure.

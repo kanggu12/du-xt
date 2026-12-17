@@ -62,7 +62,7 @@ options, or into a file or a program, it writes lines as du does.`,
 	"help.no-gentle":   "read at full speed on GPFS as well",
 	"help.tape":        "show what is on tape only, or off GPFS the holes of sparse files (on by itself on GPFS)",
 	"help.no-tape":     "leave out what is on tape only on GPFS as well",
-	"help.older-than":  "count only the files not read or written since this `time`, like 90d or 2026-01-01; 90 alone is days",
+	"help.older-than":  "count only the files not read or written since this `time`: 90d, 90 (days) or 2026-01-01",
 
 	"help.now.short": "Show what fills a disk right now, without reading its folders",
 	"help.now.long": `Show what fills a disk right now, without reading its folders.
@@ -129,12 +129,13 @@ a directory such as LDAP; an owner without a name is shown by its number.`,
 
 The exit code is 0 when every folder is within the limit, 3 when one is over it
 or has less on tape only than --min-tape asks for, and 1 when part of a folder
-could not be read and the rest is within the limit.`,
+could not be read and the rest is within the limit. Off GPFS, what is on tape
+only is the holes of sparse files.`,
 	"help.check.example": `  duxt check --max=500G /data || mail -s 'disk' admin < /dev/null
   duxt check --min-tape=80 /gpfs/archive`,
 	"help.check.max":      "the limit, a `size` like 500G or 1.5T",
 	"help.check.apparent": "compare the length of the files, not the space on disk",
-	"help.check.min-tape": "the least share of the length that is on tape only, a `percent` like 80",
+	"help.check.min-tape": "the least share of the length on tape only, a `percent` like 80 (off GPFS: holes of sparse files)",
 
 	"help.tape.short": "Show what of a folder is on tape, on GPFS with Storage Archive",
 	"help.tape.long": `Show what of a folder is on tape, on IBM Storage Scale (GPFS) with IBM
@@ -153,7 +154,7 @@ for root to run on a node of Storage Archive. duxt does not run it.`,
 	"help.tape.sample":    "ask about up to `n` files of each entry (default %d)",
 	"help.tape.resident":  "show only the entries with files on the disk only",
 	"help.tape.tasks":     "show the tasks of Storage Archive that run, from eeadm task list",
-	"help.tape.tasks-cmd": "the `command` that prints eeadm task list, such as one over ssh (default $DUXT_EE_TASKS_CMD, then eeadm)",
+	"help.tape.tasks-cmd": "the `command` that prints eeadm task list, as over ssh (default $DUXT_EE_TASKS_CMD, else eeadm)",
 	"help.tape.punch":     "write a script into a new `file` that gives back the disk space of the P files",
 	"help.tape.pool":      "the tape `pools` of the script, as pool@library, with commas between several",
 
@@ -221,7 +222,7 @@ filesystem mounted in them are refused. Links are deleted and not followed.`,
 	"usage.one-folder":    "%s takes one folder",
 	"usage.sample":        "--sample takes a number of files, 0 or more",
 	"usage.punch-exclude": "--punch writes a policy for all of the folder, and takes no --exclude",
-	"usage.punch-folder":  "--punch writes a policy for a folder, and this is a file",
+	"usage.punch-folder":  "--punch writes a policy for a folder, and %s is a file",
 	"usage.pool":          "--punch needs --pool with the tape pools, like pool1@lib1 or pool1@lib1,pool2@lib2",
 	"usage.pool-alone":    "--pool is for --punch",
 	"usage.resident":      "--resident needs mmlsattr and a sample of at least one file",
@@ -309,11 +310,11 @@ var helpKo = map[string]string{
 	"help.jobs":        "폴더를 한 번에 `n`개씩 읽기(기본값 %d)",
 	"help.time-limit":  "이 시간(`time`)이 지나면 멈추고 잰 데까지 보기. 예: 30s, 5m",
 	"help.errors":      "읽지 못한 것 모두 보기",
-	"help.gentle":      "공유 파일시스템에 덜 부담 주기: 가장 낮은 우선순위, 적은 읽기 수(GPFS에서는 저절로 켜짐)",
+	"help.gentle":      "공유 파일시스템에 부담을 덜 주기: 가장 낮은 우선순위로, 더 적게 동시에 읽기(GPFS에서는 저절로 켜짐)",
 	"help.no-gentle":   "GPFS에서도 제 속도로 읽기",
 	"help.tape":        "테이프에만 있는 양 보기, GPFS가 아니면 희소 파일의 빈 곳(GPFS에서는 저절로 켜짐)",
 	"help.no-tape":     "GPFS에서도 테이프에만 있는 양을 보이지 않기",
-	"help.older-than":  "최근 이 기간(`time`) 동안, 또는 이 날짜 이후로 읽거나 쓰지 않은 파일만 세기. 예: 90d, 2026-01-01, 숫자만 쓰면 날 수",
+	"help.older-than":  "이 기간(`time`) 동안 읽거나 쓰지 않은 파일만 세기. 예: 90d, 90(날 수), 2026-01-01",
 
 	"help.now.short": "폴더를 읽지 않고 지금 디스크를 채우는 것 보기",
 	"help.now.long": `폴더를 읽지 않고 지금 디스크를 채우는 것을 보여 줍니다.
@@ -376,12 +377,13 @@ duxt save로 저장한 것 가운데 끝까지 잰 마지막 저장본을 쓰고
 	"help.check.long": `스크립트에서 쓰도록 폴더를 한도와 비교합니다.
 
 종료 코드는 모두 한도 안이면 0, 하나라도 넘거나 테이프에만 있는 비율이 --min-tape보다
-적으면 3, 일부를 읽지 못했고 나머지가 한도 안이면 1입니다.`,
+적으면 3, 일부를 읽지 못했고 나머지가 한도 안이면 1입니다. GPFS가 아닌 곳에서 테이프에만
+있는 양은 희소 파일의 빈 곳입니다.`,
 	"help.check.example": `  duxt check --max=500G /data || mail -s 'disk' admin < /dev/null
   duxt check --min-tape=80 /gpfs/archive`,
 	"help.check.max":      "한도 크기(`size`). 예: 500G, 1.5T",
 	"help.check.apparent": "디스크 공간 대신 파일 길이 비교",
-	"help.check.min-tape": "길이 가운데 테이프에만 있어야 하는 최소 비율(`percent`). 예: 80",
+	"help.check.min-tape": "길이 가운데 테이프에만 있어야 하는 최소 비율(`percent`). 예: 80. GPFS가 아니면 희소 파일의 빈 곳",
 
 	"help.tape.short": "Storage Archive를 쓰는 GPFS에서 폴더 가운데 테이프에 있는 양 보기",
 	"help.tape.long": `IBM Storage Archive를 쓰는 IBM Storage Scale(GPFS)에서 폴더 가운데 테이프에 있는
@@ -399,7 +401,7 @@ Storage Archive 노드에서 실행하며, duxt는 실행하지 않습니다.`,
 	"help.tape.sample":    "항목마다 파일을 최대 `n`개 물어보기(기본값 %d)",
 	"help.tape.resident":  "디스크에만 있는 파일이 있는 항목만 보기",
 	"help.tape.tasks":     "실행 중인 Storage Archive 작업을 eeadm task list 명령으로 보기",
-	"help.tape.tasks-cmd": "eeadm task list와 같은 것을 출력하는 명령(`command`), ssh를 거치는 것 등(기본값 $DUXT_EE_TASKS_CMD, 없으면 eeadm)",
+	"help.tape.tasks-cmd": "eeadm task list 대신 실행할 명령(`command`), ssh 명령 등(기본값 $DUXT_EE_TASKS_CMD, 없으면 eeadm)",
 	"help.tape.punch":     "P 파일의 디스크 공간을 돌려받는 스크립트를 새 파일(`file`)로 쓰기",
 	"help.tape.pool":      "스크립트의 테이프 풀(`pools`), pool@library, 여럿이면 쉼표로",
 
@@ -464,7 +466,7 @@ du -x처럼 폴더가 있는 디스크만 봅니다. 남은 공간과 차는 속
 	"usage.one-folder":    "%s 명령은 폴더를 하나만 받습니다",
 	"usage.sample":        "--sample에는 0 이상의 파일 수를 적습니다",
 	"usage.punch-exclude": "--punch는 폴더 전체의 정책을 쓰므로 --exclude와 함께 쓰지 않습니다",
-	"usage.punch-folder":  "--punch는 폴더의 정책을 쓰는데, 이것은 파일입니다",
+	"usage.punch-folder":  "--punch는 폴더의 정책을 씁니다. %s 경로는 파일입니다",
 	"usage.pool":          "--punch에는 테이프 풀을 적은 --pool이 필요합니다. 예: pool1@lib1, pool1@lib1,pool2@lib2",
 	"usage.pool-alone":    "--pool은 --punch와 함께 씁니다",
 	"usage.resident":      "--resident에는 mmlsattr 명령과 파일이 하나 이상인 표본이 필요합니다",
