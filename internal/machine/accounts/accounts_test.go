@@ -32,7 +32,7 @@ root:x:0:0:root:/root:/bin/sh
 +nis:x:7::::
 broken line
 no:x:number:1::
-kang:x:1000:1000::/home/kang:/bin/sh
+ana:x:1000:1000::/home/ana:/bin/sh
 second:x:1000:1000::/:/bin/sh
 `, "staff:x:50:\n", `
 # Asked for the users that the lists do not have, as getent would be.
@@ -43,7 +43,7 @@ done
 exit 2
 `)
 	got := Names([]uint32{0, 1000, 4242, 7, 99}, false)
-	if want := map[uint32]string{0: "root", 1000: "kang", 4242: "dir.user"}; !maps.Equal(got, want) {
+	if want := map[uint32]string{0: "root", 1000: "ana", 4242: "dir.user"}; !maps.Equal(got, want) {
 		t.Errorf("users %v, want %v", got, want)
 	}
 	if got := Names([]uint32{50, 51}, true); !maps.Equal(got, map[uint32]string{50: "staff"}) {
@@ -77,11 +77,11 @@ func TestTheNamesOfThisSystem(t *testing.T) {
 
 // TestAHomeComesFromTheListAndTheService asks for users by name and by number.
 func TestAHomeComesFromTheListAndTheService(t *testing.T) {
-	fake(t, "# a comment\nkang:x:1000:1000::/home/kang:/bin/sh\nshort:x:1001\n", "", `
+	fake(t, "# a comment\nana:x:1000:1000::/home/ana:/bin/sh\nshort:x:1001\n", "", `
 [ "$1" = passwd ] || exit 9
 case "$2" in 4242|dir.user) echo "dir.user:*:4242:4242::/home/dir.user:/bin/sh" ;; *) exit 2 ;; esac
 `)
-	for user, want := range map[string]string{"1000": "/home/kang", "kang": "/home/kang", "4242": "/home/dir.user", "dir.user": "/home/dir.user", "1001": "", "99": "", "nobody here": "", "": ""} {
+	for user, want := range map[string]string{"1000": "/home/ana", "ana": "/home/ana", "4242": "/home/dir.user", "dir.user": "/home/dir.user", "1001": "", "99": "", "nobody here": "", "": ""} {
 		if got := Home(user); got != want {
 			t.Errorf("%q: %q, want %q", user, got, want)
 		}
