@@ -12,8 +12,9 @@ that only fixes raises the patch number. Each release's section here is its rele
   which only they see. Deleting it took that mount away from them. What is mounted between the list and the answer
   stays as well, and what was looked at is held until it is deleted, so that a new file with its name cannot pass for
   it where the filesystem records no time of making.
-- The `duxt diff` table shows a folder that was moved or renamed in a folder that kept its size, which it left out,
-  with its whole path. A folder that moved into another one that changed more has a row of its own.
+- The `duxt diff` table shows a folder that was moved or renamed in a folder that kept its size, with its whole path. It
+  left such a folder out before. A moved folder in another one that changed has a row of its own as well, unless a row
+  ends at it.
 - `--time-limit` and Ctrl-C hold while a folder is opened, which a server that does not answer could make wait
   without end. The CSV of a folder with GPFS mounted below it has the column `tape`, as JSON and Prometheus have it.
 - The releases are built with the newest Go patch, which has the standard library's security fixes, and the build
@@ -23,10 +24,11 @@ that only fixes raises the patch number. Each release's section here is its rele
   so that a program that is killed while it writes leaves the older scan.
 - `duxt now` names the program that it saw writing a file first, before those that only hold it open for writing, as
   the programs that a shell started do.
-- `duxt tape` off GPFS calls what has no space on the disk the holes of sparse files, and does not miss `mmlsattr`.
+- `duxt tape` off GPFS calls what has no space on the disk the holes of sparse files, and no longer says that
+  `mmlsattr` is missing.
 - `-d` takes any depth, as du does. `grew --since 100y` says that it is before 1970, as a date before 1970 does.
   `diff --from` of a file that cannot be read names it, and its JSON has `top` null when no folder was given.
-- In the help of the screen Home, End, `g` and `G` go to its top and end, and `n` opens the now screen as it does
+- In the help of the screen, Home, End, `g` and `G` go to its top and end, and `n` opens the now screen as it does
   among the folders. The now screen turns as fast as the others.
 - Korean: no particle right after a number, and the lines of `duxt doctor` end with a verb. `-v` is in small letters
   as the other options.
