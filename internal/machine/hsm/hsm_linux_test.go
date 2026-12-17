@@ -71,6 +71,70 @@ func TestStatesAskInParts(t *testing.T) {
 	}
 }
 
+// TestALeftProgramDoesNotEndTheRuns has mmlsattr leave a program behind that holds its output:
+// the run ended well, and the next ones are asked as well.
+func TestALeftProgramDoesNotEndTheRuns(t *testing.T) {
+	dir := t.TempDir()
+	mmlsattr := write(t, t.TempDir(), "mmlsattr", strings.Replace(fake, "exit $rc", "sleep 2.5 &\nexit $rc", 1))
+	var files []string
+	for i := range 1500 {
+		path := filepath.Join(dir, strconv.Itoa(i))
+		os.WriteFile(path, []byte("ARCHIVE OFFLINE"), 0o644)
+		files = append(files, path)
+	}
+	states, _, err := States(context.Background(), mmlsattr, files)
+	if err != nil || len(states) != 1500 {
+		t.Errorf("%d states, %v", len(states), err)
+	}
+}
+
+// TestAHangingRunEndsTheAsking gives mmlsattr that hangs: the run is stopped at the limit, with
+// what it started, and the files of the next run are not asked about.
+func TestAHangingRunEndsTheAsking(t *testing.T) {
+	saved := RunLimit
+	RunLimit = 300 * time.Millisecond
+	t.Cleanup(func() { RunLimit = saved })
+	mmlsattr := write(t, t.TempDir(), "mmlsattr", strings.Replace(fake, "rc=0", "exec sleep 31.25", 1))
+	files := make([]string, 1500)
+	for i := range files {
+		files[i] = "/g/" + strconv.Itoa(i)
+	}
+	start := time.Now()
+	states, _, err := States(context.Background(), mmlsattr, files)
+	if !errors.Is(err, ErrSlow) || len(states) != 0 || time.Since(start) > 5*time.Second {
+		t.Errorf("%d states, %v, in %v", len(states), err, time.Since(start))
+	}
+	calls, _ := os.ReadFile(filepath.Join(filepath.Dir(mmlsattr), "calls"))
+	if got := strings.Fields(string(calls)); len(got) != 1 {
+		t.Errorf("runs with %v arguments", got)
+	}
+	for wait := time.Now(); sleeping("31.25"); time.Sleep(20 * time.Millisecond) {
+		if time.Since(wait) > 2*time.Second {
+			t.Fatal("sleep 31.25 still runs")
+		}
+	}
+}
+
+// TestASampleLooksAtSoManyNames leaves out all files but one, which is in a folder after many
+// that are left out: a sample of one finds it after a few of them, and not after many.
+func TestASampleLooksAtSoManyNames(t *testing.T) {
+	for _, c := range []struct {
+		out  int
+		want int
+	}{{50, 1}, {1000, 0}} {
+		dir := t.TempDir()
+		for i := range c.out {
+			os.WriteFile(filepath.Join(dir, "out"+strconv.Itoa(i)), nil, 0o644)
+		}
+		os.MkdirAll(filepath.Join(dir, "z"), 0o755)
+		os.WriteFile(filepath.Join(dir, "z", "in"), nil, 0o644)
+		keep := func(path string, info fs.FileInfo) bool { return !strings.Contains(path, "/out") }
+		if got := Sample(context.Background(), dir, 1, keep); len(got) != c.want {
+			t.Errorf("%d left out: %v", c.out, got)
+		}
+	}
+}
+
 // TestNoMmlsattrIsAnError runs a program that is not there.
 func TestNoMmlsattrIsAnError(t *testing.T) {
 	if _, _, err := States(context.Background(), "/nothing/mmlsattr", []string{"/a"}); err == nil {

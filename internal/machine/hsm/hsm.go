@@ -62,8 +62,10 @@ func program(name, at string) string {
 // folders inside it. Links are left out, as mmlsattr would tell of what they lead to, and
 // paths with a line break in them, which its lines cannot tell apart. keep leaves out more,
 // as a scan does: it is asked of each file and folder, and nil keeps all. A folder that
-// cannot be read is passed over.
+// cannot be read is passed over. It looks at lookMost names for each file it is to find at
+// most, so that one that keep leaves out nearly all of does not read a large folder again.
 func Sample(ctx context.Context, dir string, n int, keep func(path string, info fs.FileInfo) bool) []string {
+	looked := 0
 	// kept asks keep, with what Lstat says of the file.
 	kept := func(path string, e fs.DirEntry) bool {
 		if keep == nil {
@@ -82,8 +84,9 @@ func Sample(ctx context.Context, dir string, n int, keep func(path string, info 
 		defer f.Close()
 		var below []string
 		// In parts, as a folder can have millions of names and only a few are needed.
-		for len(files) < n && ctx.Err() == nil {
+		for len(files) < n && looked < lookMost*n && ctx.Err() == nil {
 			entries, err := f.ReadDir(256)
+			looked += len(entries)
 			for _, e := range entries {
 				path := dir + "/" + e.Name()
 				switch {
@@ -99,7 +102,7 @@ func Sample(ctx context.Context, dir string, n int, keep func(path string, info 
 			}
 		}
 		for _, d := range below {
-			if len(files) == n || ctx.Err() != nil {
+			if len(files) == n || looked >= lookMost*n || ctx.Err() != nil {
 				return
 			}
 			walk(d)
@@ -108,6 +111,17 @@ func Sample(ctx context.Context, dir string, n int, keep func(path string, info 
 	walk(strings.TrimSuffix(dir, "/"))
 	return files
 }
+
+// lookMost is how many names Sample looks at for each file it is to find.
+const lookMost = 100
+
+// RunLimit is how long one run of mmlsattr may take. A thousand files take seconds; a run
+// that waits for a node that lost its cluster would hold the command for good.
+var RunLimit = time.Minute
+
+// ErrSlow is why States stopped when a run of mmlsattr did not end in RunLimit. The files
+// after it were not asked about.
+var ErrSlow = errors.New("mmlsattr did not end in time")
 
 // most is how many files one run of mmlsattr is given, and how long their names are at most
 // together: far below what Linux takes for the arguments of a program.
@@ -129,21 +143,28 @@ func States(ctx context.Context, mmlsattr string, files []string) (states map[st
 		// A name longer than all others together still goes, alone.
 		n = max(n, 1)
 		var out, errs bytes.Buffer
+		run, cancel := context.WithTimeout(ctx, RunLimit)
 		// The paths are whole, so none of them starts with a dash.
-		cmd := exec.CommandContext(ctx, mmlsattr, append([]string{"-L"}, files[:n]...)...)
+		cmd := exec.CommandContext(run, mmlsattr, append([]string{"-L"}, files[:n]...)...)
 		cmd.Stdout, cmd.Stderr = &out, &errs
 		// It can be a script that runs another program.
 		apart(cmd)
 		// A program that it started could hold on to the output after it was stopped.
 		cmd.WaitDelay = time.Second
 		runErr := cmd.Run()
+		slow := run.Err() != nil && ctx.Err() == nil
+		cancel()
 		maps.Copy(states, parse(&out))
 		if complaint == "" {
 			complaint = firstLine(errs.String())
 		}
-		// It ends with an error when one of the files could not be read, and tells of the others.
+		if slow {
+			return states, complaint, ErrSlow
+		}
+		// It ends with an error when one of the files could not be read, and tells of the
+		// others. A program that it left behind can hold on to the output after it ended well.
 		var exit *exec.ExitError
-		if runErr != nil && !errors.As(runErr, &exit) {
+		if runErr != nil && !errors.As(runErr, &exit) && !errors.Is(runErr, exec.ErrWaitDelay) {
 			return states, complaint, runErr
 		}
 		files = files[n:]
