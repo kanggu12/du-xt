@@ -932,4 +932,13 @@ func TestTheTargetKeepsItsNumber(t *testing.T) {
 		target.Close()
 		os.Remove(path)
 	}
+	// The one that is deleted is held until it is gone.
+	if err := os.WriteFile(path, []byte("third"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := aim(t, dir, "file")
+	held := false
+	if !target.Delete(t.Context(), Watcher{Gone: func(func() string, int64) { held = target.self >= 0 }, Left: func(string, error) {}}) || !held || target.self >= 0 {
+		t.Errorf("held while it was deleted: %v, after: %d", held, target.self)
+	}
 }

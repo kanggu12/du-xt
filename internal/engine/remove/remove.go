@@ -592,12 +592,6 @@ func (p *Plan) Delete(ctx context.Context, now *Progress) *Result {
 	// list was read. A table that cannot be read now leaves all of them.
 	table, err := mounted()
 	apart := others()
-	// What stays is held no more: one in a folder that goes would keep its space.
-	for _, it := range p.Items {
-		if !it.Goes() {
-			it.close()
-		}
-	}
 	for _, it := range p.Going() {
 		if ctx.Err() != nil {
 			break
