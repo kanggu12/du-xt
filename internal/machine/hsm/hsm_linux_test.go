@@ -74,17 +74,64 @@ func TestStatesAskInParts(t *testing.T) {
 // TestALeftProgramDoesNotEndTheRuns has mmlsattr leave a program behind that holds its output:
 // the run ended well, and the next ones are asked as well.
 func TestALeftProgramDoesNotEndTheRuns(t *testing.T) {
+	files := offline(t, 1500)
+	mmlsattr := write(t, t.TempDir(), "mmlsattr", strings.Replace(fake, "exit $rc", "sleep 6.75 &\nexit $rc", 1))
+	states, _, err := States(context.Background(), mmlsattr, files)
+	if err != nil || len(states) != 1500 {
+		t.Errorf("%d states, %v", len(states), err)
+	}
+	// What it left behind went with it.
+	gone(t, "6.75")
+}
+
+// TestARunThatEndedPastTheLimitToldAll has mmlsattr end at once, with a program that it left
+// behind holding the output past the limit: it told all, and the asking goes on.
+func TestARunThatEndedPastTheLimitToldAll(t *testing.T) {
+	saved := RunLimit
+	RunLimit = 600 * time.Millisecond
+	t.Cleanup(func() { RunLimit = saved })
+	files := make([]string, 1500)
+	for i := range files {
+		files[i] = "/g/" + strconv.Itoa(i)
+	}
+	// It answers at once, with no program for each file, and leaves a sleep longer than the
+	// limit and than the wait for the output.
+	mmlsattr := write(t, t.TempDir(), "mmlsattr", `#!/bin/sh
+shift
+for f; do printf 'file name:            %s\nWindows attributes:   ARCHIVE OFFLINE\n' "$f"; done
+sleep 3.25 &
+exit 0
+`)
+	start := time.Now()
+	states, _, err := States(context.Background(), mmlsattr, files)
+	if time.Since(start) > 5*time.Second {
+		t.Errorf("in %v", time.Since(start))
+	}
+	if err != nil || len(states) != 1500 {
+		t.Errorf("%d states, %v", len(states), err)
+	}
+	gone(t, "3.25")
+}
+
+// offline makes n files that the fake mmlsattr tells are on tape alone.
+func offline(t *testing.T, n int) []string {
 	dir := t.TempDir()
-	mmlsattr := write(t, t.TempDir(), "mmlsattr", strings.Replace(fake, "exit $rc", "sleep 2.5 &\nexit $rc", 1))
 	var files []string
-	for i := range 1500 {
+	for i := range n {
 		path := filepath.Join(dir, strconv.Itoa(i))
 		os.WriteFile(path, []byte("ARCHIVE OFFLINE"), 0o644)
 		files = append(files, path)
 	}
-	states, _, err := States(context.Background(), mmlsattr, files)
-	if err != nil || len(states) != 1500 {
-		t.Errorf("%d states, %v", len(states), err)
+	return files
+}
+
+// gone waits a little for a sleep of so many seconds to be gone, and fails when it is not.
+func gone(t *testing.T, seconds string) {
+	t.Helper()
+	for wait := time.Now(); sleeping(seconds); time.Sleep(20 * time.Millisecond) {
+		if time.Since(wait) > 2*time.Second {
+			t.Fatalf("sleep %s still runs", seconds)
+		}
 	}
 }
 
@@ -94,7 +141,8 @@ func TestAHangingRunEndsTheAsking(t *testing.T) {
 	saved := RunLimit
 	RunLimit = 300 * time.Millisecond
 	t.Cleanup(func() { RunLimit = saved })
-	mmlsattr := write(t, t.TempDir(), "mmlsattr", strings.Replace(fake, "rc=0", "exec sleep 31.25", 1))
+	// The sleep is started by the program, and not the program itself.
+	mmlsattr := write(t, t.TempDir(), "mmlsattr", strings.Replace(fake, "rc=0", "sleep 31.25 &\nwait", 1))
 	files := make([]string, 1500)
 	for i := range files {
 		files[i] = "/g/" + strconv.Itoa(i)
@@ -108,11 +156,7 @@ func TestAHangingRunEndsTheAsking(t *testing.T) {
 	if got := strings.Fields(string(calls)); len(got) != 1 {
 		t.Errorf("runs with %v arguments", got)
 	}
-	for wait := time.Now(); sleeping("31.25"); time.Sleep(20 * time.Millisecond) {
-		if time.Since(wait) > 2*time.Second {
-			t.Fatal("sleep 31.25 still runs")
-		}
-	}
+	gone(t, "31.25")
 }
 
 // TestASampleLooksAtSoManyNames leaves out all files but one, which is in a folder after many
@@ -252,10 +296,19 @@ func TestTasksRunACommand(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 	// A list that ended well is a list, though a program that it left behind holds on to it.
-	tasks, err = TaskList(context.Background(), `printf 'TaskID Type Priority Status\n 12 migrate M running\n'; sleep 2.25 & exit 0`)
+	tasks, err = TaskList(context.Background(), `printf 'TaskID Type Priority Status\n 12 migrate M running\n'; sleep 6.25 & exit 0`)
 	if err != nil || tasks.Running != 1 {
 		t.Errorf("%+v %v", tasks, err)
 	}
+	gone(t, "6.25")
+	// Also when the time is over meanwhile.
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	tasks, err = TaskList(ctx, `printf 'TaskID Type Priority Status\n 12 migrate M running\n'; sleep 3.75 & exit 0`)
+	if err != nil || tasks.Running != 1 {
+		t.Errorf("past the time: %+v %v", tasks, err)
+	}
+	gone(t, "3.75")
 	t.Setenv("PATH", t.TempDir())
 	if Eeadm() == "" {
 		if _, err := TaskList(context.Background(), ""); err != ErrNoEeadm {

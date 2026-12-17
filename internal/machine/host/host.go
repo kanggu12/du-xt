@@ -25,12 +25,16 @@ const crowded = 0.6
 // Readers is how many folders a gentle scan reads at once: as many as there are CPUs that
 // nobody uses, from 1 to Most, and 1 where the memory is crowded.
 func Readers(b Busy) int {
+	// The CPUs this program may use, which a container or its limit of CPU time can make
+	// fewer than those of the computer.
+	return readers(b, runtime.GOMAXPROCS(0))
+}
+
+// readers is Readers for a program that may use so many CPUs.
+func readers(b Busy, ours int) int {
 	if b.Used > crowded {
 		return 1
 	}
-	// The CPUs this program may use, which a container or its limit of CPU time can make
-	// fewer than those of the computer.
-	ours := runtime.GOMAXPROCS(0)
 	// The load is of the whole computer, and its part on ours as large as theirs is of all.
 	busy := b.Load
 	if b.CPUs > ours {

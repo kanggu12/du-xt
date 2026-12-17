@@ -152,19 +152,26 @@ func States(ctx context.Context, mmlsattr string, files []string) (states map[st
 		// A program that it started could hold on to the output after it was stopped.
 		cmd.WaitDelay = time.Second
 		runErr := cmd.Run()
-		slow := run.Err() != nil && ctx.Err() == nil
+		// One that ended by itself told all it had to: also with an error, when one of the
+		// files could not be read, and when a program that it left behind held on to the
+		// output past the limit. One that did not was stopped.
+		ended := cmd.ProcessState != nil && cmd.ProcessState.Exited()
+		slow := !ended && run.Err() != nil && ctx.Err() == nil
 		cancel()
+		// What it left behind goes, as what it started goes when it is stopped.
+		if ended && runErr != nil {
+			stopLeft(cmd)
+		}
 		maps.Copy(states, parse(&out))
 		if complaint == "" {
 			complaint = firstLine(errs.String())
 		}
-		if slow {
+		switch {
+		case slow:
 			return states, complaint, ErrSlow
-		}
-		// It ends with an error when one of the files could not be read, and tells of the
-		// others. A program that it left behind can hold on to the output after it ended well.
-		var exit *exec.ExitError
-		if runErr != nil && !errors.As(runErr, &exit) && !errors.Is(runErr, exec.ErrWaitDelay) {
+		case !ended && ctx.Err() != nil:
+			return states, complaint, ctx.Err()
+		case !ended && runErr != nil:
 			return states, complaint, runErr
 		}
 		files = files[n:]
@@ -245,9 +252,15 @@ func TaskList(ctx context.Context, command string) (Tasks, error) {
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	err := cmd.Run()
+	ended := cmd.ProcessState != nil && cmd.ProcessState.Exited()
+	// What it left behind goes, as what it started goes when it is stopped.
+	if ended && err != nil {
+		stopLeft(cmd)
+	}
 	switch {
-	// A program that it left behind can hold on to the output after the list ended well.
-	case err == nil, errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success():
+	// A program that it left behind can hold on to the output after the list ended well,
+	// until the time is over.
+	case err == nil, ended && cmd.ProcessState.Success():
 		return parseTasks(out.Bytes()), nil
 	case ctx.Err() != nil:
 		// Stopped, or out of time: what it wrote so far can be part of the list.

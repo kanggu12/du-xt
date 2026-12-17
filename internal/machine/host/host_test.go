@@ -23,4 +23,14 @@ func TestReadersStepBackForOthers(t *testing.T) {
 			t.Errorf("%+v: %d, want %d", b, got, want)
 		}
 	}
+	// With numbers that do not depend on this computer: a program with 4 of 16 CPUs, of
+	// which 12 are busy, has 1 of them; with 8 of 64 and 16 busy, 6.
+	for _, c := range []struct {
+		b          Busy
+		ours, want int
+	}{{Busy{Load: 12, CPUs: 16}, 4, 1}, {Busy{Load: 16, CPUs: 64}, 8, 6}, {Busy{Load: 2, CPUs: 4}, 4, 2}, {Busy{Load: 3, CPUs: 2}, 4, 1}, {Busy{}, 32, Most}} {
+		if got := readers(c.b, c.ours); got != c.want {
+			t.Errorf("%+v with %d: %d, want %d", c.b, c.ours, got, c.want)
+		}
+	}
 }

@@ -7,6 +7,13 @@ import (
 	"syscall"
 )
 
+// stopLeft stops what a program that ended left behind in its session, which can hold on to
+// its output.
+func stopLeft(cmd *exec.Cmd) {
+	// Nothing is left when there is no such group any more.
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+}
+
 // apart runs a program in a session of its own. Stopping it stops what it started as well,
 // as the ssh of a pipe, and it has no terminal to wait at for a password.
 func apart(cmd *exec.Cmd) {

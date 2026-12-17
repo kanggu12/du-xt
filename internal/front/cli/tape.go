@@ -212,9 +212,12 @@ func states(ctx context.Context, mmlsattr string, t *report.Taped, n int, keep f
 	// One that hangs says nothing, so duxt says it.
 	switch {
 	case errors.Is(err, hsm.ErrSlow):
-		complaint = i18n.T("tape.slow", int(hsm.RunLimit.Seconds()))
+		complaint = i18n.T("tape.slow", strconv.FormatFloat(hsm.RunLimit.Seconds(), 'f', -1, 64))
 	case complaint == "" && ctx.Err() != nil:
 		complaint = i18n.T("tape.stopped")
+	// It could not be run, as when it is not a program.
+	case complaint == "" && err != nil:
+		complaint = err.Error()
 	}
 	for i, files := range samples {
 		for _, f := range files {
