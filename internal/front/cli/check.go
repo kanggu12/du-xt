@@ -25,7 +25,7 @@ func newCheck(s streams) *cobra.Command {
 	var limit sizeValue
 	var minTape percentValue
 	c := &cobra.Command{
-		Use:     "check --max=SIZE [folder ...]",
+		Use:     "check --max=SIZE | --min-tape=PERCENT [folder ...]",
 		Short:   i18n.T("help.check.short"),
 		Long:    i18n.T("help.check.long"),
 		Example: i18n.T("help.check.example"),
@@ -79,7 +79,7 @@ func newCheck(s streams) *cobra.Command {
 			}
 			path := visible.Text(r.Path)
 			if minTape.set {
-				tapeLine(out, path, sizes, l.Below, minTape.text)
+				tapeLine(out, path, sizes, l.Below, minTape.text, minTape.n)
 			}
 			if limit.set {
 				limitLine(out, path, size, l.Over, limit)
@@ -154,8 +154,8 @@ func tapeShare(s tree.Sizes) float64 {
 }
 
 // tapeLine tells a person how much of a folder is on tape only.
-func tapeLine(w io.Writer, path string, s tree.Sizes, below *bool, asked string) {
-	share := strconv.FormatFloat(tapeShare(s), 'f', 0, 64) + "%"
+func tapeLine(w io.Writer, path string, s tree.Sizes, below *bool, asked string, least float64) {
+	share := shareText(tapeShare(s), least) + "%"
 	switch {
 	case below == nil:
 		fmt.Fprintln(w, i18n.T("check.tape-unknown", path, asked))
@@ -163,6 +163,18 @@ func tapeLine(w io.Writer, path string, s tree.Sizes, below *bool, asked string)
 		fmt.Fprintln(w, i18n.T("check.tape-below", path, share, report.Size(report.Tape(s)), asked))
 	default:
 		fmt.Fprintln(w, i18n.T("check.tape-within", path, share, report.Size(report.Tape(s)), asked))
+	}
+}
+
+// shareText writes a share in whole percent, or with as many decimals as it takes not to
+// read as the other side of the least: 79.7 below 80 is not 80.
+func shareText(share, least float64) string {
+	for decimals := 0; ; decimals++ {
+		text := strconv.FormatFloat(share, 'f', decimals, 64)
+		shown, _ := strconv.ParseFloat(text, 64)
+		if (shown < least) == (share < least) || decimals == 6 {
+			return text
+		}
 	}
 }
 
@@ -176,7 +188,8 @@ type percentValue struct {
 
 func (v *percentValue) Set(s string) error {
 	n, err := strconv.ParseFloat(strings.TrimSuffix(s, "%"), 64)
-	if err != nil || n < 0 || n > 100 {
+	// Written so that NaN is outside as well.
+	if err != nil || !(n >= 0 && n <= 100) {
 		return errors.New(i18n.T("usage.percent"))
 	}
 	v.n, v.text, v.set = n, strings.TrimSuffix(s, "%")+"%", true

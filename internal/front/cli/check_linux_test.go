@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -20,9 +21,37 @@ func TestCheckComparesTheShareOnTape(t *testing.T) {
 	if code != 3 || !strings.Contains(out, `"min_tape":80,"below":true,"folders"`) || strings.Contains(out, `"limit"`) {
 		t.Errorf("%d %s", code, out)
 	}
-	for _, args := range [][]string{{"check", "."}, {"check", "--min-tape=101", "."}, {"check", "--min-tape=x", "."}} {
+	for _, args := range [][]string{{"check", "."}, {"check", "--min-tape=101", "."}, {"check", "--min-tape=x", "."}, {"check", "--min-tape=NaN", "."}, {"check", "--min-tape=-Inf", "."}} {
 		if code, _, _ := call(t, dir, 0, args...); code != 2 {
 			t.Errorf("%v: %d", args, code)
+		}
+	}
+}
+
+// TestAShareReadsOnTheSideItIs writes shares near the least with the decimals they need.
+func TestAShareReadsOnTheSideItIs(t *testing.T) {
+	for _, c := range []struct {
+		share, least float64
+		want         string
+	}{{79.7, 80, "79.7"}, {79.96, 80, "79.96"}, {80, 80, "80"}, {80.4, 80, "80"}, {97, 80, "97"}, {0.2, 0.5, "0"}, {100, 100, "100"}} {
+		if got := shareText(c.share, c.least); got != c.want {
+			t.Errorf("%v of %v: %s, want %s", c.share, c.least, got, c.want)
+		}
+	}
+}
+
+// TestTheShareAndTheVerdictAgree asks near the share of a folder: what is written of the share
+// is never on the other side of the least from the verdict.
+func TestTheShareAndTheVerdictAgree(t *testing.T) {
+	dir := archived(t)
+	for _, least := range []string{"99.8", "99.85", "99.9", "99.95"} {
+		_, out, _ := call(t, dir, 0, "check", "--min-tape="+least, "mixed")
+		_, rest, _ := strings.Cut(out, "mixed: ")
+		share, _, ok := strings.Cut(rest, "% on tape only")
+		n, err := strconv.ParseFloat(share, 64)
+		want, _ := strconv.ParseFloat(least, 64)
+		if below := strings.Contains(out, "below"); !ok || err != nil || (n < want) != below {
+			t.Errorf("--min-tape=%s: %s", least, out)
 		}
 	}
 }
