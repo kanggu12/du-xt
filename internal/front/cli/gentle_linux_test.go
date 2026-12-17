@@ -121,14 +121,14 @@ func TestOneThatHangsIsNotWaitedFor(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if _, ok := answer(ctx, func() bool { <-never; return true }); ok || time.Since(start) > 2*time.Second {
+	if _, ok := inTime(ctx, func() bool { <-never; return true }); ok || time.Since(start) > 2*time.Second {
 		t.Errorf("answered %v after %v", ok, time.Since(start))
 	}
-	if v, ok := answer(t.Context(), func() int { return 7 }); v != 7 || !ok {
+	if v, ok := inTime(t.Context(), func() int { return 7 }); v != 7 || !ok {
 		t.Errorf("%d, %v", v, ok)
 	}
 	// One that answers soon after counts.
-	if v, ok := answer(ctx, func() int { return 7 }); v != 7 || !ok {
+	if v, ok := inTime(ctx, func() int { return 7 }); v != 7 || !ok {
 		t.Errorf("late: %d, %v", v, ok)
 	}
 	if found := (&scanOptions{}).others(ctx, []string{t.TempDir()}); len(found) != 1 {

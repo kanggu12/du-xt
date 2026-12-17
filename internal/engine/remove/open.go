@@ -3,6 +3,7 @@ package remove
 import (
 	"cmp"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -61,9 +62,16 @@ func (p *Plan) opens(each func(it *Item, path string, o procs.Open)) (unseen int
 		file openFile
 	}
 	told := map[use]bool{}
+	// This program holds each file that it is to delete, only for that.
+	me, held := os.Getpid(), map[tree.File]bool{}
+	for _, it := range items {
+		if it.target != nil && !it.target.Entry.Folder {
+			held[it.target.Entry.File()] = true
+		}
+	}
 	for _, o := range append(list, programs.Mapped()...) {
 		u := use{o.PID, openFile{tree.File{Dev: o.Dev, Ino: o.Ino}, o.Born}}
-		if told[u] {
+		if told[u] || o.PID == me && held[u.file.File] {
 			continue
 		}
 		told[u] = true

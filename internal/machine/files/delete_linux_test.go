@@ -900,3 +900,36 @@ func TestWhatIsHiddenIsSeen(t *testing.T) {
 		t.Errorf("beside it: %v", err)
 	}
 }
+
+// TestTheTargetKeepsItsNumber deletes the file that was looked at and makes another one with
+// its name: that one cannot have its inode number, which a filesystem that records no time of
+// making would take for the same file. The one that was looked at is held until then.
+func TestTheTargetKeepsItsNumber(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "file")
+	for range 20 {
+		if err := os.WriteFile(path, []byte("first"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		target := aim(t, dir, "file")
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("second"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var st unix.Stat_t
+		if err := unix.Stat(path, &st); err != nil {
+			t.Fatal(err)
+		}
+		if st.Ino == target.Entry.Ino {
+			t.Fatalf("the new file has the number %d of the one looked at", st.Ino)
+		}
+		// Deleting lets it go, so that its space comes back.
+		if target.Delete(t.Context(), Watcher{Gone: func(func() string, int64) {}, Left: func(string, error) {}}) || target.self >= 0 {
+			t.Fatalf("deleted another file, or still held: %d", target.self)
+		}
+		target.Close()
+		os.Remove(path)
+	}
+}

@@ -29,6 +29,10 @@ type Target struct {
 	name string
 	// mount is the mount that in is on. Nothing on another one is touched.
 	mount int
+	// self is the target itself, held from the look until it is deleted: its inode
+	// number is given to no other file meanwhile, also where nothing records when a file
+	// was made.
+	self int
 	// bare leaves what the kernel refuses by itself out, as before Linux 5.6, for tests of
 	// the checks in here.
 	bare bool
@@ -67,7 +71,7 @@ func Aim(top string, names []string) (*Target, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &Target{in: in, name: names[len(names)-1]}
+	t := &Target{in: in, name: names[len(names)-1], self: -1}
 	if err := t.look(); err != nil {
 		t.Close()
 		return nil, err
@@ -75,14 +79,14 @@ func Aim(top string, names []string) (*Target, error) {
 	return t, nil
 }
 
-// Room is how many targets there may be at once. Each has a folder open, and half of what this
-// program may have open is left for the folders that are read.
+// Room is how many targets there may be at once. Each has itself and a folder open, and half
+// of what this program may have open is left for the folders that are read.
 func Room() int {
 	var l unix.Rlimit
 	if err := unix.Getrlimit(unix.RLIMIT_NOFILE, &l); err != nil {
-		return 512
+		return 256
 	}
-	return int(min(l.Cur/2, 1<<20))
+	return int(min(l.Cur/4, 1<<20))
 }
 
 // look finds out what the name is, and whether it can be deleted.
@@ -91,7 +95,7 @@ func (t *Target) look() error {
 	if err != nil {
 		return err
 	}
-	defer unix.Close(fd)
+	t.self = fd
 	r := asker()
 	if err := r.probe(fd, "", unix.AT_EMPTY_PATH); err != nil {
 		return err
@@ -134,6 +138,16 @@ func (t *Target) Close() {
 		unix.Close(t.in)
 	}
 	t.in = -1
+	t.let()
+}
+
+// let stops holding the target itself: a file that is held keeps its space once it is
+// deleted.
+func (t *Target) let() {
+	if t.self >= 0 {
+		unix.Close(t.self)
+	}
+	t.self = -1
 }
 
 // Mount is the number of the mount that it is on, as in the table of mounts.
@@ -224,6 +238,8 @@ func (t *Target) Delete(ctx context.Context, w Watcher) bool {
 	if ctx.Err() != nil {
 		return false
 	}
+	// It is looked at again right below.
+	t.let()
 	// For a folder this only finds out whether there is a statx: it is looked at once it
 	// is open.
 	err := d.r.probe(t.in, t.name, unix.AT_SYMLINK_NOFOLLOW)

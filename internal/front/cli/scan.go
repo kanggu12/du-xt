@@ -104,7 +104,7 @@ func (o *scanOptions) tapeFor(ctx context.Context, path string) bool {
 	if o.tape.set {
 		return o.tape.on
 	}
-	tape, _ := answer(ctx, func() bool { return o.onTape(path) })
+	tape, _ := inTime(ctx, func() bool { return o.onTape(path) })
 	return tape
 }
 
@@ -113,10 +113,10 @@ func (o *scanOptions) onTape(path string) bool {
 	return archive(path) || !o.OneFilesystem && archiveBelow(path)
 }
 
-// answer runs f and waits for it until a moment after ctx ends: a filesystem that a server far
+// inTime runs f and waits for it until a moment after ctx ends: a filesystem that a server far
 // away has can leave a call hanging, and f does not look at ctx. ok is false then, and f goes on
 // by itself.
-func answer[T any](ctx context.Context, f func() T) (v T, ok bool) {
+func inTime[T any](ctx context.Context, f func() T) (v T, ok bool) {
 	c := make(chan T, 1)
 	go func() { c <- f() }()
 	select {
@@ -128,13 +128,13 @@ func answer[T any](ctx context.Context, f func() T) (v T, ok bool) {
 	select {
 	case v = <-c:
 		return v, true
-	case <-time.After(answerGrace):
+	case <-time.After(inTimeGrace):
 		return v, false
 	}
 }
 
-// answerGrace is how long answer waits once ctx ended, as long as a scan waits for its readers.
-const answerGrace = 500 * time.Millisecond
+// inTimeGrace is how long inTime waits once ctx ended, as long as a scan waits for its readers.
+const inTimeGrace = 500 * time.Millisecond
 
 // timed is ctx with the time limit, when there is one.
 func (o *scanOptions) timed(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -244,7 +244,7 @@ func (o *scanOptions) each(ctx context.Context, paths []string, s streams, done 
 		var p scan.Progress
 		hide := show(s, &p)
 		// What is asked of the folder before it is read does not look at ctx.
-		opts, ok := answer(ctx, func() scan.Options { return o.following(path) })
+		opts, ok := inTime(ctx, func() scan.Options { return o.following(path) })
 		var r *scan.Result
 		var err error
 		if ok {
@@ -389,7 +389,7 @@ func (o *scanOptions) others(ctx context.Context, paths []string) map[tree.File]
 	}
 	found := map[tree.File]bool{}
 	for _, path := range paths {
-		got, answered := answer(ctx, func() identified {
+		got, answered := inTime(ctx, func() identified {
 			f, ok := scan.Identify(path, o.Options)
 			return identified{f, ok}
 		})
