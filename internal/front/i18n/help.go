@@ -308,7 +308,7 @@ var helpKo = map[string]string{
 	"help.no-gentle":   "GPFS에서도 제 속도로 읽기",
 	"help.tape":        "디스크에 공간이 없는 길이 보기. GPFS에서는 테이프에만 있는 양, 다른 곳에서는 희소 파일의 빈 곳(GPFS에서는 저절로 켜짐)",
 	"help.no-tape":     "GPFS에서도 테이프에만 있는 양을 보이지 않기",
-	"help.older-than":  "이 시점(`time`) 이후로 읽거나 쓰지 않은 파일만 세기. 예: 90d, 2026-01-01",
+	"help.older-than":  "최근 이 기간(`time`) 동안, 또는 이 날짜 이후로 읽거나 쓰지 않은 파일만 세기. 예: 90d, 2026-01-01",
 
 	"help.now.short": "폴더를 읽지 않고 지금 디스크를 채우는 것 보기",
 	"help.now.long": `폴더를 읽지 않고 지금 디스크를 채우는 것을 보여 줍니다.
