@@ -313,6 +313,7 @@ var en = map[string]string{
 	"tape.tasks-none":  "No eeadm task runs.",
 	"tape.tasks-error": "The eeadm tasks are not known: %s",
 	"tape.punched":     "wrote %s for the pools %s, for root to run on a node of IBM Storage Archive.",
+	"tape.punched.one": "wrote %s for the pool %s, for root to run on a node of IBM Storage Archive.",
 
 	// duxt check.
 	"check.over":         "%s: %s, over the limit of %s",

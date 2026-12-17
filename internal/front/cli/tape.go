@@ -79,6 +79,21 @@ func newTape(s streams) *cobra.Command {
 		if err := o.leftOut(paths); err != nil {
 			return err
 		}
+		if punch != "" {
+			// The policy is for all of the folder, which the patterns would make another one.
+			if !o.Exclude.Empty() {
+				return usage(i18n.T("usage.punch-exclude"))
+			}
+			// Before the scan, which can take long on GPFS. mmapplypolicy takes a folder.
+			if _, err := os.Lstat(punch); err == nil {
+				return i18n.E("error.punch-exists", visible.Text(punch))
+			}
+			if info, err := os.Stat(paths[0]); err != nil {
+				return err
+			} else if !info.IsDir() {
+				return usage(i18n.T("usage.punch-folder"))
+			}
+		}
 		mmlsattr := hsm.Mmlsattr()
 		if resident && (mmlsattr == "" || sample == 0) {
 			return usage(i18n.T("usage.resident"))
@@ -128,19 +143,16 @@ func newTape(s streams) *cobra.Command {
 		if ferr := flush(); ferr != nil {
 			return ferr
 		}
-		if err != nil || punch == "" {
-			if err == nil && incomplete {
-				return exitError(exitIncomplete)
+		// The policy does not depend on what the scan met, and the folder is there.
+		if punch != "" {
+			if err := writePunch(s, punch, paths[0], pool, o.older); err != nil {
+				return err
 			}
-			return err
 		}
-		if err := writePunch(s, punch, paths[0], pool, o.older); err != nil {
-			return err
-		}
-		if incomplete {
+		if err == nil && incomplete {
 			return exitError(exitIncomplete)
 		}
-		return nil
+		return err
 	}
 	return c
 }
@@ -301,6 +313,6 @@ func writePunch(s streams, name, top, pool string, older sinceValue) error {
 		os.Remove(name)
 		return err
 	}
-	fmt.Fprintln(s.err, "duxt:", i18n.T("tape.punched", visible.Text(name), visible.Text(pool)))
+	fmt.Fprintln(s.err, "duxt:", i18n.TN("tape.punched", strings.Count(pool, ",")+1, visible.Text(name), visible.Text(pool)))
 	return nil
 }

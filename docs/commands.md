@@ -380,13 +380,14 @@ table has no M, P and R, and says so. In a narrow terminal ON TAPE stays longest
 | `--tasks` | add the tasks of Storage Archive that run, from `eeadm task list` |
 | `--tasks-cmd` | the command that prints `eeadm task list`, such as `ssh tape1 eeadm task list`; `DUXT_EE_TASKS_CMD` sets it as well |
 | `--punch`, `--pool` | write a script that gives back the space on the disk of the P files, for the tape pools given as `pool@library` |
-| `--older-than` | count and ask about only the files not used for that long; the script takes the files not read for that many whole days |
+| `--older-than` | count and ask about only the files not used for that long; the script takes the files not read or written for that many whole days, rounded up |
 
 A P file is on tape already, so its space on the disk can be given back without a copy.
 `--punch stub.sh --pool pool1@lib1` writes a script with a policy for `mmapplypolicy` that migrates the premigrated
 files below the folder to that pool, which leaves stubs. Storage Archive has to know the pool. The script is for root on
 a node of Storage Archive, and duxt does not run it. The file has to be new, and the folders that Storage Scale and
-Storage Archive keep for themselves, such as `.SpaceMan` and `.snapshots`, are left out.
+Storage Archive keep for themselves, such as `.SpaceMan` and `.snapshots`, are left out. The policy is for all of the
+folder, so `--punch` takes no `--exclude`, and it is written also when the scan was stopped or could not read a part.
 
 duxt reads `mmlsattr` and `eeadm` as IBM documents their output, and it was tested with programs that write the same,
 not on a Storage Scale cluster.

@@ -16,7 +16,8 @@ type Punch struct {
 	// Pool is the tape pool and library, as pool@library, or several of them with commas
 	// in between. The files are on them already.
 	Pool string
-	// Days leaves out the files read or written fewer days ago. 0 takes all.
+	// Days leaves out the files read or written fewer days ago, to the second, as a scan with
+	// --older-than does. 0 takes all.
 	Days int
 	// At is when it was written, and By the program that wrote it.
 	At time.Time
@@ -29,7 +30,10 @@ type Punch struct {
 func (p Punch) Write(w io.Writer) error {
 	where := "MISC_ATTRIBUTES LIKE '%M%' AND MISC_ATTRIBUTES NOT LIKE '%V%'"
 	if p.Days > 0 {
-		where += fmt.Sprintf(" AND (DAYS(CURRENT_TIMESTAMP) - DAYS(ACCESS_TIME)) >= %d", p.Days)
+		// The time between, and not the days of the calendar: one read yesterday evening is
+		// not a day old this morning.
+		where += fmt.Sprintf(" AND (CURRENT_TIMESTAMP - ACCESS_TIME) > INTERVAL '%d' DAYS", p.Days)
+		where += fmt.Sprintf(" AND (CURRENT_TIMESTAMP - MODIFICATION_TIME) > INTERVAL '%d' DAYS", p.Days)
 	}
 	lines := []string{
 		"#!/bin/bash",

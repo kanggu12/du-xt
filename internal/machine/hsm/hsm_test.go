@@ -90,7 +90,7 @@ func TestThePunchScriptTakesThePremigratedFiles(t *testing.T) {
 		"#!/bin/bash\n",
 		"# Written by duxt 0.4.0 on 2026-12-17T09:00:00Z.\n",
 		"RULE EXTERNAL POOL 'tape' EXEC '/opt/ibm/ltfsee/bin/eeadm' OPTS '-p pool1@lib1,pool2@lib2'\n",
-		"RULE 'stub' MIGRATE TO POOL 'tape' WHERE MISC_ATTRIBUTES LIKE '%M%' AND MISC_ATTRIBUTES NOT LIKE '%V%' AND (DAYS(CURRENT_TIMESTAMP) - DAYS(ACCESS_TIME)) >= 90\n",
+		"RULE 'stub' MIGRATE TO POOL 'tape' WHERE MISC_ATTRIBUTES LIKE '%M%' AND MISC_ATTRIBUTES NOT LIKE '%V%' AND (CURRENT_TIMESTAMP - ACCESS_TIME) > INTERVAL '90' DAYS AND (CURRENT_TIMESTAMP - MODIFICATION_TIME) > INTERVAL '90' DAYS\n",
 		"PATH_NAME LIKE '%/.SpaceMan/%'",
 		`/usr/lpp/mmfs/bin/mmapplypolicy '/gpfs/it'\''s here' -P "$policy" -L 1` + "\n",
 	} {

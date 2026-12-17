@@ -225,10 +225,10 @@ func TestThePunchScriptGoesIntoANewFile(t *testing.T) {
 	script := filepath.Join(t.TempDir(), "stub.sh")
 	code, _, errOut := call(t, dir, 0, "tape", "--punch", script, "--pool", "pool1@lib1", "--older-than", "36h", "old")
 	text, err := os.ReadFile(script)
-	if code != 0 || err != nil || !strings.Contains(errOut, "wrote "+script+" for the pools pool1@lib1, for root") {
+	if code != 0 || err != nil || !strings.Contains(errOut, "wrote "+script+" for the pool pool1@lib1, for root") {
 		t.Fatalf("%d %v %s", code, err, errOut)
 	}
-	for _, want := range []string{"OPTS '-p pool1@lib1'", ">= 2\n", "mmapplypolicy '" + filepath.Join(dir, "old") + "'"} {
+	for _, want := range []string{"OPTS '-p pool1@lib1'", "ACCESS_TIME) > INTERVAL '2' DAYS AND", "MODIFICATION_TIME) > INTERVAL '2' DAYS\n", "mmapplypolicy '" + filepath.Join(dir, "old") + "'"} {
 		if !strings.Contains(string(text), want) {
 			t.Errorf("no %q in\n%s", want, text)
 		}
@@ -236,17 +236,29 @@ func TestThePunchScriptGoesIntoANewFile(t *testing.T) {
 	if st, _ := os.Stat(script); st.Mode().Perm() != 0o755 {
 		t.Errorf("%v", st.Mode())
 	}
+	// A file that is there is refused before the scan, which shows nothing then.
 	os.WriteFile(script, []byte("mine"), 0o644)
-	if code, _, errOut := call(t, dir, 0, "tape", "--punch", script, "--pool", "p", "old"); code != 1 || !strings.Contains(errOut, "is there already") {
+	if code, out, errOut := call(t, dir, 0, "tape", "--punch", script, "--pool", "p", "old"); code != 1 || out != "" || !strings.Contains(errOut, "is there already") {
+		t.Errorf("%d %s %s", code, out, errOut)
+	}
+	// A scan that was stopped still has the policy, which does not depend on it.
+	stopped := script + "3"
+	if code, _, errOut := call(t, dir, 0, "tape", "--time-limit", "1ns", "--punch", stopped, "--pool", "p,q", "old"); code != 1 || !strings.Contains(errOut, "for the pools p,q") {
 		t.Errorf("%d %s", code, errOut)
+	}
+	if _, err := os.Stat(stopped); err != nil {
+		t.Error(err)
 	}
 	if text, _ := os.ReadFile(script); string(text) != "mine" {
 		t.Errorf("%q", text)
 	}
-	for _, args := range [][]string{{"--punch", script + "2"}, {"--punch", script + "2", "--pool", "a'b"}, {"--pool", "p"}, {"--sample", "-1"}} {
+	for _, args := range [][]string{{"--punch", script + "2"}, {"--punch", script + "2", "--pool", "a'b"}, {"--pool", "p"}, {"--sample", "-1"}, {"--punch", script + "2", "--pool", "p", "--exclude", "deep"}} {
 		if code, _, _ := call(t, dir, 0, append(append([]string{"tape"}, args...), ".")...); code != 2 {
 			t.Errorf("%v: %d", args, code)
 		}
+	}
+	if code, _, _ := call(t, dir, 0, "tape", "--punch", script+"2", "--pool", "p", "single.bin"); code != 2 {
+		t.Errorf("a file: %d", code)
 	}
 	if _, err := os.Stat(script + "2"); err == nil {
 		t.Error("a script was written without a pool")
