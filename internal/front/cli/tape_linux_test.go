@@ -1,0 +1,132 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fakeMmlsattr is mmlsattr for the tests: the states of the files are in a list beside it,
+// and every other file is on the disk only.
+const fakeMmlsattr = `#!/bin/sh
+shift
+for f; do
+	a=$(grep -F "$f	" "$(dirname "$0")/states" | cut -f2)
+	printf 'file name:            %s\nstorage pool name:    system\nWindows attributes:   %s\n\n' "$f" "${a:-ARCHIVE}"
+done
+`
+
+// withMmlsattr puts mmlsattr in PATH, with the states of some files of a folder.
+func withMmlsattr(t *testing.T, dir string, states map[string]string) {
+	bin := t.TempDir()
+	var list strings.Builder
+	for path, s := range states {
+		list.WriteString(filepath.Join(dir, path) + "\t" + s + "\n")
+	}
+	os.WriteFile(filepath.Join(bin, "states"), []byte(list.String()), 0o644)
+	os.WriteFile(filepath.Join(bin, "mmlsattr"), []byte(fakeMmlsattr), 0o755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+}
+
+// TestTapeTellsWhereTheFilesAre runs duxt tape with mmlsattr, and with a command for the tasks.
+func TestTapeTellsWhereTheFilesAre(t *testing.T) {
+	dir := archived(t)
+	withMmlsattr(t, dir, map[string]string{
+		"old/a.dat": "ARCHIVE OFFLINE", "old/deep/b.dat": "ARCHIVE OFFLINE", "mixed/stub.dat": "ARCHIVE MIGRATED",
+		"mixed/resident.dat": "ARCHIVE PREMIGRATED", "single.bin": "ARCHIVE OFFLINE",
+	})
+	tasks := `printf 'TaskID Type Priority Status #DRV\n 7168 selective_recall H running 0\n 7169 migrate M waiting 0\n'`
+	code, out, errOut := call(t, dir, 100, "tape", "--tasks-cmd", tasks, ".")
+	want := []string{
+		" M  P  R  NAME\n",
+		"  4  1  1  .\n",
+		"  1  1  0  mixed/\n",
+		"  2  0  0  old/\n",
+		"  0  0  1  new/\n",
+		"  1  0  0  single.bin\n",
+		"M, P and R count up to 10 files of each",
+		"1 eeadm task runs: 7168\n",
+	}
+	for _, w := range want {
+		if !strings.Contains(out, w) {
+			t.Errorf("no %q in %d %s %s", w, code, out, errOut)
+		}
+	}
+	_, out, _ = call(t, dir, 100, "tape", "--resident", ".")
+	if !strings.Contains(out, "  4  1  1  .\n") || !strings.Contains(out, "new/") || strings.Contains(out, "old/") {
+		t.Errorf("%s", out)
+	}
+	_, out, _ = call(t, dir, 0, "tape", "--json", "--sample", "1", ".")
+	all := folders(t, out)
+	if m := all["old"]; m["migrated"] != 1.0 || m["resident"] != 0.0 || all["single.bin"]["file"] != true || !strings.Contains(out, `"sample":1,`) {
+		t.Errorf("%s", out)
+	}
+	_, out, _ = call(t, dir, 0, "tape", "--csv", ".")
+	if !strings.HasPrefix(out, "path,path_base64,disk,apparent,tape,migrated,premigrated,resident,unknown\n") || !strings.Contains(out, "/old,,") {
+		t.Errorf("%s", out)
+	}
+	DUXT := "DUXT_EE_TASKS_CMD"
+	t.Setenv(DUXT, "exit 3")
+	if _, out, _ = call(t, dir, 100, "tape", "--tasks", "."); !strings.Contains(out, "The eeadm tasks are not known: exit status 3") {
+		t.Errorf("%s", out)
+	}
+	t.Setenv(DUXT, "sleep 30")
+	tasksTime = 300 * time.Millisecond
+	defer func() { tasksTime = 10 * time.Second }()
+	before := time.Now()
+	if _, out, _ = call(t, dir, 0, "tape", "--tasks", "--json", "."); !strings.Contains(out, `"tasks_error":"eeadm task list did not end within 300ms"`) || time.Since(before) > 10*time.Second {
+		t.Errorf("%v %s", time.Since(before), out)
+	}
+}
+
+// TestTapeWithoutMmlsattr shows the space alone, and refuses what needs mmlsattr.
+func TestTapeWithoutMmlsattr(t *testing.T) {
+	dir := archived(t)
+	t.Setenv("PATH", t.TempDir())
+	code, out, _ := call(t, dir, 100, "tape", ".")
+	if head, _, _ := strings.Cut(out, "\n"); code != 0 || strings.Contains(head, " M ") || !strings.Contains(out, "needs mmlsattr of IBM Storage Scale") {
+		t.Errorf("%d %s", code, out)
+	}
+	if code, _, errOut := call(t, dir, 100, "tape", "--resident", "."); code != 2 || !strings.Contains(errOut, "--resident needs mmlsattr") {
+		t.Errorf("%d %s", code, errOut)
+	}
+	if code, _, errOut := call(t, dir, 0, "tape", ".", "old"); code != 2 || !strings.Contains(errOut, "tape takes one folder") {
+		t.Errorf("%d %s", code, errOut)
+	}
+}
+
+// TestThePunchScriptGoesIntoANewFile writes the script, and does not write over a file.
+func TestThePunchScriptGoesIntoANewFile(t *testing.T) {
+	dir := archived(t)
+	script := filepath.Join(t.TempDir(), "stub.sh")
+	code, _, errOut := call(t, dir, 0, "tape", "--punch", script, "--pool", "pool1@lib1", "--older-than", "36h", "old")
+	text, err := os.ReadFile(script)
+	if code != 0 || err != nil || !strings.Contains(errOut, "wrote "+script+", for the pools pool1@lib1") {
+		t.Fatalf("%d %v %s", code, err, errOut)
+	}
+	for _, want := range []string{"OPTS '-p pool1@lib1'", ">= 2\n", "mmapplypolicy '" + filepath.Join(dir, "old") + "'"} {
+		if !strings.Contains(string(text), want) {
+			t.Errorf("no %q in\n%s", want, text)
+		}
+	}
+	if st, _ := os.Stat(script); st.Mode().Perm() != 0o755 {
+		t.Errorf("%v", st.Mode())
+	}
+	os.WriteFile(script, []byte("mine"), 0o644)
+	if code, _, errOut := call(t, dir, 0, "tape", "--punch", script, "--pool", "p", "old"); code != 1 || !strings.Contains(errOut, "is there already") {
+		t.Errorf("%d %s", code, errOut)
+	}
+	if text, _ := os.ReadFile(script); string(text) != "mine" {
+		t.Errorf("%q", text)
+	}
+	for _, args := range [][]string{{"--punch", script + "2"}, {"--punch", script + "2", "--pool", "a'b"}, {"--pool", "p"}, {"--sample", "-1"}} {
+		if code, _, _ := call(t, dir, 0, append(append([]string{"tape"}, args...), ".")...); code != 2 {
+			t.Errorf("%v: %d", args, code)
+		}
+	}
+	if _, err := os.Stat(script + "2"); err == nil {
+		t.Error("a script was written without a pool")
+	}
+}

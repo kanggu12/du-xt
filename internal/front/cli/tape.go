@@ -1,0 +1,228 @@
+package cli
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/kanggu12/du-xt/internal/core/tree"
+	"github.com/kanggu12/du-xt/internal/core/visible"
+	"github.com/kanggu12/du-xt/internal/engine/scan"
+	"github.com/kanggu12/du-xt/internal/front/i18n"
+	"github.com/kanggu12/du-xt/internal/front/report"
+	"github.com/kanggu12/du-xt/internal/machine/hsm"
+	"github.com/kanggu12/du-xt/internal/version"
+)
+
+// tasksTime is how long eeadm task list may take, which can ask another computer.
+var tasksTime = 10 * time.Second
+
+// newTape is `duxt tape`.
+func newTape(s streams) *cobra.Command {
+	var o scanOptions
+	var asJSON, asCSV, resident, tasks bool
+	var tasksCmd, punch, pool string
+	var sample int
+	c := &cobra.Command{
+		Use:     "tape [folder]",
+		Short:   i18n.T("help.tape.short"),
+		Long:    i18n.T("help.tape.long"),
+		Example: i18n.T("help.tape.example"),
+	}
+	f := c.Flags()
+	f.SortFlags = false
+	f.IntVar(&sample, "sample", 10, i18n.T("help.tape.sample"))
+	f.BoolVar(&resident, "resident", false, i18n.T("help.tape.resident"))
+	f.BoolVar(&tasks, "tasks", false, i18n.T("help.tape.tasks"))
+	f.StringVar(&tasksCmd, "tasks-cmd", "", i18n.T("help.tape.tasks-cmd"))
+	f.StringVar(&punch, "punch", "", i18n.T("help.tape.punch"))
+	f.StringVar(&pool, "pool", "", i18n.T("help.tape.pool"))
+	o.ownFlags(f)
+	o.ageFlag(f)
+	f.BoolVar(&asJSON, "json", false, i18n.T("help.json"))
+	f.BoolVar(&asCSV, "csv", false, i18n.T("help.csv"))
+	c.RunE = func(c *cobra.Command, args []string) error {
+		switch {
+		case asJSON && asCSV:
+			return usage(i18n.T("usage.formats", "--json, --csv"))
+		case sample < 0:
+			return usage(i18n.T("usage.sample"))
+		case punch != "" && !hsm.PoolName(pool):
+			return usage(i18n.T("usage.pool"))
+		case punch == "" && pool != "":
+			return usage(i18n.T("usage.pool-alone"))
+		}
+		paths, err := given(args)
+		if err != nil {
+			return err
+		}
+		if len(paths) > 1 {
+			return usage(i18n.T("usage.one-folder", "tape"))
+		}
+		if err := o.prepare(); err != nil {
+			return err
+		}
+		if err := o.leftOut(paths); err != nil {
+			return err
+		}
+		mmlsattr := hsm.Mmlsattr()
+		if resident && (mmlsattr == "" || sample == 0) {
+			return usage(i18n.T("usage.resident"))
+		}
+		// The command is about tape, wherever the folder is.
+		o.tape = choice{on: true, set: true}
+		// Every entry right in the folder is a row, the files as well.
+		o.FilesTo, o.Files = 1, true
+		out, flush := buffered(s)
+		err = o.each(c.Context(), paths, s, func(r *scan.Result) {
+			taped := &report.Taped{Result: r, Rows: entries(r)}
+			if mmlsattr != "" && sample > 0 {
+				taped.Sample = sample
+				taped.Complaint = states(c.Context(), mmlsattr, taped, sample)
+			}
+			// The folder itself stays, with what all of it has.
+			if resident {
+				kept := slices.DeleteFunc(taped.Rows[1:], func(row report.TapedRow) bool { return row.States[hsm.Resident] == 0 })
+				taped.Rows = taped.Rows[:1+len(kept)]
+			}
+			if tasks || tasksCmd != "" {
+				taped.Tasks, taped.TasksErr = taskList(c.Context(), tasksCmd)
+			}
+			switch {
+			case asJSON:
+				report.TapedJSON(out, taped)
+			case asCSV:
+				report.TapedCSV(out, taped)
+			default:
+				report.TapedTable{W: out, Width: s.outWidth}.Add(taped)
+			}
+		}, func(path string, err error) {
+			if asJSON {
+				report.JSONError(out, path, err)
+			}
+		})
+		if ferr := flush(); ferr != nil {
+			return ferr
+		}
+		if err != nil || punch == "" {
+			return err
+		}
+		return writePunch(s, punch, paths[0], pool, o.older)
+	}
+	return c
+}
+
+// entries are the rows of a folder: the folder itself, then what is right in it, the largest
+// first.
+func entries(r *scan.Result) []report.TapedRow {
+	tr := r.Tree
+	first, n := tr.Children(tree.Top)
+	rows := []report.TapedRow{{ID: tree.Top}}
+	for i := range n {
+		rows = append(rows, report.TapedRow{ID: first + tree.ID(i)})
+	}
+	slices.SortFunc(rows[1:], func(a, b report.TapedRow) int {
+		return cmp.Or(
+			cmp.Compare(atLeast(tr.Sizes(b.ID).Disk), atLeast(tr.Sizes(a.ID).Disk)),
+			slices.Compare(tr.Name(a.ID), tr.Name(b.ID)),
+		)
+	})
+	return rows
+}
+
+// states asks mmlsattr where up to n files of each row are, and counts them. The folder
+// itself has the sum. It returns what mmlsattr said of a file it could not read.
+func states(ctx context.Context, mmlsattr string, t *report.Taped, n int) string {
+	top, err := filepath.Abs(t.Result.Path)
+	if err != nil {
+		top = t.Result.Path
+	}
+	var all []string
+	samples := make([][]string, len(t.Rows))
+	for i, row := range t.Rows[1:] {
+		path := filepath.Join(top, string(t.Result.Tree.Name(row.ID)))
+		if t.Result.Tree.IsFile(row.ID) {
+			samples[i+1] = []string{path}
+		} else {
+			samples[i+1] = hsm.Sample(ctx, path, n)
+		}
+		all = append(all, samples[i+1]...)
+	}
+	found, complaint, _ := hsm.States(ctx, mmlsattr, all)
+	for i, files := range samples {
+		for _, f := range files {
+			t.Rows[i].States[found[f]]++
+		}
+	}
+	t.Rows[0].States = sum(t.Rows[1:])
+	return complaint
+}
+
+// sum adds up the states of rows.
+func sum(rows []report.TapedRow) (all [4]int) {
+	for _, r := range rows {
+		for i, n := range r.States {
+			all[i] += n
+		}
+	}
+	return all
+}
+
+// taskList asks about the tasks of Storage Archive: with the command given, or the one in
+// DUXT_EE_TASKS_CMD, or eeadm itself.
+func taskList(ctx context.Context, command string) (*hsm.Tasks, error) {
+	ctx, cancel := context.WithTimeout(ctx, tasksTime)
+	defer cancel()
+	t, err := hsm.TaskList(ctx, cmp.Or(command, os.Getenv("DUXT_EE_TASKS_CMD")))
+	switch {
+	case errors.Is(err, hsm.ErrNoEeadm):
+		return nil, i18n.E("error.no-eeadm")
+	case errors.Is(err, context.DeadlineExceeded):
+		return nil, i18n.E("error.tasks-late", tasksTime)
+	case err != nil:
+		return nil, err
+	}
+	return &t, nil
+}
+
+// writePunch writes the script that stubs the premigrated files, into a file that is not there
+// yet: it is run by root, and what was in the file is not overwritten.
+func writePunch(s streams, name, top, pool string, older sinceValue) error {
+	whole, err := filepath.Abs(top)
+	if err != nil {
+		return err
+	}
+	p := hsm.Punch{Top: whole, Pool: pool, At: time.Now(), By: "duxt " + version.String()}
+	if older.set {
+		from, err := parseSince(older.text, p.At)
+		if err != nil {
+			return usageError{err}
+		}
+		// Whole days, up: no file is taken that was used later than asked.
+		p.Days = int(math.Ceil(p.At.Sub(from).Hours() / 24))
+	}
+	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o755)
+	switch {
+	case errors.Is(err, fs.ErrExist):
+		return i18n.E("error.punch-exists", visible.Text(name))
+	case err != nil:
+		// It was to be written, and not read.
+		return &fs.PathError{Op: "create", Path: name, Err: errors.Unwrap(err)}
+	}
+	// A script cut short is not left behind: this program made the file.
+	if err := errors.Join(p.Write(f), f.Close()); err != nil {
+		os.Remove(name)
+		return err
+	}
+	fmt.Fprintln(s.err, "duxt:", i18n.T("tape.punched", visible.Text(name), visible.Text(pool)))
+	return nil
+}

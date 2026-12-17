@@ -8,6 +8,7 @@
 | [`duxt now`](#duxt-now) | yes | | |
 | [`duxt by`](#duxt-by) | yes | yes | |
 | [`duxt check`](#duxt-check) | yes | | |
+| [`duxt tape`](#duxt-tape) | yes | yes | |
 | [`duxt delete`](#duxt-delete) | yes | | |
 | [`duxt doctor`](#duxt-doctor) | yes | | |
 
@@ -79,7 +80,8 @@ In that of `delete` each item has its own `error`, and `doctor` has one beside e
 ```
 
 `disk`, `apparent`, `freed` and `inodes` are the table's DISK, LENGTH, FREED and ITEMS. `-d` and `-t` shorten the list.
-With `-a` files are in it too, with `"file": true`. A folder that is not there has an `error` and an empty list.
+With `-a` files are in it too, with `"file": true`. A folder that is not there has an `error` and an empty list. On GPFS,
+or with `--tape`, each folder has `tape` as well, the table's ON TAPE.
 
 ## duxt grew
 
@@ -182,7 +184,32 @@ than 4,096 bytes.
 ## duxt check
 
 The object is that of [`duxt FOLDER`](#duxt-folder) with the folder alone, and has `limit` in bytes and `over`. `over`
-is `null` when the part that was not read decides.
+is `null` when the part that was not read decides. With `--min-tape` it has `min_tape` in percent and `below` in the same
+way, and the folder has `tape`; without `--max` there is no `limit` and `over`.
+
+## duxt tape
+
+```json
+{
+  "schema": 1, "top": "/gpfs/archive", "complete": true, "sample": 10,
+  "tasks": {"running": 2, "ids": ["7168", "7170"]},
+  "folders": [
+    {
+      "path": ".", "disk": {…}, "apparent": {…}, "tape": {…},
+      "migrated": 24, "premigrated": 2, "resident": 5, "unknown": 0
+    },
+    {
+      "path": "index.tar", "file": true, "disk": {…}, "apparent": {…}, "tape": {…},
+      "migrated": 1, "premigrated": 0, "resident": 0, "unknown": 0
+    }
+  ]
+}
+```
+
+The folder itself comes first, then what is right in it, the largest first. `migrated`, `premigrated` and `resident` are
+M, P and R, and `unknown` the files of the sample that `mmlsattr` told nothing of. `sample` is 0 without `mmlsattr`, and
+the counts are left out then. `tasks` is there with `--tasks` or `--tasks-cmd`, and `tasks_error` in its place when they
+could not be found out; `ids` are the first three.
 
 ## duxt delete
 
@@ -257,10 +284,11 @@ are exact. The paths start with the folder as it was given.
 
 | Command | Columns after the first two |
 |:---|:---|
-| `duxt FOLDER` | `disk`, `apparent`, `freed`, `inodes`, `at_least_because` |
+| `duxt FOLDER` | `disk`, `apparent`, `freed`, `inodes`, `at_least_because`, and `tape` on GPFS or with `--tape` |
 | `duxt grew` | `new`, `written`, `disk`, `at_least_because` |
 | `duxt diff` | `before`, `after`, `change`, `state`, `from`, `at_least_because`, `from_base64` |
 | `duxt by` | `id`, `name`, `disk`, `apparent`, `inodes`, `at_least_because` |
+| `duxt tape` | `disk`, `apparent`, `tape`, `migrated`, `premigrated`, `resident`, `unknown` |
 
 With `diff`, `change` is `after` less `before`, and `state` is `changed`, `new`, `gone` or `moved`.
 
@@ -280,6 +308,7 @@ mv /var/lib/node_exporter/duxt.prom.new /var/lib/node_exporter/duxt.prom
 | `duxt_apparent_bytes` | the length of the files |
 | `duxt_freed_bytes` | the space that removing the folder frees |
 | `duxt_inodes` | the number of files and folders |
+| `duxt_tape_bytes` | the length that has no space on the disk, on tape only; on GPFS or with `--tape` |
 | `duxt_complete` | 1, or 0 when part of the folder was not measured and the others are the least they can be |
 
 Each has the label `path`. In it a backslash is written as `\\`, and a byte that is not UTF-8 as `\\xff`.

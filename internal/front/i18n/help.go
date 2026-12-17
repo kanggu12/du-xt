@@ -136,6 +136,26 @@ could not be read and the rest is within the limit.`,
 	"help.check.apparent": "compare the length of the files, not the space on disk",
 	"help.check.min-tape": "the least share of the length that is on tape only, a `percent` like 80, as on GPFS with Storage Archive",
 
+	"help.tape.short": "Show what of a folder is on tape, on GPFS with Storage Archive",
+	"help.tape.long": `Show what of a folder is on tape, on IBM Storage Scale (GPFS) with IBM
+Storage Archive. For each entry right in the folder: its space on the disk, its
+length, and what of that length has no space on the disk, which is on tape only.
+
+With mmlsattr, a few files of each entry are asked about: M is on tape only, P
+on the disk and on tape, R on the disk only. The space of P files can be given
+back without a copy: --punch writes a script that does so with mmapplypolicy,
+for root to run on a node of Storage Archive. duxt does not run it.`,
+	"help.tape.example": `  duxt tape /gpfs/archive
+  duxt tape --resident --sample 50 /gpfs/archive
+  duxt tape --tasks-cmd "ssh tape1 eeadm task list" /gpfs/archive
+  duxt tape --punch stub.sh --pool pool1@lib1 --older-than 90d /gpfs/archive`,
+	"help.tape.sample":    "ask about up to `n` files of each entry",
+	"help.tape.resident":  "show only the entries with files on the disk only",
+	"help.tape.tasks":     "show the tasks of Storage Archive that run, from eeadm task list",
+	"help.tape.tasks-cmd": "the `command` that prints eeadm task list, such as one over ssh (default $DUXT_EE_TASKS_CMD, then eeadm)",
+	"help.tape.punch":     "write a script into a new `file` that gives back the disk space of the P files",
+	"help.tape.pool":      "the tape `pools` of the script, as pool@library, with commas between several",
+
 	"help.doctor.short": "Show what duxt can see of a folder, and how fast its filesystem answers",
 	"help.doctor.long": `Show what duxt can see of a folder: its filesystem and how full it is, whether
 the filesystem records when files are made, which duxt grew needs, whether
@@ -198,6 +218,10 @@ filesystem mounted in them are refused. Links are deleted and not followed.`,
 	"usage.empty-name":    "a folder with an empty name",
 	"usage.empty-file":    "a file with an empty name",
 	"usage.one-folder":    "%s takes one folder",
+	"usage.sample":        "--sample takes a number of files, 0 or more",
+	"usage.pool":          "--punch needs --pool with the tape pools, like pool1@lib1 or pool1@lib1,pool2@lib2",
+	"usage.pool-alone":    "--pool is for --punch",
+	"usage.resident":      "--resident needs mmlsattr and a sample of at least one file",
 	"usage.by":            "by takes owner or group, like duxt by owner /home",
 	"usage.theme":         "--theme is dark or light",
 	"usage.cross":         "-x and --cross-file-system say the opposite",
@@ -221,13 +245,16 @@ filesystem mounted in them are refused. Links are deleted and not followed.`,
 	"usage.1970":          "is before 1970",
 
 	// What a command cannot do.
-	"error.no-terminal": "the screen needs a terminal; duxt with a folder writes the same as lines",
-	"error.no-saved":    "no saved scan of %s; duxt save %s makes one",
-	"error.no-earlier":  "no scan of %s saved at %s or before; the oldest is from %s",
-	"error.link":        "%s is a link, and the saved scan is of the link itself, as version 0.1.0 saved it; duxt save %s makes one of what it leads to",
-	"error.damaged":     "%s: not a saved scan, or a damaged one",
-	"error.version":     "%s: a saved scan of version %d, which this duxt cannot read",
-	"error.stopped":     "not measured: the scan was stopped",
+	"error.no-terminal":  "the screen needs a terminal; duxt with a folder writes the same as lines",
+	"error.no-saved":     "no saved scan of %s; duxt save %s makes one",
+	"error.no-earlier":   "no scan of %s saved at %s or before; the oldest is from %s",
+	"error.link":         "%s is a link, and the saved scan is of the link itself, as version 0.1.0 saved it; duxt save %s makes one of what it leads to",
+	"error.damaged":      "%s: not a saved scan, or a damaged one",
+	"error.version":      "%s: a saved scan of version %d, which this duxt cannot read",
+	"error.stopped":      "not measured: the scan was stopped",
+	"error.no-eeadm":     "eeadm is not in PATH or /opt/ibm/ltfsee/bin, and --tasks-cmd or DUXT_EE_TASKS_CMD can name a command that runs it elsewhere",
+	"error.tasks-late":   "eeadm task list did not end within %v",
+	"error.punch-exists": "%s is there already, and the script goes into a new file",
 }
 
 var helpKo = map[string]string{
@@ -351,6 +378,26 @@ duxt save로 저장한 것 가운데 끝까지 잰 마지막 저장본을 쓰고
 	"help.check.apparent": "디스크 공간 대신 파일 길이 비교",
 	"help.check.min-tape": "길이 가운데 테이프에만 있어야 하는 최소 비율(`percent`). 예: 80, Storage Archive를 쓰는 GPFS처럼",
 
+	"help.tape.short": "Storage Archive를 쓰는 GPFS에서 폴더의 어느 만큼이 테이프에 있는지 보기",
+	"help.tape.long": `IBM Storage Archive를 쓰는 IBM Storage Scale(GPFS)에서 폴더의 어느 만큼이 테이프에
+있는지 봅니다. 폴더 바로 안의 항목마다 디스크 공간, 길이, 그 길이 가운데 디스크에 공간이
+없어 테이프에만 있는 양을 보입니다.
+
+mmlsattr가 있으면 항목마다 파일 몇 개를 물어봅니다. M은 테이프에만, P는 디스크와 테이프
+둘 다에, R은 디스크에만 있습니다. P 파일의 디스크 공간은 복사 없이 돌려받을 수 있습니다.
+--punch는 그 일을 mmapplypolicy로 하는 스크립트를 쓰고, root가 Storage Archive 노드에서
+실행합니다. duxt는 실행하지 않습니다.`,
+	"help.tape.example": `  duxt tape /gpfs/archive
+  duxt tape --resident --sample 50 /gpfs/archive
+  duxt tape --tasks-cmd "ssh tape1 eeadm task list" /gpfs/archive
+  duxt tape --punch stub.sh --pool pool1@lib1 --older-than 90d /gpfs/archive`,
+	"help.tape.sample":    "항목마다 파일을 최대 `n`개 물어보기",
+	"help.tape.resident":  "디스크에만 있는 파일이 있는 항목만 보기",
+	"help.tape.tasks":     "실행 중인 Storage Archive 작업을 eeadm task list로 보기",
+	"help.tape.tasks-cmd": "eeadm task list를 출력하는 명령(`command`), ssh를 거치는 것 등(기본값 $DUXT_EE_TASKS_CMD, 다음은 eeadm)",
+	"help.tape.punch":     "P 파일의 디스크 공간을 돌려받는 스크립트를 새 파일(`file`)로 쓰기",
+	"help.tape.pool":      "스크립트의 테이프 풀(`pools`), pool@library, 여럿이면 쉼표로",
+
 	"help.doctor.short": "폴더에서 duxt가 볼 수 있는 것과 파일시스템의 응답 속도 보기",
 	"help.doctor.long": `폴더에서 duxt가 볼 수 있는 것을 보여 줍니다. 파일시스템과 찬 정도, duxt grew에
 필요한 파일 만든 시각을 적는지, duxt now로 지켜볼 수 있는지, 이 폴더의 저장본, 폴더
@@ -410,6 +457,10 @@ du -x처럼 폴더가 있는 디스크만 봅니다. 남은 공간과 차는 속
 	"usage.empty-name":    "폴더 이름이 비어 있습니다",
 	"usage.empty-file":    "파일 이름이 비어 있습니다",
 	"usage.one-folder":    "%s 명령은 폴더를 하나만 받습니다",
+	"usage.sample":        "--sample에는 0 이상의 파일 수를 적습니다",
+	"usage.pool":          "--punch에는 테이프 풀을 적은 --pool이 필요합니다. 예: pool1@lib1, pool1@lib1,pool2@lib2",
+	"usage.pool-alone":    "--pool은 --punch와 함께 씁니다",
+	"usage.resident":      "--resident에는 mmlsattr와 파일이 하나 이상인 표본이 필요합니다",
 	"usage.by":            "by 뒤에 owner나 group을 적습니다. 예: duxt by owner /home",
 	"usage.theme":         "--theme은 dark나 light입니다",
 	"usage.cross":         "-x와 --cross-file-system은 서로 반대입니다",
@@ -432,11 +483,14 @@ du -x처럼 폴더가 있는 디스크만 봅니다. 남은 공간과 차는 속
 	"usage.future":        "아직 오지 않은 때입니다",
 	"usage.1970":          "1970년 이전입니다",
 
-	"error.no-terminal": "화면은 터미널에서만 열립니다. duxt에 폴더를 주면 같은 것을 줄로 씁니다",
-	"error.no-saved":    "%s: 저장본이 없습니다. 만들기: duxt save %s",
-	"error.no-earlier":  "%s: %s 또는 그 전에 저장한 것이 없습니다. 가장 오래된 저장본: %s",
-	"error.link":        "%s: 링크입니다. 0.1.0에서 저장한 것이라 링크 자체의 저장본입니다. 링크가 가리키는 것을 저장하기: duxt save %s",
-	"error.damaged":     "%s: 저장본이 아니거나 망가진 파일입니다",
-	"error.version":     "%s: 버전 %d 저장본이라 이 duxt로는 읽을 수 없습니다",
-	"error.stopped":     "재지 못함: 스캔이 중단됨",
+	"error.no-terminal":  "화면은 터미널에서만 열립니다. duxt에 폴더를 주면 같은 것을 줄로 씁니다",
+	"error.no-saved":     "%s: 저장본이 없습니다. 만들기: duxt save %s",
+	"error.no-earlier":   "%s: %s 또는 그 전에 저장한 것이 없습니다. 가장 오래된 저장본: %s",
+	"error.link":         "%s: 링크입니다. 0.1.0에서 저장한 것이라 링크 자체의 저장본입니다. 링크가 가리키는 것을 저장하기: duxt save %s",
+	"error.damaged":      "%s: 저장본이 아니거나 망가진 파일입니다",
+	"error.version":      "%s: 버전 %d 저장본이라 이 duxt로는 읽을 수 없습니다",
+	"error.stopped":      "재지 못함: 스캔이 중단됨",
+	"error.no-eeadm":     "eeadm가 PATH에도 /opt/ibm/ltfsee/bin에도 없습니다. --tasks-cmd나 DUXT_EE_TASKS_CMD로 다른 곳에서 실행하는 명령을 줄 수 있습니다",
+	"error.tasks-late":   "eeadm task list가 %v 안에 끝나지 않았습니다",
+	"error.punch-exists": "%s 파일이 이미 있습니다. 스크립트는 새 파일에 씁니다",
 }

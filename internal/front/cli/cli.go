@@ -160,7 +160,7 @@ func newRoot(s streams, args []string) *cobra.Command {
 	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error { return usage(wrongOption(root, c, args, err)) })
 	// The completion command is left out: its pages are cobra's own, and in English alone.
 	root.CompletionOptions.DisableDefaultCmd = true
-	root.AddCommand(newBrowse(s), newNow(s), newGrew(s), newSave(s), newDiff(s), newBy(s), newCheck(s), newDelete(s), newDoctor(s), newVersion())
+	root.AddCommand(newBrowse(s), newNow(s), newGrew(s), newSave(s), newDiff(s), newBy(s), newCheck(s), newTape(s), newDelete(s), newDoctor(s), newVersion())
 	// cobra adds these two with words of its own.
 	root.InitDefaultHelpCmd()
 	for _, c := range root.Commands() {

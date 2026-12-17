@@ -297,6 +297,14 @@ var en = map[string]string{
 	"table.impossible": "≥ means at least: a file says it takes more space than any disk has, and is left out.",
 	"table.too-large":  "≥ means at least: the sum is too large for a number.",
 	"table.tape":       "On tape only: %s, %s of the length.",
+	"tape.legend":      "M, P and R count up to %s files of each: M on tape only, P on the disk and on tape, R on the disk only.",
+	"tape.no-mmlsattr": "Where the files are, on the disk or on tape, needs mmlsattr of IBM Storage Scale, which is not in PATH or /usr/lpp/mmfs/bin.",
+	"tape.unknown":     "mmlsattr told nothing of %s of the files: %s",
+	"tape.tasks":       "%s eeadm tasks run: %s",
+	"tape.tasks.one":   "%s eeadm task runs: %s",
+	"tape.tasks-none":  "No eeadm task runs.",
+	"tape.tasks-error": "The eeadm tasks are not known: %s",
+	"tape.punched":     "wrote %s, for the pools %s. Run it as root on a node of IBM Storage Archive.",
 
 	// duxt check.
 	"check.over":         "%s: %s, over the limit of %s",
@@ -592,6 +600,13 @@ var ko = map[string]string{
 	"table.impossible": "≥는 최소값입니다. 어떤 디스크보다 크다고 하는 파일이 있어, 그 파일은 뺐습니다.",
 	"table.too-large":  "≥는 최소값입니다. 합계가 숫자로 나타낼 수 있는 범위를 넘습니다.",
 	"table.tape":       "테이프에만 있는 양: %s, 길이의 %s.",
+	"tape.legend":      "M, P, R은 항목마다 파일을 최대 %s개 본 수입니다. M은 테이프에만, P는 디스크와 테이프 둘 다에, R은 디스크에만 있습니다.",
+	"tape.no-mmlsattr": "파일이 디스크에 있는지 테이프에 있는지 알려면 IBM Storage Scale의 mmlsattr가 필요한데, PATH에도 /usr/lpp/mmfs/bin에도 없습니다.",
+	"tape.unknown":     "mmlsattr가 파일 %s개에 대해 아무것도 알려 주지 않았습니다: %s",
+	"tape.tasks":       "실행 중인 eeadm 작업 %s개: %s",
+	"tape.tasks-none":  "실행 중인 eeadm 작업이 없습니다.",
+	"tape.tasks-error": "eeadm 작업을 알 수 없습니다: %s",
+	"tape.punched":     "%s 작성함, 풀 %s. IBM Storage Archive 노드에서 root로 실행합니다.",
 
 	"check.over":         "%s: %s, 한도 %s 초과",
 	"check.within":       "%s: %s, 한도 %s 이내",

@@ -8,6 +8,7 @@
 | [`duxt save`](#duxt-save-and-duxt-diff) and [`duxt diff`](#duxt-save-and-duxt-diff) | what changed since a saved scan, to the byte |
 | [`duxt by`](#duxt-by) | what each owner or group has |
 | [`duxt check`](#duxt-check) | whether a folder is over a limit, for scripts |
+| [`duxt tape`](#duxt-tape) | on GPFS with Storage Archive: what is on tape, and which files are on the disk, on tape, or both |
 | [`duxt delete`](#duxt-delete) | what goes when a folder is deleted, and then deletes it |
 | [`duxt doctor`](#duxt-doctor) | what duxt can see of a folder, and how fast its filesystem answers |
 | [`duxt browse`](screen.md) | the screen |
@@ -345,6 +346,47 @@ $ duxt check --min-tape=80 /gpfs/archive/2025 /gpfs/archive/2026
 
 For programs: [`--json`](formats.md#duxt-check).
 
+## duxt tape
+
+`duxt tape FOLDER` shows what of a folder on IBM Storage Scale is on tape, for each entry right in it:
+
+```
+$ duxt tape /gpfs/archive
+ DISK  LENGTH  ON TAPE   M  P  R  NAME
+ 4.1T   46.0T    41.9T  24  2  5  /gpfs/archive
+ 3.9T   12.1T     8.2T   3  2  5  2026/
+ 210G   31.8T    31.6T  10  0  0  2025/
+19.4G    2.1T     2.1T  10  0  0  2024/
+    0   12.0G    12.0G   1  0  0  index.tar
+On tape only: 41.9T, 91% of the length.
+M, P and R count up to 10 files of each: M on tape only, P on the disk and on tape, R on the disk only.
+```
+
+DISK, LENGTH and ON TAPE are those of [the table](#duxt). M, P and R come from `mmlsattr -L` of IBM Storage Scale,
+for the first files found in each entry, up to `--sample` of them, 10 by default; a file is asked about itself. They
+are a sample: a folder of a million files with R 0 can have some on the disk only. Without `mmlsattr` in `PATH` or
+`/usr/lpp/mmfs/bin` the table has no M, P and R, and says so.
+
+| Option | What it does |
+|:---|:---|
+| `--sample` | ask about up to this many files of each entry |
+| `--resident` | show only the entries with files on the disk only, R above 0 |
+| `--tasks` | add the tasks of Storage Archive that run, from `eeadm task list` |
+| `--tasks-cmd` | the command that prints `eeadm task list`, such as `ssh tape1 eeadm task list`; `DUXT_EE_TASKS_CMD` sets it as well |
+| `--punch`, `--pool` | write a script that gives back the space on the disk of the P files, for the tape pools given as `pool@library` |
+| `--older-than` | count only the files not used for that long; the script then takes only those |
+
+A P file is on tape already, so its space on the disk can be given back without a copy. `--punch stub.sh --pool
+pool1@lib1` writes a script with a policy for `mmapplypolicy` that migrates the premigrated files below the folder to
+that pool, which leaves stubs. Storage Archive has to know the pool. The script is for root on a node of Storage Archive,
+and duxt does not run it. The file has to be new, and the folders that Storage Scale and Storage Archive keep for
+themselves, such as `.SpaceMan` and `.snapshots`, are left out.
+
+duxt reads `mmlsattr` and `eeadm` as IBM documents their output, and it was tested with programs that write the same, not
+on a Storage Scale cluster.
+
+For programs: [`--json` and `--csv`](formats.md#duxt-tape).
+
 ## duxt delete
 
 `duxt delete PATH ...` measures what is to go, shows it, and deletes it when you type `yes`:
@@ -452,7 +494,7 @@ For programs: [`--json`](formats.md#duxt-doctor).
 
 ## Options of every scan
 
-`duxt FOLDER`, `browse`, `grew`, `save`, `diff`, `by` and `check` read folders, and take these:
+`duxt FOLDER`, `browse`, `grew`, `save`, `diff`, `by`, `check` and `tape` read folders, and take these:
 
 | Option | What it does |
 |:---|:---|
