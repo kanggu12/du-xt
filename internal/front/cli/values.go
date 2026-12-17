@@ -43,6 +43,21 @@ func (v *jobsValue) Set(s string) error {
 func (v *jobsValue) String() string { return "" }
 func (v *jobsValue) Type() string   { return "n" }
 
+// sampleValue is a number of files, 0 or more.
+type sampleValue int
+
+func (v *sampleValue) Set(s string) error {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 0 {
+		return errors.New(i18n.T("usage.sample"))
+	}
+	*v = sampleValue(n)
+	return nil
+}
+
+func (v *sampleValue) String() string { return "" }
+func (v *sampleValue) Type() string   { return "n" }
+
 // sizeValue is an option that takes a size. text is how it was written.
 type sizeValue struct {
 	n    int64

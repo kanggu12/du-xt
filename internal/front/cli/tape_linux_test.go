@@ -65,6 +65,29 @@ func TestTapeTellsWhereTheFilesAre(t *testing.T) {
 	if m := all["old"]; m["migrated"] != 1.0 || m["resident"] != 0.0 || all["single.bin"]["file"] != true || !strings.Contains(out, `"sample":1,`) {
 		t.Errorf("%s", out)
 	}
+	// A file given itself is asked about itself.
+	_, out, _ = call(t, dir, 0, "tape", "--json", "single.bin")
+	if m := folders(t, out)["."]; m["migrated"] != 1.0 || m["unknown"] != 0.0 || !strings.Contains(out, `"mmlsattr":true,"sample":10,`) {
+		t.Errorf("%s", out)
+	}
+	// --sample 0 asks nothing, and says nothing of mmlsattr either.
+	_, out, _ = call(t, dir, 100, "tape", "--sample", "0", ".")
+	if strings.Contains(out, "mmlsattr") || strings.Contains(out, " M ") {
+		t.Errorf("%s", out)
+	}
+	// In a narrow terminal what is on tape stays, and the legend goes with its columns.
+	for width, want := range map[int][2]bool{36: {true, true}, 20: {false, false}} {
+		_, out, _ = call(t, dir, width, "tape", ".")
+		head, _, _ := strings.Cut(out, "\n")
+		if strings.Contains(head, "LENGTH") || !strings.Contains(head, "ON TAPE") || strings.Contains(head, " R ") != want[0] || strings.Contains(out, "M, P and R") != want[1] {
+			t.Errorf("%d: %s", width, out)
+		}
+	}
+	for _, value := range []string{"abc", "-1"} {
+		if code, _, errOut := call(t, dir, 0, "tape", "--sample", value, "."); code != 2 || !strings.Contains(errOut, "--sample takes a number of files, 0 or more") || strings.Contains(errOut, "strconv") {
+			t.Errorf("%s: %d %s", value, code, errOut)
+		}
+	}
 	_, out, _ = call(t, dir, 0, "tape", "--csv", ".")
 	if !strings.HasPrefix(out, "path,path_base64,disk,apparent,tape,migrated,premigrated,resident,unknown\n") || !strings.Contains(out, "/old,,") {
 		t.Errorf("%s", out)
@@ -170,7 +193,7 @@ func TestTheTimeLimitHoldsForMmlsattr(t *testing.T) {
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	start := time.Now()
 	code, out, _ := call(t, dir, 100, "tape", "--time-limit", "1s", ".")
-	if code != 1 || time.Since(start) > 10*time.Second || !strings.Contains(out, "mmlsattr told nothing of 6 of the files: it was stopped before it answered.") {
+	if code != 1 || time.Since(start) > 10*time.Second || !strings.Contains(out, "mmlsattr told nothing of 6 of the files: it was stopped before it answered.") || !strings.Contains(out, "  -  -  -  old/\n") {
 		t.Errorf("%d in %v: %s", code, time.Since(start), out)
 	}
 	for wait := time.Now(); sleeping("32.75"); time.Sleep(20 * time.Millisecond) {

@@ -149,7 +149,7 @@ for root to run on a node of Storage Archive. duxt does not run it.`,
   duxt tape --resident --sample 50 /gpfs/archive
   duxt tape --tasks-cmd "ssh tape1 eeadm task list" /gpfs/archive
   duxt tape --punch stub.sh --pool pool1@lib1 --older-than 90d /gpfs/archive`,
-	"help.tape.sample":    "ask about up to `n` files of each entry",
+	"help.tape.sample":    "ask about up to `n` files of each entry (default %d)",
 	"help.tape.resident":  "show only the entries with files on the disk only",
 	"help.tape.tasks":     "show the tasks of Storage Archive that run, from eeadm task list",
 	"help.tape.tasks-cmd": "the `command` that prints eeadm task list, such as one over ssh (default $DUXT_EE_TASKS_CMD, then eeadm)",
@@ -392,7 +392,7 @@ Storage Archive 노드에서 실행하며, duxt는 실행하지 않습니다.`,
   duxt tape --resident --sample 50 /gpfs/archive
   duxt tape --tasks-cmd "ssh tape1 eeadm task list" /gpfs/archive
   duxt tape --punch stub.sh --pool pool1@lib1 --older-than 90d /gpfs/archive`,
-	"help.tape.sample":    "항목마다 파일을 최대 `n`개 물어보기",
+	"help.tape.sample":    "항목마다 파일을 최대 `n`개 물어보기(기본값 %d)",
 	"help.tape.resident":  "디스크에만 있는 파일이 있는 항목만 보기",
 	"help.tape.tasks":     "실행 중인 Storage Archive 작업을 eeadm task list로 보기",
 	"help.tape.tasks-cmd": "eeadm task list를 출력하는 명령(`command`), ssh를 거치는 것 등(기본값 $DUXT_EE_TASKS_CMD, 없으면 eeadm)",

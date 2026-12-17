@@ -191,7 +191,7 @@ same way, and the folder has `tape`; without `--max` there is no `limit` and `ov
 
 ```json
 {
-  "schema": 1, "top": "/gpfs/archive", "complete": true, "sample": 10,
+  "schema": 1, "top": "/gpfs/archive", "complete": true, "mmlsattr": true, "sample": 10,
   "tasks": {"running": 2, "ids": ["7168", "7170"]},
   "folders": [
     {
@@ -207,8 +207,8 @@ same way, and the folder has `tape`; without `--max` there is no `limit` and `ov
 ```
 
 The folder itself comes first, then what is right in it, the largest first. `migrated`, `premigrated` and `resident` are
-M, P and R, and `unknown` the files of the sample that `mmlsattr` told nothing of. `sample` is 0 without `mmlsattr`, and
-the counts are left out then. `tasks` is there with `--tasks` or `--tasks-cmd`, and `tasks_error` in its place when they
+M, P and R, and `unknown` the files of the sample that `mmlsattr` told nothing of. `mmlsattr` says whether it is there.
+`sample` is 0 without it or with `--sample 0`, and the counts are left out then. `tasks` is there with `--tasks` or `--tasks-cmd`, and `tasks_error` in its place when they
 could not be found out; `ids` are the first three.
 
 ## duxt delete

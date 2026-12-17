@@ -43,7 +43,9 @@ func newTape(s streams) *cobra.Command {
 	}
 	f := c.Flags()
 	f.SortFlags = false
-	f.IntVar(&sample, "sample", 10, i18n.T("help.tape.sample"))
+	// The default is in the help, in the words of its language.
+	sample = 10
+	f.Var((*sampleValue)(&sample), "sample", i18n.T("help.tape.sample", sample))
 	f.BoolVar(&resident, "resident", false, i18n.T("help.tape.resident"))
 	f.BoolVar(&tasks, "tasks", false, i18n.T("help.tape.tasks"))
 	f.StringVar(&tasksCmd, "tasks-cmd", "", i18n.T("help.tape.tasks-cmd"))
@@ -96,7 +98,7 @@ func newTape(s streams) *cobra.Command {
 		// Set when mmlsattr or eeadm did not tell all that was asked.
 		incomplete := false
 		err = o.each(ctx, paths, s, func(r *scan.Result) {
-			taped := &report.Taped{Result: r, Rows: entries(r)}
+			taped := &report.Taped{Result: r, Rows: entries(r), Mmlsattr: mmlsattr != ""}
 			if mmlsattr != "" && sample > 0 {
 				taped.Sample = sample
 				taped.Complaint = states(ctx, mmlsattr, taped, sample, o.sampled(r.Path))
@@ -171,20 +173,28 @@ func states(ctx context.Context, mmlsattr string, t *report.Taped, n int, keep f
 	}
 	var all []string
 	samples := make([][]string, len(t.Rows))
-	for i, row := range t.Rows[1:] {
-		path := filepath.Join(top, string(t.Result.Tree.Name(row.ID)))
+	// A file given itself is its only row, and asked about itself.
+	alone := t.Result.Tree.IsFile(tree.Top)
+	for i, row := range t.Rows {
+		if i == 0 && !alone {
+			continue
+		}
+		path := top
+		if i > 0 {
+			path = filepath.Join(top, string(t.Result.Tree.Name(row.ID)))
+		}
 		switch {
 		// mmlsattr writes a line for each name, and a line break in one would read as two.
 		case strings.Contains(path, "\n"):
 		case t.Result.Tree.IsFile(row.ID):
 			// A link is no file of its own: mmlsattr would tell of what it leads to.
 			if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && keep(path, info) {
-				samples[i+1] = []string{path}
+				samples[i] = []string{path}
 			}
 		default:
-			samples[i+1] = hsm.Sample(ctx, path, n, keep)
+			samples[i] = hsm.Sample(ctx, path, n, keep)
 		}
-		all = append(all, samples[i+1]...)
+		all = append(all, samples[i]...)
 	}
 	found, complaint, err := hsm.States(ctx, mmlsattr, all)
 	// One that hangs says nothing, so duxt says it.
@@ -199,7 +209,9 @@ func states(ctx context.Context, mmlsattr string, t *report.Taped, n int, keep f
 			t.Rows[i].States[found[f]]++
 		}
 	}
-	t.Rows[0].States = sum(t.Rows[1:])
+	if !alone {
+		t.Rows[0].States = sum(t.Rows[1:])
+	}
 	return complaint
 }
 

@@ -25,6 +25,9 @@ type Taped struct {
 	// Sample is how many files of each entry were asked about at most. 0 is none: there is no
 	// mmlsattr.
 	Sample int
+	// Mmlsattr is set when mmlsattr is there, which Sample 0 does not tell: --sample 0 asks
+	// nothing of it either.
+	Mmlsattr bool
 	// Complaint is the first thing mmlsattr said of a file it could not read.
 	Complaint string
 	// Tasks are those of Storage Archive, when they were asked for. TasksErr is why they are
@@ -64,8 +67,9 @@ type TapedTable struct {
 
 // Add writes one folder.
 func (t TapedTable) Add(f *Taped) {
+	// What is on tape stays in a narrow terminal; the space goes after the length.
 	head := []string{i18n.T("col.disk"), i18n.T("col.apparent"), i18n.T("col.tape")}
-	columns := []column{{true, 0}, {true, 2}, {true, 4}}
+	columns := []column{{true, 2}, {true, 1}, {true, 0}}
 	if f.Sample > 0 {
 		head = append(head, "M", "P", "R")
 		columns = append(columns, column{true, 3}, column{true, 3}, column{true, 3})
@@ -75,22 +79,28 @@ func (t TapedTable) Add(f *Taped) {
 		name, s := f.row(i)
 		cells := []string{Size(s.Disk), Size(s.Apparent), Size(Tape(s))}
 		if f.Sample > 0 {
+			// A row that mmlsattr told nothing of has no counts, which 0 would seem to be.
+			known := r.States[hsm.Migrated]+r.States[hsm.Premigrated]+r.States[hsm.Resident] > 0
 			for _, state := range shownStates {
 				cells = append(cells, Count(int64(r.States[state])))
+				if !known {
+					cells[len(cells)-1] = "-"
+				}
 			}
 		}
 		lines = append(lines, line{cells, visible.Text(name), ""})
 	}
-	lay(t.W, t.Width, columns, lines)
+	shown := layShown(t.W, t.Width, columns, lines)
 	_, top := f.row(0)
 	if length := least(top.Apparent); length > 0 {
 		_, percent := share(least(Tape(top)), length)
 		fmt.Fprintln(t.W, i18n.T("table.tape", Size(Tape(top)), percent))
 	}
 	switch {
-	case f.Sample > 0:
+	// The columns that it is about can have left a narrow terminal.
+	case f.Sample > 0 && shown[len(shown)-1]:
 		fmt.Fprintln(t.W, i18n.T("tape.legend", Count(int64(f.Sample))))
-	default:
+	case !f.Mmlsattr:
 		fmt.Fprintln(t.W, i18n.T("tape.no-mmlsattr"))
 	}
 	// Of all the rows, as the folder has them, also those that --resident leaves out.
@@ -115,7 +125,7 @@ func (t TapedTable) Add(f *Taped) {
 func TapedJSON(w io.Writer, f *Taped) {
 	fmt.Fprintf(w, `{"schema":%d,`, schema)
 	named(w, "top", f.Result.Path)
-	fmt.Fprintf(w, `,"complete":%v,"sample":%d`, Complete(f.Result), f.Sample)
+	fmt.Fprintf(w, `,"complete":%v,"mmlsattr":%v,"sample":%d`, Complete(f.Result), f.Mmlsattr, f.Sample)
 	switch {
 	case f.TasksErr != nil:
 		fmt.Fprintf(w, `,"tasks_error":%s`, value(text(i18n.Plain(f.TasksErr))))

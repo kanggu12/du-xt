@@ -363,14 +363,15 @@ $ duxt tape /gpfs/archive
 19.4G    2.1T     2.1T  10  0  0  2024/
     0   12.0G    12.0G   1  0  0  index.tar
 On tape only: 41.9T, 91% of the length.
-M, P and R count up to 10 files of each: M on tape only, P on the disk and on tape, R on the disk only.
+M, P and R count up to 10 files of each: M on tape only, P on the disk and on tape, R on the disk only, - none known.
 ```
 
 DISK, LENGTH and ON TAPE are those of [the table](#duxt). M, P and R come from `mmlsattr -L` of IBM Storage Scale, for
 the first files found in each entry, up to `--sample` of them, 10 by default; a file is asked about itself, and a link
 is not asked about. The sample leaves out what the sizes leave out, with `--exclude`, `-x` and `--older-than`. They are
-a sample: a folder of a million files with R 0 can have some on the disk only. Without `mmlsattr` in `PATH` or
-`/usr/lpp/mmfs/bin` the table has no M, P and R, and says so.
+a sample: a folder of a million files with R 0 can have some on the disk only. An entry that `mmlsattr` told nothing of
+has `-` in M, P and R, and a line under the table says why. Without `mmlsattr` in `PATH` or `/usr/lpp/mmfs/bin` the
+table has no M, P and R, and says so. In a narrow terminal ON TAPE stays longest, then M, P and R.
 
 | Option | What it does |
 |:---|:---|

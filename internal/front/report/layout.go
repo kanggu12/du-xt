@@ -68,8 +68,20 @@ func layWhole(w io.Writer, width int, columns []column, lines []line) {
 	layAs(w, width, columns, lines, nil, true)
 }
 
-// layAs does it. whole leaves the names as they are.
-func layAs(w io.Writer, width int, columns []column, lines []line, paint Paint, whole bool) {
+// layShown is lay that tells which columns are there: those that left a narrow terminal
+// are not.
+func layShown(w io.Writer, width int, columns []column, lines []line) []bool {
+	widths := layAs(w, width, columns, lines, nil, false)
+	shown := make([]bool, len(widths))
+	for i, n := range widths {
+		shown[i] = n > 0
+	}
+	return shown
+}
+
+// layAs does it. whole leaves the names as they are. It returns the widths of the columns,
+// 0 for one that left.
+func layAs(w io.Writer, width int, columns []column, lines []line, paint Paint, whole bool) []int {
 	widths, names := make([]int, len(columns)), 0
 	for _, l := range lines {
 		for i, c := range l.cells {
@@ -134,6 +146,7 @@ func layAs(w io.Writer, width int, columns []column, lines []line, paint Paint, 
 		}
 		fmt.Fprintln(w, strings.TrimRight(b.String()+paint.on(rest, name)+paint.on(Note, note), " "))
 	}
+	return widths
 }
 
 // Middle shortens a path to w cells by cutting its middle, where the folders between the
