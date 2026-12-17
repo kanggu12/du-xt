@@ -73,16 +73,16 @@ func StepBack() error {
 	// old priority: the list is read again until it has no thread that is new.
 	done := map[int]bool{}
 	for range 100 {
-		tasks, err := os.ReadDir("/proc/self/task")
+		tids, err := threads()
 		if err != nil {
 			return err
 		}
 		fresh := 0
-		for _, t := range tasks {
-			if tid, err := strconv.Atoi(t.Name()); err == nil && !done[tid] {
+		for _, tid := range tids {
+			if !done[tid] {
 				done[tid] = true
 				fresh++
-				if err := lower(tid); err != nil {
+				if err := lowered(tid); err != nil {
 					keep(err)
 				}
 			}
@@ -93,6 +93,25 @@ func StepBack() error {
 	}
 	return first
 }
+
+// threads lists the threads of this program by their numbers. A test gives another list.
+var threads = func() ([]int, error) {
+	tasks, err := os.ReadDir("/proc/self/task")
+	if err != nil {
+		return nil, err
+	}
+	tids := make([]int, 0, len(tasks))
+	for _, t := range tasks {
+		// Every name there is a number; one that is not is no thread.
+		if tid, err := strconv.Atoi(t.Name()); err == nil {
+			tids = append(tids, tid)
+		}
+	}
+	return tids, nil
+}
+
+// lowered is lower, or what a test puts in its place.
+var lowered = lower
 
 // lower gives one thread the lowest priority for CPUs and the idle one for disks. One that
 // ended meanwhile is no error.

@@ -28,6 +28,55 @@ func TestTheMemoryInUseIsRead(t *testing.T) {
 	}
 }
 
+// TestLateThreadsAreLoweredToo gives StepBack a list of threads that grows while it lowers
+// them: each thread is lowered once, the reading stops when no thread is new, and a list that
+// never stops growing is read 100 times at most.
+func TestLateThreadsAreLoweredToo(t *testing.T) {
+	saved, savedLower := threads, lowered
+	t.Cleanup(func() { threads, lowered = saved, savedLower })
+	low := map[int]int{}
+	lowered = func(tid int) error {
+		low[tid]++
+		// One refused is told, and the others are lowered all the same.
+		if tid == 3 {
+			return unix.EPERM
+		}
+		return nil
+	}
+	// Two threads more at each of the first three reads.
+	reads := 0
+	threads = func() ([]int, error) {
+		reads++
+		var tids []int
+		for tid := 1; tid <= 2*min(reads, 3); tid++ {
+			tids = append(tids, tid)
+		}
+		return tids, nil
+	}
+	if err := StepBack(); err != unix.EPERM || reads != 4 || len(low) != 6 {
+		t.Errorf("%v, %d reads, %v", err, reads, low)
+	}
+	for tid, n := range low {
+		if n != 1 {
+			t.Errorf("thread %d lowered %d times", tid, n)
+		}
+	}
+	// A new thread at every read.
+	reads = 0
+	threads = func() ([]int, error) {
+		reads++
+		return []int{1000 + reads}, nil
+	}
+	if StepBack(); reads != 100 {
+		t.Errorf("%d reads", reads)
+	}
+	// A list that cannot be read is told.
+	threads = func() ([]int, error) { return nil, unix.EACCES }
+	if err := StepBack(); err != unix.EACCES {
+		t.Errorf("%v", err)
+	}
+}
+
 // TestEveryThreadStepsBack lowers the priority of this test, then makes threads, and
 // asks the kernel about each thread there is.
 func TestEveryThreadStepsBack(t *testing.T) {
