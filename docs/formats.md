@@ -80,8 +80,8 @@ In that of `delete` each item has its own `error`, and `doctor` has one beside e
 ```
 
 `disk`, `apparent`, `freed` and `inodes` are the table's DISK, LENGTH, FREED and ITEMS. `-d` and `-t` shorten the list.
-With `-a` files are in it too, with `"file": true`. A folder that is not there has an `error` and an empty list. On GPFS,
-or with `--tape`, each folder has `tape` as well, the table's ON TAPE.
+With `-a` files are in it too, with `"file": true`. A folder that is not there has an `error` and an empty list. On
+GPFS, or with `--tape`, each folder has `tape` as well, the table's ON TAPE.
 
 ## duxt grew
 
@@ -184,8 +184,8 @@ than 4,096 bytes.
 ## duxt check
 
 The object is that of [`duxt FOLDER`](#duxt-folder) with the folder alone, and has `limit` in bytes and `over`. `over`
-is `null` when the part that was not read decides. With `--min-tape` it has `min_tape` in percent and `below` in the same
-way, and the folder has `tape`; without `--max` there is no `limit` and `over`.
+is `null` when the part that was not read decides. With `--min-tape` it has `min_tape` in percent and `below` in the
+same way, and the folder has `tape`; without `--max` there is no `limit` and `over`.
 
 ## duxt tape
 
@@ -268,7 +268,8 @@ the reason:
   "space": {"size": 1099511627776, "used": 992137445376, "free": 107374182400},
   "dated": false, "events": false, "refused": 3,
   "saved": {"dir": "/home/me/.local/state/duxt/saved", "at": ["2026-12-13T09:30:00Z"]},
-  "answers": {"names": 150, "refused": 0, "list_ns": 2500000, "middle_ns": 750000, "p99_ns": 1500000, "slowest_ns": 1500000}
+  "answers": {"names": 150, "refused": 0, "list_ns": 2500000, "middle_ns": 750000, "p99_ns": 1500000, "slowest_ns": 1500000},
+  "archive": false
 }
 ```
 

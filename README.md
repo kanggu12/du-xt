@@ -85,7 +85,7 @@ With Go, `go install github.com/kanggu12/du-xt/cmd/duxt@latest` builds duxt from
 - **What changed, to the byte.** `duxt save` and `duxt diff` compare two scans, with the folders made, deleted or moved.
 - **GPFS with tape.** On IBM Storage Scale with Storage Archive the table has what is on tape only, `duxt tape` tells
   which files of each folder are on the disk, on tape or both, and writes the policy that gives back the space of those
-  on both. A scan there steps back for the other computers that share it.
+  on both. A scan there runs at the lowest priority with at most 8 readers.
 - **For scripts.** du's lines and options, JSON, CSV and Prometheus, and exit codes that tell "over the limit" from
   "could not measure".
 - **Light.** One program of 8 MB. Measuring changes nothing, and it opens no connection.
@@ -145,7 +145,8 @@ The first scan of a disk, with nothing of it in the cache:
 Linux on x64 or arm64. `duxt grew` tells new files from older ones where the filesystem records when each file was made,
 as ext4, XFS, Btrfs and tmpfs do; elsewhere it says so and counts them as written to. `duxt now` sees each file written
 and closed when it runs as root on Linux 5.9 or newer, and otherwise the files programs hold open. On IBM Storage Scale,
-`duxt tape` reads `mmlsattr` and `eeadm` as IBM documents them, and was tested with programs that write the same.
+`duxt tape` reads `mmlsattr` and `eeadm` as IBM documents them, and was tested with programs that write the same, not on
+a Storage Scale cluster.
 `duxt doctor` says which of these work on a folder.
 
 ## Documentation

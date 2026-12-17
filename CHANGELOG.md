@@ -7,19 +7,19 @@ that only fixes raises the patch number. Each release's section here is its rele
 ## [Unreleased]
 
 Adds IBM Storage Scale (GPFS) with Storage Archive: what is on tape, which files are on the disk, on tape or both, and a
-scan that steps back for the other computers on a shared filesystem.
+gentler scan on a filesystem that many computers share.
 
 ### Added
 
-- On GPFS the table has ON TAPE, what of the length has no space on the disk and is on tape only, with a line under it
-  for the folder. JSON has `tape` for each folder, CSV a column, and Prometheus `duxt_tape_bytes`. `--tape` shows it on
-  any filesystem, where it is the holes of sparse files, and `--no-tape` leaves it out.
-- `duxt tape FOLDER` adds, for each entry right in the folder, how many of a sample of its files are on tape only (M), on
-  the disk and on tape (P) and on the disk only (R), from `mmlsattr`. `--resident` shows only the entries with R,
+- On GPFS the table has ON TAPE, the length that has no space on the disk and is on tape only, and a line under it with
+  the sum for the folder. JSON has `tape` for each folder, CSV a column, and Prometheus `duxt_tape_bytes`. `--tape`
+  shows it on any filesystem, where it is the holes of sparse files, and `--no-tape` leaves it out.
+- `duxt tape FOLDER` shows, for each entry right in the folder, how many of a sample of its files are on tape only (M),
+  on the disk and on tape (P) and on the disk only (R), from `mmlsattr`. `--resident` shows only the entries with R,
   `--tasks` the tasks of Storage Archive that run, and `--punch` writes a script with a policy that gives back the space
   on the disk of the P files, for root to run on a node of Storage Archive.
 - `duxt check --min-tape=80` ends with 3 when less than 80% of the length is on tape only.
-- `--gentle`: a scan takes CPUs and the disk only when nobody else wants them, as `nice -n 19` and `ionice -c 3`, and
+- `--gentle`: a scan runs at the lowest CPU priority and in the idle I/O class, as `nice -n 19` and `ionice -c 3`, and
   reads as many folders at once as there are idle CPUs, up to 8. It is on by itself on GPFS; `--no-gentle` turns it off.
 - `--older-than 90d` counts only the files not read or written in that time, for `duxt`, `by`, `check` and `tape`.
 - `duxt doctor` says on GPFS whether `mmlsattr` and `eeadm` are there.

@@ -44,10 +44,10 @@ $ duxt /srv
 |:---|:---|
 | DISK | the space it takes on the disk |
 | LENGTH | the length of its files; more than DISK for files with holes, and less for many small ones |
+| ON TAPE | what of LENGTH has no space on the disk: on GPFS, what is on tape only; shown there, and with `--tape` |
 | FREED | the space that removing it frees; shown when that is less than DISK for some entry |
 | ITEMS | the number of files and folders |
 | bar and % | its share of the folder, by DISK |
-| ON TAPE | what of LENGTH has no space on the disk: on GPFS, what is on tape only; shown there, and with `--tape` |
 
 <p align="center">
   <picture>
@@ -60,8 +60,8 @@ In a narrow terminal the names come first: the bar leaves, and then ITEMS, LENGT
 path that is still too long loses its middle. `duxt` with no folder, in a terminal, opens [the screen](screen.md).
 
 On IBM Storage Scale, once called GPFS, IBM Storage Archive moves files to tape and leaves stubs of no blocks: a file
-there takes less space on the disk than its length. There the table has the column ON TAPE and a line under it with
-what of the length is on tape only, the formats for programs have it too, and the scan is [gentle](#options-of-every-scan).
+there takes less space on the disk than its length. There the table has the column ON TAPE and a line under it with what
+of the length is on tape only, the formats for programs have it too, and the scan is [gentle](#options-of-every-scan).
 `--tape` shows ON TAPE on any filesystem, where it is the holes of sparse files, and `--no-tape` leaves it out on GPFS.
 The sum is of the folder as a whole, so small files that take more space than their length make it less.
 
@@ -336,13 +336,16 @@ The exit code is 0 within the limit and 3 over it. If part of the folder could n
 over the limit already, and 1 when it is not.
 
 `--min-tape=80` compares the share of the length that is on tape only, on GPFS with Storage Archive. It is 3 when less
-of it is, and 1 when part of the folder could not be read, which can be anywhere. With `--max` as well, both are told:
+of it is, and 1 when part of the folder could not be read, as that part can be on the disk or on tape. With `--max` as
+well, both are told:
 
 ```
 $ duxt check --min-tape=80 /gpfs/archive/2025 /gpfs/archive/2026
-/gpfs/archive/2025: 97% on tape only (41.2T), at least 80%
-/gpfs/archive/2026: 12% on tape only (2.1T), below 80%
+/gpfs/archive/2025: 99% on tape only (31.6T), at least 80%
+/gpfs/archive/2026: 68% on tape only (8.2T), below 80%
 ```
+
+A share that would round to the other side of the least is written with decimals, as 79.7%.
 
 For programs: [`--json`](formats.md#duxt-check).
 
@@ -362,9 +365,10 @@ On tape only: 41.9T, 91% of the length.
 M, P and R count up to 10 files of each: M on tape only, P on the disk and on tape, R on the disk only.
 ```
 
-DISK, LENGTH and ON TAPE are those of [the table](#duxt). M, P and R come from `mmlsattr -L` of IBM Storage Scale,
-for the first files found in each entry, up to `--sample` of them, 10 by default; a file is asked about itself. They
-are a sample: a folder of a million files with R 0 can have some on the disk only. Without `mmlsattr` in `PATH` or
+DISK, LENGTH and ON TAPE are those of [the table](#duxt). M, P and R come from `mmlsattr -L` of IBM Storage Scale, for
+the first files found in each entry, up to `--sample` of them, 10 by default; a file is asked about itself, and a link
+is not asked about. The sample leaves out what the sizes leave out, with `--exclude`, `-x` and `--older-than`. They are
+a sample: a folder of a million files with R 0 can have some on the disk only. Without `mmlsattr` in `PATH` or
 `/usr/lpp/mmfs/bin` the table has no M, P and R, and says so.
 
 | Option | What it does |
@@ -374,16 +378,16 @@ are a sample: a folder of a million files with R 0 can have some on the disk onl
 | `--tasks` | add the tasks of Storage Archive that run, from `eeadm task list` |
 | `--tasks-cmd` | the command that prints `eeadm task list`, such as `ssh tape1 eeadm task list`; `DUXT_EE_TASKS_CMD` sets it as well |
 | `--punch`, `--pool` | write a script that gives back the space on the disk of the P files, for the tape pools given as `pool@library` |
-| `--older-than` | count only the files not used for that long; the script then takes only those |
+| `--older-than` | count and ask about only the files not used for that long; the script takes the files not read for that many whole days |
 
-A P file is on tape already, so its space on the disk can be given back without a copy. `--punch stub.sh --pool
-pool1@lib1` writes a script with a policy for `mmapplypolicy` that migrates the premigrated files below the folder to
-that pool, which leaves stubs. Storage Archive has to know the pool. The script is for root on a node of Storage Archive,
-and duxt does not run it. The file has to be new, and the folders that Storage Scale and Storage Archive keep for
-themselves, such as `.SpaceMan` and `.snapshots`, are left out.
+A P file is on tape already, so its space on the disk can be given back without a copy.
+`--punch stub.sh --pool pool1@lib1` writes a script with a policy for `mmapplypolicy` that migrates the premigrated
+files below the folder to that pool, which leaves stubs. Storage Archive has to know the pool. The script is for root on
+a node of Storage Archive, and duxt does not run it. The file has to be new, and the folders that Storage Scale and
+Storage Archive keep for themselves, such as `.SpaceMan` and `.snapshots`, are left out.
 
-duxt reads `mmlsattr` and `eeadm` as IBM documents their output, and it was tested with programs that write the same, not
-on a Storage Scale cluster.
+duxt reads `mmlsattr` and `eeadm` as IBM documents their output, and it was tested with programs that write the same,
+not on a Storage Scale cluster.
 
 For programs: [`--json` and `--csv`](formats.md#duxt-tape).
 
@@ -506,11 +510,12 @@ For programs: [`--json`](formats.md#duxt-doctor).
 | `-j`, `--jobs` | read this many folders at once; [by default](internals.md#scanning) 16, and up to 32 with more CPUs |
 | `--time-limit` | stop after this time, like `30s` or `5m`, and show what was measured |
 | `--errors` | list everything that could not be read; the screen has no such option |
-| `--gentle`, `--no-gentle` | step back for others, or not: on by itself on GPFS, which every computer that mounts it shares |
+| `--gentle`, `--no-gentle` | a gentle scan, or not: on by itself on GPFS, which every computer that mounts it shares |
 
-A gentle scan takes CPUs and the disk only when no other program wants them, as `nice -n 19` and `ionice -c 3` do, and
-reads as many folders at once as there are CPUs that nobody uses, up to 8, or one when more than 60% of the memory is in
-use. `-j` still sets how many. It lasts until duxt ends, as a program cannot take its priority back.
+A gentle scan runs at the lowest CPU priority and in the idle I/O class, as `nice -n 19` and `ionice -c 3` do, and reads
+as many folders at once as there are CPUs that nobody uses, up to 8, or one when more than 60% of the memory is in use.
+`-j` still sets how many. Fewer readers ask less of a filesystem that other computers use as well. It lasts until duxt
+ends.
 
 ## What could not be read
 

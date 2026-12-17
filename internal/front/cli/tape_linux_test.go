@@ -139,7 +139,7 @@ func TestThePunchScriptGoesIntoANewFile(t *testing.T) {
 	script := filepath.Join(t.TempDir(), "stub.sh")
 	code, _, errOut := call(t, dir, 0, "tape", "--punch", script, "--pool", "pool1@lib1", "--older-than", "36h", "old")
 	text, err := os.ReadFile(script)
-	if code != 0 || err != nil || !strings.Contains(errOut, "wrote "+script+", for the pools pool1@lib1") {
+	if code != 0 || err != nil || !strings.Contains(errOut, "wrote "+script+" for the pools pool1@lib1, for root") {
 		t.Fatalf("%d %v %s", code, err, errOut)
 	}
 	for _, want := range []string{"OPTS '-p pool1@lib1'", ">= 2\n", "mmapplypolicy '" + filepath.Join(dir, "old") + "'"} {

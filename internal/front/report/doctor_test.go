@@ -175,7 +175,7 @@ func TestDoctorOnGPFS(t *testing.T) {
 	r.Archive, r.Mmlsattr = true, "/usr/lpp/mmfs/bin/mmlsattr"
 	var b strings.Builder
 	Doctor(&b, r, time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC))
-	want := `  duxt tape  IBM Storage Scale: the table shows what is on tape only, and a scan steps back for others (--gentle).
+	want := `  duxt tape  IBM Storage Scale: the table shows what is on tape only, and a scan runs at the lowest priority with fewer readers (--gentle).
              mmlsattr at /usr/lpp/mmfs/bin/mmlsattr tells which files are on the disk, on tape, or on both.
              No eeadm here: --tasks-cmd can ask a node of Storage Archive.
 `

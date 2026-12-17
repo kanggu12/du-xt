@@ -124,7 +124,7 @@ var en = map[string]string{
 	"doctor.space":             "space",
 	"doctor.saved":             "saved",
 	"doctor.answers":           "answers",
-	"doctor.archive":           "IBM Storage Scale: the table shows what is on tape only, and a scan steps back for others (--gentle).",
+	"doctor.archive":           "IBM Storage Scale: the table shows what is on tape only, and a scan runs at the lowest priority with fewer readers (--gentle).",
 	"doctor.mmlsattr":          "mmlsattr at %s tells which files are on the disk, on tape, or on both.",
 	"doctor.no-mmlsattr":       "No mmlsattr in PATH or /usr/lpp/mmfs/bin: which files are on tape is not known.",
 	"doctor.eeadm":             "eeadm at %s tells the tasks of Storage Archive.",
@@ -310,7 +310,7 @@ var en = map[string]string{
 	"tape.tasks.one":   "%s eeadm task runs: %s",
 	"tape.tasks-none":  "No eeadm task runs.",
 	"tape.tasks-error": "The eeadm tasks are not known: %s",
-	"tape.punched":     "wrote %s, for the pools %s. Run it as root on a node of IBM Storage Archive.",
+	"tape.punched":     "wrote %s for the pools %s, for root to run on a node of IBM Storage Archive.",
 
 	// duxt check.
 	"check.over":         "%s: %s, over the limit of %s",
@@ -318,7 +318,7 @@ var en = map[string]string{
 	"check.unknown":      "%s: at least %s, and what is not known can pass the limit of %s",
 	"check.tape-below":   "%s: %s on tape only (%s), below %s",
 	"check.tape-within":  "%s: %s on tape only (%s), at least %s",
-	"check.tape-unknown": "%s: part of it was not read, and it can be on the disk or on tape: at least %s is asked for",
+	"check.tape-unknown": "%s: part of it was not read, so whether at least %s is on tape only is not known",
 
 	// While a scan runs.
 	"progress": "%s items, %s, %s  %s",
@@ -452,11 +452,11 @@ var ko = map[string]string{
 	"doctor.space":         "공간",
 	"doctor.saved":         "저장본",
 	"doctor.answers":       "응답",
-	"doctor.archive":       "IBM Storage Scale입니다. 표에 테이프에만 있는 양을 보이고, 스캔은 다른 프로그램에 양보합니다(--gentle).",
-	"doctor.mmlsattr":      "%s의 mmlsattr로 파일이 디스크에, 테이프에, 둘 다에 있는지 압니다.",
-	"doctor.no-mmlsattr":   "PATH에도 /usr/lpp/mmfs/bin에도 mmlsattr가 없어 어떤 파일이 테이프에 있는지 모릅니다.",
-	"doctor.eeadm":         "%s의 eeadm로 Storage Archive 작업을 봅니다.",
-	"doctor.no-eeadm":      "여기에는 eeadm가 없습니다. --tasks-cmd로 Storage Archive 노드에 물을 수 있습니다.",
+	"doctor.archive":       "IBM Storage Scale입니다. 표에 테이프에만 있는 양을 보이고, 스캔은 가장 낮은 우선순위로 적게 읽습니다(--gentle).",
+	"doctor.mmlsattr":      "mmlsattr(%s)로 파일이 디스크에 있는지, 테이프에 있는지, 둘 다에 있는지 압니다.",
+	"doctor.no-mmlsattr":   "PATH에도 /usr/lpp/mmfs/bin에도 mmlsattr 명령이 없어 어떤 파일이 테이프에 있는지 모릅니다.",
+	"doctor.eeadm":         "eeadm(%s)으로 Storage Archive 작업을 봅니다.",
+	"doctor.no-eeadm":      "여기에는 eeadm 명령이 없습니다. --tasks-cmd로 Storage Archive 노드에 물을 수 있습니다.",
 	"doctor.unknown":       "알 수 없음: %v",
 	"doctor.space-is":      "%s 중 %s 남음",
 	"doctor.dated":         "파일시스템이 파일을 만든 시각을 적어 두어, 새 파일과 다시 쓴 예전 파일을 구분합니다.",
@@ -618,14 +618,14 @@ var ko = map[string]string{
 	"tape.tasks":       "실행 중인 eeadm 작업 %s개: %s",
 	"tape.tasks-none":  "실행 중인 eeadm 작업이 없습니다.",
 	"tape.tasks-error": "eeadm 작업을 알 수 없습니다: %s",
-	"tape.punched":     "%s 작성함, 풀 %s. IBM Storage Archive 노드에서 root로 실행합니다.",
+	"tape.punched":     "%s 작성함, 풀 %s. root가 IBM Storage Archive 노드에서 실행하는 스크립트입니다.",
 
 	"check.over":         "%s: %s, 한도 %s 초과",
 	"check.within":       "%s: %s, 한도 %s 이내",
 	"check.unknown":      "%s: 최소 %s, 재지 못한 부분 때문에 한도 %s 초과 여부를 알 수 없음",
 	"check.tape-below":   "%s: 테이프에만 %s(%s), 기준 %s 미만",
 	"check.tape-within":  "%s: 테이프에만 %s(%s), 기준 %s 이상",
-	"check.tape-unknown": "%s: 읽지 못한 부분이 디스크에 있는지 테이프에 있는지 알 수 없음, 기준 %s",
+	"check.tape-unknown": "%s: 읽지 못한 부분이 있어 테이프에만 %s 이상 있는지 알 수 없음",
 
 	"progress": "%s개, %s, %s  %s",
 
