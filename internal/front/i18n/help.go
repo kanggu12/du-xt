@@ -12,14 +12,15 @@ func init() {
 }
 
 var helpEn = map[string]string{
-	"help.usage":    "Usage:",
-	"help.commands": "Commands:",
-	"help.options":  "Options:",
-	"help.examples": "Examples:",
-	"help.more":     "\"duxt COMMAND --help\" has more about a command. A folder named like a command is ./NAME.",
-	"help.flag":     "show this help",
-	"help.help":     "Show the help of a command",
-	"help.version":  "Print the version",
+	"help.usage":        "Usage:",
+	"help.commands":     "Commands:",
+	"help.options":      "Options:",
+	"help.examples":     "Examples:",
+	"help.more":         "\"duxt COMMAND --help\" has more about a command. A folder named like a command is ./NAME.",
+	"help.flag":         "show this help",
+	"help.help":         "Show the help of a command",
+	"help.version":      "Print the version",
+	"help.version-flag": "print the version",
 
 	"help.root.short": "Show what fills a disk",
 	"help.root.long": `Show what fills a disk.
@@ -264,14 +265,15 @@ filesystem mounted in them are refused. Links are deleted and not followed.`,
 }
 
 var helpKo = map[string]string{
-	"help.usage":    "쓰는 법:",
-	"help.commands": "명령:",
-	"help.options":  "옵션:",
-	"help.examples": "예:",
-	"help.more":     "명령마다 \"duxt 명령 --help\"에 설명이 더 있습니다. 명령과 이름이 같은 폴더는 ./이름으로 적습니다.",
-	"help.flag":     "이 도움말 보기",
-	"help.help":     "명령의 도움말 보기",
-	"help.version":  "버전 보기",
+	"help.usage":        "쓰는 법:",
+	"help.commands":     "명령:",
+	"help.options":      "옵션:",
+	"help.examples":     "예:",
+	"help.more":         "명령마다 \"duxt 명령 --help\"에 설명이 더 있습니다. 명령과 이름이 같은 폴더는 ./이름으로 적습니다.",
+	"help.flag":         "이 도움말 보기",
+	"help.help":         "명령의 도움말 보기",
+	"help.version":      "버전 보기",
+	"help.version-flag": "버전 보기",
 
 	"help.root.short": "디스크를 채우는 것 보기",
 	"help.root.long": `디스크를 채우는 것을 보여 줍니다.
@@ -457,7 +459,7 @@ du -x처럼 폴더가 있는 디스크만 봅니다. 남은 공간과 차는 속
 	"usage.no-words":      "version 뒤에는 아무것도 적지 않습니다",
 	"usage.formats":       "%s 중 하나만 쓸 수 있습니다",
 	"usage.summarize-all": "-s는 지정한 폴더만, -a는 모든 파일을 보여 주어 함께 쓸 수 없습니다",
-	"usage.summarize-d":   "-s는 -d 0과 같아 -d %d와 함께 쓸 수 없습니다",
+	"usage.summarize-d":   "-s는 -d 0과 같아 -d %d 옵션과 함께 쓸 수 없습니다",
 	"usage.total":         "--total은 du 줄에서만 씁니다",
 	"usage.jobs":          "-j에는 0보다 큰 수를 적습니다",
 	"usage.left-out":      "%s: --exclude에 걸려 잴 것이 없습니다",

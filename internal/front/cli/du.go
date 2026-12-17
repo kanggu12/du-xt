@@ -46,7 +46,7 @@ func (o *duOptions) flags(c *cobra.Command) {
 	f.SortFlags = false
 	// -h is du's. Declared first, because cobra would take it for help.
 	f.Bool("help", false, i18n.T("help.flag"))
-	f.BoolP("version", "v", false, i18n.T("help.version"))
+	f.BoolP("version", "v", false, i18n.T("help.version-flag"))
 	f.BoolVarP(&o.all, "all", "a", false, i18n.T("help.all"))
 	f.BoolVarP(&o.summarize, "summarize", "s", false, i18n.T("help.summarize"))
 	o.depth = depth(report.NoLimit)
