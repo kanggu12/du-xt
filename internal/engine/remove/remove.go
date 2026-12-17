@@ -280,20 +280,24 @@ func (it *Item) seen(table []mounts.Mount, apart []procs.Apart) *SeenError {
 		return &SeenError{Err: ErrShown, Where: points[0]}
 	}
 	// A program with a copy of this program's mounts has those that are on a folder in it here
-	// as well: this program does not delete through them, and tells them as its own.
-	type at struct {
-		fs          uint64
-		root, point string
+	// as well: the same folder of a filesystem on the same folder. This program does not
+	// delete through them, and tells them as its own.
+	type copied struct {
+		fs   uint64
+		root string
+		on   mounts.Place
 	}
-	own := map[at]bool{}
+	own := map[copied]bool{}
 	for _, m := range table {
-		own[at{m.FS, m.Root, m.Point}] = true
+		if on, ok := mounts.On(table, m); ok {
+			own[copied{m.FS, m.Root, on}] = true
+		}
 	}
 	var seen *SeenError
 	for _, other := range apart {
 		uses := func(m mounts.Mount) bool {
 			on, ok := mounts.On(other.Mounts, m)
-			return it.place.ShownBy(m) || ok && it.place.Holds(on) && !own[at{m.FS, m.Root, m.Point}]
+			return it.place.ShownBy(m) || ok && it.place.Holds(on) && !own[copied{m.FS, m.Root, on}]
 		}
 		if i := slices.IndexFunc(other.Mounts, uses); i >= 0 {
 			// The place of the first one, and all the programs.

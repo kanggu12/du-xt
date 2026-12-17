@@ -511,6 +511,15 @@ func TestWhatIsMountedSinceTheLookStays(t *testing.T) {
 			{ID: 901, Parent: 900, FS: 77, Root: "/", Point: "/a/cache"},
 		}}}
 	})
+	// Here the same filesystem is at the same path, on another folder: that is no copy.
+	known := mounted
+	set(t, &mounted, func() ([]mounts.Mount, error) {
+		table, err := known()
+		if i := slices.IndexFunc(table, func(m mounts.Mount) bool { return m.Point == "/" }); i >= 0 {
+			table = append(table, mounts.Mount{ID: 1 << 30, Parent: table[i].ID, FS: 77, Root: "/", Point: "/a/cache"})
+		}
+		return table, err
+	})
 	r := p.Delete(t.Context(), &Progress{})
 	var seen *SeenError
 	if len(r.Left) != 1 || !errors.As(r.Left[0].Err, &seen) || seen.Err != ErrInUse || seen.Where != "/a/cache" || len(seen.Programs) != 1 {
@@ -521,6 +530,7 @@ func TestWhatIsMountedSinceTheLookStays(t *testing.T) {
 	}
 	// Without the table, nothing goes.
 	set(t, &others, func() []procs.Apart { return nil })
+	mounted = known
 	p = look(t, tr, "a")
 	odd := errors.New("a mount that cannot be read")
 	set(t, &mounted, func() ([]mounts.Mount, error) { return nil, odd })
