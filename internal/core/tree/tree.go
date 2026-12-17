@@ -254,6 +254,8 @@ type Tree struct {
 	// what is right in it until Finish, and all that is below it afterwards. A node of
 	// its own would take the memory with every tree.
 	holes [][]int64
+	// holesOn is Options.HolesOn.
+	holesOn []uint64
 	// top is the space of the top itself, without what is in it, and topAge when it
 	// was made and written.
 	top    int64
@@ -315,6 +317,8 @@ type Options struct {
 	// disk. It is counted file by file: a small file that takes more space than its
 	// length does not make up for another one that takes none.
 	Holes bool
+	// HolesOn are the filesystems, by Entry.Dev, whose files Holes counts. None is all.
+	HolesOn []uint64
 	// Twice says that a folder can be in the tree more than once, as a filesystem
 	// is mounted at several places in it. A file's names are told apart then, by
 	// their folder and what they are, to know whether the tree has all of them.
@@ -340,13 +344,16 @@ func New(top Entry, o Options) *Tree {
 	t := &Tree{keepLinked: o.KeepLinked, since: slices.Clone(o.Since), identity: o.Identity, owners: o.Owners, files: o.Files, twice: o.Twice}
 	if o.Holes {
 		// One page to start with tells grow to keep them.
-		t.holes = [][]int64{}
+		t.holes, t.holesOn = [][]int64{}, slices.Clone(o.HolesOn)
 	}
 	if t.owners != NoOwners {
 		t.owned = map[uint32]owned{}
 	}
 	t.ages.width = 2 * len(t.since)
-	t.top = max(top.Disk, 0)
+	// A file that a filter leaves out takes nothing.
+	if t.top = max(top.Disk, 0); top.Out {
+		t.top = 0
+	}
 	c := t.Contents()
 	c.Add(top, true)
 	t.grow(c.children[0], c.names)
@@ -498,9 +505,10 @@ type Contents struct {
 	twice bool
 	dir   File
 	// counting is set for a tree with Options.Holes, and holes is then what the files that
-	// only add to sum have of it.
+	// only add to sum have of it. holesOn is Options.HolesOn.
 	counting bool
 	holes    int64
+	holesOn  []uint64
 }
 
 // ownedBy is what one owner has in a folder.
@@ -511,7 +519,7 @@ type ownedBy struct {
 
 // Contents makes the Contents for this tree. Contents with no tree count no ages.
 func (t *Tree) Contents() Contents {
-	return Contents{since: t.since, owners: t.owners, twice: t.twice, counting: t.holes != nil}
+	return Contents{since: t.since, owners: t.owners, twice: t.twice, counting: t.holes != nil, holesOn: t.holesOn}
 }
 
 // addHoles adds to what of a folder's length has no space on the disk, with Options.Holes.
@@ -521,8 +529,20 @@ func (t *Tree) addHoles(id ID, n int64) {
 	}
 }
 
-// hole is what of a file's length has no space on the disk. What is not known has none.
-func hole(disk, length int64) int64 { return max(length-max(disk, 0), 0) }
+// hole is what of a file's length has no space on the disk. A space that is not known has
+// none.
+func hole(disk, length int64) int64 {
+	if disk < 0 {
+		return 0
+	}
+	return max(length-disk, 0)
+}
+
+// holed reports whether the holes of an entry are counted: a file, with Options.Holes, on a
+// filesystem of HolesOn, and with a space on the disk that is known.
+func (c *Contents) holed(e Entry, over uint8) bool {
+	return c.counting && !e.Folder && over&oddDisk == 0 && (len(c.holesOn) == 0 || slices.Contains(c.holesOn, e.Dev))
+}
 
 // In says which folder the contents are of. Only a tree with Options.Twice asks.
 func (c *Contents) In(dir File) { c.dir = dir }
@@ -570,7 +590,7 @@ type child struct {
 // Reset empties c for the next folder and keeps its memory.
 func (c *Contents) Reset() {
 	c.ages.reset()
-	*c = Contents{children: c.children[:0], names: c.names[:0], links: c.links[:0], since: c.since, ages: c.ages, owners: c.owners, owned: c.owned[:0], spare: c.spare, twice: c.twice, counting: c.counting}
+	*c = Contents{children: c.children[:0], names: c.names[:0], links: c.links[:0], since: c.since, ages: c.ages, owners: c.owners, owned: c.owned[:0], spare: c.spare, twice: c.twice, counting: c.counting, holesOn: c.holesOn}
 }
 
 // Len is the number of children so far.
@@ -621,7 +641,7 @@ func (c *Contents) Add(e Entry, keep bool) {
 		})
 		if !linked {
 			c.children[len(c.children)-1].ages = a
-			if c.counting && !e.Folder {
+			if c.holed(e, over) {
 				c.children[len(c.children)-1].holes = hole(size.disk, size.apparent)
 			}
 		}
@@ -631,7 +651,7 @@ func (c *Contents) Add(e Entry, keep bool) {
 		c.over |= over | c.sum.add(size)
 		if !linked {
 			c.ages.add(a, len(c.since))
-			if c.counting && !e.Folder {
+			if c.holed(e, over) {
 				c.holes += hole(size.disk, size.apparent)
 			}
 		}
@@ -641,7 +661,7 @@ func (c *Contents) Add(e Entry, keep bool) {
 		if c.twice {
 			key = nameKey(c.dir, e.Name)
 		}
-		c.links = append(c.links, link{File{e.Dev, e.Ino}, max(e.Disk, 0), max(e.Length, 0), e.Links, where, a, c.owner(e), key})
+		c.links = append(c.links, link{File{e.Dev, e.Ino}, max(e.Disk, 0), max(e.Length, 0), e.Links, where, a, c.owner(e), key, c.holed(e, over)})
 	}
 }
 
@@ -716,7 +736,8 @@ func (t *Tree) holesOf(id ID, n *node) ledger.Bytes {
 	if t.holes == nil {
 		return ledger.Bytes{}
 	}
-	return ranged(t.holes[id/perPage][id%perPage], n.over, overApparent, oddApparent, n.why)
+	// A file whose space is not known has holes that are not known either.
+	return ranged(t.holes[id/perPage][id%perPage], n.over, overApparent, oddApparent|oddDisk, n.why)
 }
 
 // Disk is the least space a folder takes on disk, as Sizes tells it, for
@@ -800,7 +821,7 @@ func (t *Tree) filesHoles(holes int64, over uint8, why ledger.Reason) ledger.Byt
 	if why != 0 {
 		holes = max(holes, 0)
 	}
-	return ranged(holes, over, 0, oddApparent, why)
+	return ranged(holes, over, 0, oddApparent|oddDisk, why)
 }
 
 // Newest is when anything in the tree was last written to, in nanoseconds since 1970, or 0

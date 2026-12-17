@@ -19,6 +19,8 @@ type link struct {
 	owner uint32
 	// name tells the names apart with Options.Twice, and is 0 without.
 	name uint64
+	// holed is set when its holes are counted, as Contents.holed says.
+	holed bool
 }
 
 // shared collects the files with several names. A backup can hold each file under
@@ -44,6 +46,8 @@ type sharedFile struct {
 	owner        uint32
 	// again is set when one of its names was found twice.
 	again bool
+	// holed is set when its holes are counted: when they are for every name.
+	holed bool
 }
 
 // sharedName is a folder that holds a name of a file. before is the place of the
@@ -62,13 +66,14 @@ func (s *shared) add(l link) {
 		}
 		i = uint32(len(s.files))
 		s.at[l.File] = i
-		s.files = append(s.files, sharedFile{File: l.File, owner: l.owner})
+		s.files = append(s.files, sharedFile{File: l.File, owner: l.owner, holed: true})
 	}
 	f := &s.files[i]
 	// The names are measured at different moments, and the file can have changed
 	// in between.
 	f.disk, f.length, f.links = max(f.disk, l.disk), max(f.length, l.length), max(f.links, l.links)
 	f.ages = f.ages.newer(l.ages)
+	f.holed = f.holed && l.holed
 	if l.name != 0 {
 		if s.known == nil {
 			s.known = map[uint64]bool{}
@@ -133,13 +138,13 @@ func (t *Tree) place(spots []spot, f sharedFile) {
 			add.freed = f.disk
 		}
 		t.put(s.node, add)
-		t.addHoles(s.node, hole(f.disk, f.length))
+		t.addHoles(s.node, f.hole())
 		t.age(s.node, f.ages)
 		// The next spot up adds the file itself, so it must not arrive there
 		// from here.
 		if s.up >= 0 {
 			t.put(spots[s.up].node, amount{-add.disk, -add.apparent, -add.freed, -add.inodes})
-			t.addHoles(spots[s.up].node, -hole(f.disk, f.length))
+			t.addHoles(spots[s.up].node, -f.hole())
 			t.age(spots[s.up].node, f.ages.negated())
 		}
 		if t.files {
@@ -189,6 +194,14 @@ type meet struct {
 	ages []int64
 }
 
+// hole is what of the file's length has no space on the disk, where that is counted.
+func (f sharedFile) hole() int64 {
+	if !f.holed {
+		return 0
+	}
+	return hole(f.disk, f.length)
+}
+
 // meetAt records what one spot of a file means for Files. Each subfolder a
 // way comes up from counts the file, and the folder counts it once, so the
 // folder's sum less the subfolders' is short by the file for each way but
@@ -203,7 +216,7 @@ func (t *Tree) meetAt(spots []spot, i int, f sharedFile, freed int64) {
 		t.meetAdd(s.node, amount{freed: -freed}, 0, age{})
 	}
 	// What the file is in a sum.
-	one, holes := amount{disk: f.disk, apparent: f.length, inodes: 1}, hole(f.disk, f.length)
+	one, holes := amount{disk: f.disk, apparent: f.length, inodes: 1}, f.hole()
 	if s.up >= 0 {
 		// The way from this spot is one that arrives at the spot above.
 		t.meetAdd(spots[s.up].node, one, holes, f.ages)

@@ -63,7 +63,7 @@ func pair(f *pflag.FlagSet, c *choice, name, on, off string) {
 
 // archive tells a filesystem that keeps files on tape as well, and archiveBelow one mounted
 // below a folder. Tests put others in.
-var archive, archiveBelow = mounts.Archive, mounts.ArchiveBelow
+var archive, archiveBelow, archives = mounts.Archive, mounts.ArchiveBelow, mounts.Archives
 
 // stepBack lowers the priority of the program once: it is for good.
 var stepBack = sync.OnceFunc(func() { _ = host.StepBack() })
@@ -164,6 +164,11 @@ func (o *scanOptions) following(path string) scan.Options {
 	// A scan that goes on to other filesystems reaches one mounted below as well.
 	tape := archive(path) || !opts.OneFilesystem && archiveBelow(path)
 	opts.Tape = o.tape.on || (!o.tape.set && tape)
+	// On by itself, it is for GPFS alone, and the sparse files of the other filesystems that
+	// the scan goes through are not on tape. --tape asks for them as well.
+	if opts.Tape && !o.tape.set {
+		opts.TapeOn = archives()
+	}
 	// A filesystem that many computers share answers all of them. The program steps back
 	// for good, and the folders after this one are read with as few readers.
 	if o.gentle.on || (!o.gentle.set && tape) {

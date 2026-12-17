@@ -61,6 +61,8 @@ type Options struct {
 	// Storage Archive. Such a file takes less space on the disk than its length. The tree
 	// counts how much less, file by file, and nothing else changes.
 	Tape bool
+	// TapeOn are the filesystems, by number, whose files Tape counts. None is all.
+	TapeOn []uint64
 }
 
 // Result is a measured folder.
@@ -221,10 +223,13 @@ func Join(top, path string) string {
 
 // run measures what a source has. done is false when a reader did not come back.
 func run(ctx context.Context, path string, src source, o Options, p *Progress) (res *Result, done bool) {
-	s := &scan{path: path, top: tree.File{Dev: src.top.Dev, Ino: src.top.Ino}, o: o, progress: p, tree: tree.New(src.top, tree.Options{KeepLinked: o.Linked || o.Others != nil, Since: o.Since, Identity: o.Identity, Owners: o.Owners, Files: o.Files, Twice: src.twice, Holes: o.Tape})}
+	s := &scan{path: path, top: tree.File{Dev: src.top.Dev, Ino: src.top.Ino}, o: o, progress: p, tree: tree.New(src.top, tree.Options{KeepLinked: o.Linked || o.Others != nil, Since: o.Since, Identity: o.Identity, Owners: o.Owners, Files: o.Files, Twice: src.twice, Holes: o.Tape, HolesOn: o.TapeOn})}
 	s.ready.L = &s.mu
 	res = &Result{Path: path, Tree: s.tree, File: s.top, Tape: o.Tape}
-	p.count(src.top)
+	// A file that a filter leaves out is not counted.
+	if !src.top.Out {
+		p.count(src.top)
+	}
 	done = true
 	switch {
 	case !src.top.Folder:

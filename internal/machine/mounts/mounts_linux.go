@@ -278,6 +278,22 @@ func ArchiveBelow(path string) bool {
 	return err == nil && archiveBelow(table, real)
 }
 
+// Archives are the numbers of the GPFS filesystems mounted here, as stat gives them for
+// their files.
+func Archives() []uint64 {
+	table, err := Table("self")
+	if err != nil {
+		return nil
+	}
+	var list []uint64
+	for _, m := range table {
+		if m.Type == "gpfs" && !slices.Contains(list, m.FS) {
+			list = append(list, m.FS)
+		}
+	}
+	return list
+}
+
 // archiveBelow is ArchiveBelow for a table, which calls GPFS by its old name.
 func archiveBelow(table []Mount, path string) bool {
 	return slices.ContainsFunc(table, func(m Mount) bool { return m.Type == "gpfs" && m.Point != path && within(m.Point, path) })

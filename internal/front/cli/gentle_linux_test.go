@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"os"
 	"strings"
 	"testing"
 
+	"github.com/kanggu12/du-xt/internal/machine/files"
 	"github.com/kanggu12/du-xt/internal/machine/host"
 )
 
@@ -11,12 +13,38 @@ import (
 func onGPFS(t *testing.T) *int {
 	stepped := new(int)
 	archive, stepBack = func(string) bool { return true }, func() { *stepped++ }
-	t.Cleanup(func() { archive, archiveBelow, stepBack = realArchive, realArchiveBelow, realStepBack })
+	t.Cleanup(func() {
+		archive, archiveBelow, archives, stepBack = realArchive, realArchiveBelow, realArchives, realStepBack
+	})
 	return stepped
 }
 
 // The ones that the program has, put back after a test.
-var realArchive, realArchiveBelow, realStepBack = archive, archiveBelow, stepBack
+var realArchive, realArchiveBelow, realArchives, realStepBack = archive, archiveBelow, archives, stepBack
+
+// TestTapeByItselfIsForGPFSAlone has GPFS below the folder given, on another filesystem than
+// the sparse files: they are not on tape, unless --tape asks for them.
+func TestTapeByItselfIsForGPFSAlone(t *testing.T) {
+	dir := archived(t)
+	onGPFS(t)
+	archive, archiveBelow = func(string) bool { return false }, func(string) bool { return true }
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	here := files.Device(info)
+	for _, c := range []struct {
+		on   []uint64
+		args string
+		want int64
+	}{{[]uint64{here + 1}, "", 0}, {[]uint64{here + 1}, "--tape", 3<<29 + 1<<28 + 10<<20}, {[]uint64{here}, "", 3<<29 + 1<<28 + 10<<20}, {nil, "", 3<<29 + 1<<28 + 10<<20}} {
+		archives = func() []uint64 { return c.on }
+		_, out, errOut := call(t, dir, 0, append(strings.Fields(c.args), "--json", "-s", ".")...)
+		if got := least(folders(t, out)["."], "tape"); got != c.want {
+			t.Errorf("%v %q: %v, want %v (%s)", c.on, c.args, got, c.want, errOut)
+		}
+	}
+}
 
 // TestGPFSBelowCountsAsWell has GPFS mounted below the folder given: a scan that goes on to
 // other filesystems is as one of GPFS, and one that stays on one is not. A folder after it

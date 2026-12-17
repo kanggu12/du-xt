@@ -24,3 +24,6 @@ func Archive(string) bool { return false }
 
 // ArchiveBelow is never so here.
 func ArchiveBelow(string) bool { return false }
+
+// Archives are the GPFS filesystems mounted here. There are none.
+func Archives() []uint64 { return nil }

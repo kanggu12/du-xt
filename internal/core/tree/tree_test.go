@@ -511,6 +511,60 @@ func TestTheFilesRightInAFolderHaveTheirHoles(t *testing.T) {
 	}
 }
 
+// TestALinkedFileBelowIsNoFileOfTheFolder has a file with its two names in two subfolders:
+// its holes are in each of them and once in the folder, and in none of its own files.
+func TestALinkedFileBelowIsNoFileOfTheFolder(t *testing.T) {
+	tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 4096}, Options{Holes: true, Files: true})
+	c := tr.Contents()
+	c.Add(Entry{Name: []byte("a"), Folder: true, Disk: 4096}, true)
+	c.Add(Entry{Name: []byte("b"), Folder: true, Disk: 4096}, true)
+	first, _ := tr.Fill(Top, &c)
+	for i, name := range []string{"x", "y"} {
+		c.Reset()
+		c.Add(Entry{Name: []byte(name), Dev: 1, Ino: 9, Links: 2, Disk: 0, Length: 500}, false)
+		tr.Fill(first+ID(i), &c)
+	}
+	tr.Finish(ledger.Interrupted)
+	for name, got := range map[string]ledger.Bytes{"files of top": tr.Files(Top).Holes, "top": tr.Sizes(Top).Holes, "a": tr.Sizes(first).Holes, "b": tr.Sizes(first + 1).Holes, "files of a": tr.Files(first).Holes} {
+		want := ledger.Exactly(500)
+		if name == "files of top" {
+			want = ledger.Exactly(0)
+		}
+		if got != want {
+			t.Errorf("%s: %v, want %v", name, got, want)
+		}
+	}
+}
+
+// TestHolesAreCountedOnTheFilesystemsAsked counts the holes of the files on one filesystem,
+// with one name or two, and not those of another one, nor of a file whose space is not known.
+func TestHolesAreCountedOnTheFilesystemsAsked(t *testing.T) {
+	tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 4096}, Options{Holes: true, HolesOn: []uint64{7}})
+	c := tr.Contents()
+	c.Add(Entry{Name: []byte("stub"), Dev: 7, Ino: 1, Links: 1, Disk: 0, Length: 1000}, false)
+	c.Add(Entry{Name: []byte("sparse"), Dev: 8, Ino: 2, Links: 1, Disk: 0, Length: 1000}, false)
+	c.Add(Entry{Name: []byte("one"), Dev: 7, Ino: 3, Links: 2, Disk: 0, Length: 300}, false)
+	c.Add(Entry{Name: []byte("two"), Dev: 7, Ino: 3, Links: 2, Disk: 0, Length: 300}, false)
+	c.Add(Entry{Name: []byte("other"), Dev: 8, Ino: 4, Links: 2, Disk: 0, Length: 500}, false)
+	c.Add(Entry{Name: []byte("again"), Dev: 8, Ino: 4, Links: 2, Disk: 0, Length: 500}, false)
+	tr.Fill(Top, &c)
+	tr.Finish(ledger.Interrupted)
+	if got := tr.Sizes(Top).Holes; got != ledger.Exactly(1000+300) {
+		t.Errorf("%v", got)
+	}
+	odd := New(Entry{Name: []byte("top"), Folder: true, Disk: 4096}, Options{Holes: true})
+	c = odd.Contents()
+	c.Add(Entry{Name: []byte("stub"), Links: 1, Disk: 0, Length: 1000}, false)
+	c.Add(Entry{Name: []byte("odd"), Links: 1, Disk: -1, Length: 5000}, false)
+	c.Add(Entry{Name: []byte("odd2"), Dev: 1, Ino: 5, Links: 2, Disk: -1, Length: 7000}, false)
+	c.Add(Entry{Name: []byte("odd3"), Dev: 1, Ino: 5, Links: 2, Disk: -1, Length: 7000}, false)
+	odd.Fill(Top, &c)
+	odd.Finish(ledger.Interrupted)
+	if got := odd.Sizes(Top).Holes; got != ledger.AtLeast(1000, ledger.Impossible) {
+		t.Errorf("not known: %v", got)
+	}
+}
+
 func TestAKeptFileMeasuresAsItself(t *testing.T) {
 	tr := New(Entry{Name: []byte("top"), Folder: true, Disk: 1}, Options{KeepLinked: true})
 	var c Contents
