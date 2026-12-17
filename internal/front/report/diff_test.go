@@ -295,6 +295,19 @@ func TestDiffNamesAMoveThatARowDoesNotEndAt(t *testing.T) {
 	}
 }
 
+// TestDiffSaysWhyANewerScanWasPassedOver has a newer saved scan that was stopped, or damaged.
+func TestDiffSaysWhyANewerScanWasPassedOver(t *testing.T) {
+	c := compared()
+	c.Passed = time.Date(2026, 12, 15, 8, 0, 0, 0, time.Local)
+	if got := diffTable(c, 0); !strings.Contains(got, "The scan of 2026-12-15 08:00 was stopped before its end") {
+		t.Errorf("%s", got)
+	}
+	c.PassedDamaged = true
+	if got := diffTable(c, 0); !strings.Contains(got, "The scan of 2026-12-15 08:00 cannot be read to its end") {
+		t.Errorf("%s", got)
+	}
+}
+
 func TestDiffTableDoesNotHideWhatWasDeleted(t *testing.T) {
 	c := compared()
 	made, gone := snap.Change{Path: []byte("daily/new"), After: disk(1000), Is: true}, snap.Change{Path: []byte("daily/old"), Before: disk(900), Was: true}

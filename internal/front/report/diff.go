@@ -32,8 +32,10 @@ type Compared struct {
 	AfterNow      bool
 	Now           time.Time
 	// Passed is when a newer saved scan was made that was passed over because
-	// it was stopped before its end, or the zero time.
-	Passed time.Time
+	// it was stopped before its end, or the zero time. PassedDamaged is set when
+	// it could not be read instead.
+	Passed        time.Time
+	PassedDamaged bool
 	// Changes are the folders that differ, sorted as snap.Compare sorts them.
 	Changes []snap.Change
 }
@@ -110,8 +112,12 @@ func (t DiffTable) notes(c *Compared) {
 	if c.Before.Top != c.After.Top {
 		fmt.Fprintln(t.W, i18n.T("diff.tops", visible.Text(c.Before.Top), visible.Text(c.After.Top)))
 	}
-	if !c.Passed.IsZero() {
-		fmt.Fprintln(t.W, i18n.T("diff.passed", c.Passed.Local().Format("2006-01-02 15:04")))
+	switch at := c.Passed.Local().Format("2006-01-02 15:04"); {
+	case c.Passed.IsZero():
+	case c.PassedDamaged:
+		fmt.Fprintln(t.W, i18n.T("diff.passed-damaged", at))
+	default:
+		fmt.Fprintln(t.W, i18n.T("diff.passed", at))
 	}
 	if !c.Before.Options.Equal(c.After.Options) {
 		fmt.Fprintln(t.W, i18n.T("diff.options", options(c.Before.Options, c.After.Options), options(c.After.Options, c.Before.Options)))

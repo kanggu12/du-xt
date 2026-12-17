@@ -285,8 +285,8 @@ is refused before anything is shown.
 - The scan for `diff` counts what the saved one did: with its `-x` and `--exclude`, unless the command line gives any of
   them. A pattern with a slash leaves out the same files, also when the folder is given by another path this time. When
   the two scans counted differently, a line under the table says so.
-- `diff` takes the newest saved scan that ran to its end. One that was stopped, with Ctrl-C or `--time-limit`, is passed
-  over, with a line under the table that says so, unless there is no other.
+- `diff` takes the newest saved scan that ran to its end. One that was stopped, with Ctrl-C or `--time-limit`, or that
+  cannot be read to its end, is passed over, with a line under the table that says so, unless there is no other.
 - A folder that was moved or renamed is shown where it is now, with where it was. What is in it moved along, and is
   listed only where it changed as well. duxt knows it by its inode number and the time it was made, so it finds moves on
   filesystems that record that time, as ext4, XFS, Btrfs and tmpfs do. On others a moved folder is gone from one place

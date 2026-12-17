@@ -531,6 +531,23 @@ func TestAStoppedScanDoesNotHideAWholeOne(t *testing.T) {
 			t.Errorf("%v back: passed over %+v", c.back, passed)
 		}
 	}
+	// One that ended and was damaged later, past its top, is passed over as well, and said
+	// to be damaged.
+	save(day/2, 0)
+	if saved, err = s.List("/data"); err != nil || len(saved) != 6 {
+		t.Fatalf("%+v, %v", saved, err)
+	}
+	last := saved[5].Path
+	info, err := os.Stat(last)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(last, info.Size()-8); err != nil {
+		t.Fatal(err)
+	}
+	if got, passed, ok := Choose(saved, now); !ok || got != saved[2] || passed.Path != last || !passed.Damaged {
+		t.Errorf("took %+v, passed over %+v", got, passed)
+	}
 }
 
 // TestAFolderNotReadSaysNothingOfWhatIsInIt compares scans in which one or the

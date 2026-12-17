@@ -25,6 +25,9 @@ type Store struct{ Dir string }
 type Saved struct {
 	Path string
 	At   time.Time
+	// Damaged is set by Choose on one that it passed over because it could not be read to
+	// its end. The others it passes over were stopped.
+	Damaged bool
 }
 
 // stamp is the form of the time in a file's name: in UTC, so that the names sort
@@ -376,7 +379,7 @@ func (s Store) List(top string) ([]Saved, error) {
 		if err != nil || !strings.HasSuffix(n.Name(), ext) {
 			continue
 		}
-		saved = append(saved, Saved{filepath.Join(s.folder(top), n.Name()), at})
+		saved = append(saved, Saved{Path: filepath.Join(s.folder(top), n.Name()), At: at})
 	}
 	slices.SortFunc(saved, func(a, b Saved) int { return a.At.Compare(b.At) })
 	return saved, nil
@@ -395,33 +398,42 @@ func Choose(saved []Saved, at time.Time) (found, passed Saved, ok bool) {
 		if saved[i].At.After(at) {
 			continue
 		}
+		whole, damaged := ended(saved[i].Path)
 		if !ok {
 			// The answer if every older one was stopped as well.
 			found, ok = saved[i], true
+			found.Damaged = damaged
 		}
-		if ended(saved[i].Path) {
-			if found != saved[i] {
+		if whole {
+			if found.Path != saved[i].Path {
 				passed = found
 			}
 			return saved[i], passed, true
 		}
 	}
+	found.Damaged = false
 	return found, Saved{}, ok
 }
 
-// ended reports whether the scan in a file ran to its end. The top folder is the
-// first in the file, and has the reasons of everything in it. A file that cannot
-// be read was not a scan that ended.
-func ended(name string) bool {
+// ended reports whether the scan in a file ran to its end, and damaged whether it cannot be
+// read to its end: that was not a scan that ended either. The top folder is the first in the
+// file, and has the reasons of everything in it.
+func ended(name string) (whole, damaged bool) {
 	f, err := os.Open(name)
 	if err != nil {
-		return false
+		return false, true
 	}
 	defer f.Close()
 	r, err := Open(f)
 	if err != nil {
-		return false
+		return false, true
 	}
 	top, ok := r.Next()
-	return ok && top.Disk.Why()&ledger.Interrupted == 0
+	// The rest is read as well: a file that was damaged later has no scan to compare with.
+	for more := ok; more; _, more = r.Next() {
+	}
+	if !ok || r.Err() != nil {
+		return false, true
+	}
+	return top.Disk.Why()&ledger.Interrupted == 0, false
 }

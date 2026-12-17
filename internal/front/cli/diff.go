@@ -152,7 +152,7 @@ func (o *diffOptions) compare(ctx context.Context, s streams, f *pflag.FlagSet, 
 	if h := before.Header(); o.from != "" && !named {
 		top, paths[0] = h.Top, h.Top
 	}
-	cmp = &report.Compared{Path: paths[0], Before: before.Header(), Passed: passed.At, Now: now}
+	cmp = &report.Compared{Path: paths[0], Before: before.Header(), Passed: passed.At, PassedDamaged: passed.Damaged, Now: now}
 	// The later scan: the file given, or the folder now.
 	var after snap.Source
 	if o.to != "" {
