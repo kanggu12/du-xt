@@ -95,7 +95,7 @@ func TestTapeTellsWhereTheFilesAre(t *testing.T) {
 	DUXT := "DUXT_EE_TASKS_CMD"
 	t.Setenv(DUXT, "exit 3")
 	// What was asked is not all known.
-	if code, out, _ = call(t, dir, 100, "tape", "--tasks", "."); code != 1 || !strings.Contains(out, "The eeadm tasks are not known: exit status 3") {
+	if code, out, _ = call(t, dir, 100, "tape", "--tasks", "."); code != 1 || !strings.Contains(out, "The eeadm tasks are not known: exit status 3.\n") {
 		t.Errorf("%d %s", code, out)
 	}
 	t.Setenv(DUXT, "sleep 30")

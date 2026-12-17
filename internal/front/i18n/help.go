@@ -58,9 +58,9 @@ options, or into a file or a program, it writes lines as du does.`,
 	"help.jobs":        "read `n` folders at once (default %d)",
 	"help.time-limit":  "stop after this `time`, like 30s or 5m, and show what was measured",
 	"help.errors":      "list everything that could not be read",
-	"help.gentle":      "lowest CPU priority and idle I/O class, and as many readers as idle CPUs, up to 8 (on by itself on GPFS)",
+	"help.gentle":      "go easy on a shared filesystem: lowest priority, fewer readers (on by itself on GPFS)",
 	"help.no-gentle":   "read at full speed on GPFS as well",
-	"help.tape":        "show the length that has no space on the disk: on GPFS what is on tape only, elsewhere the holes of sparse files (on by itself on GPFS)",
+	"help.tape":        "show what is on tape only, or off GPFS the holes of sparse files (on by itself on GPFS)",
 	"help.no-tape":     "leave out what is on tape only on GPFS as well",
 	"help.older-than":  "count only the files not read or written since this `time`, like 90d or 2026-01-01; 90 alone is days",
 
@@ -140,6 +140,7 @@ could not be read and the rest is within the limit.`,
 	"help.tape.long": `Show what of a folder is on tape, on IBM Storage Scale (GPFS) with IBM
 Storage Archive. For each entry right in the folder: its space on the disk, its
 length, and what of that length has no space on the disk, which is on tape only.
+On another filesystem that is the holes of sparse files.
 
 With mmlsattr, a few files of each entry are asked about: M is on tape only, P
 on the disk and on tape, R on the disk only. The space of P files can be given
@@ -308,9 +309,9 @@ var helpKo = map[string]string{
 	"help.jobs":        "폴더를 한 번에 `n`개씩 읽기(기본값 %d)",
 	"help.time-limit":  "이 시간(`time`)이 지나면 멈추고 잰 데까지 보기. 예: 30s, 5m",
 	"help.errors":      "읽지 못한 것 모두 보기",
-	"help.gentle":      "CPU 우선순위를 가장 낮게, 디스크 I/O는 idle 클래스로, 노는 CPU 수만큼 최대 8개씩 읽기(GPFS에서는 저절로 켜짐)",
+	"help.gentle":      "공유 파일시스템에 덜 부담 주기: 가장 낮은 우선순위, 적은 읽기 수(GPFS에서는 저절로 켜짐)",
 	"help.no-gentle":   "GPFS에서도 제 속도로 읽기",
-	"help.tape":        "디스크에 공간이 없는 길이 보기. GPFS에서는 테이프에만 있는 양, 다른 곳에서는 희소 파일의 빈 곳(GPFS에서는 저절로 켜짐)",
+	"help.tape":        "테이프에만 있는 양 보기, GPFS가 아니면 희소 파일의 빈 곳(GPFS에서는 저절로 켜짐)",
 	"help.no-tape":     "GPFS에서도 테이프에만 있는 양을 보이지 않기",
 	"help.older-than":  "최근 이 기간(`time`) 동안, 또는 이 날짜 이후로 읽거나 쓰지 않은 파일만 세기. 예: 90d, 2026-01-01, 숫자만 쓰면 날 수",
 
@@ -385,11 +386,11 @@ duxt save로 저장한 것 가운데 끝까지 잰 마지막 저장본을 쓰고
 	"help.tape.short": "Storage Archive를 쓰는 GPFS에서 폴더 가운데 테이프에 있는 양 보기",
 	"help.tape.long": `IBM Storage Archive를 쓰는 IBM Storage Scale(GPFS)에서 폴더 가운데 테이프에 있는
 양을 봅니다. 폴더 바로 안의 항목마다 디스크 공간, 길이, 그 길이 가운데 디스크에 공간이
-없어 테이프에만 있는 양을 보입니다.
+없어 테이프에만 있는 양을 보입니다. 다른 파일시스템에서는 희소 파일의 빈 곳입니다.
 
 mmlsattr 명령이 있으면 항목마다 파일 몇 개를 물어봅니다. M은 테이프에만, P는 디스크와
 테이프 둘 다에, R은 디스크에만 있습니다. P 파일의 디스크 공간은 복사 없이 돌려받을 수
-있습니다. --punch는 그 일을 mmapplypolicy로 하는 스크립트를 씁니다. 스크립트는 root가
+있습니다. --punch는 그 일을 mmapplypolicy 명령으로 하는 스크립트를 씁니다. 스크립트는 root가
 Storage Archive 노드에서 실행하며, duxt는 실행하지 않습니다.`,
 	"help.tape.example": `  duxt tape /gpfs/archive
   duxt tape --resident --sample 50 /gpfs/archive
@@ -397,8 +398,8 @@ Storage Archive 노드에서 실행하며, duxt는 실행하지 않습니다.`,
   duxt tape --punch stub.sh --pool pool1@lib1 --older-than 90d /gpfs/archive`,
 	"help.tape.sample":    "항목마다 파일을 최대 `n`개 물어보기(기본값 %d)",
 	"help.tape.resident":  "디스크에만 있는 파일이 있는 항목만 보기",
-	"help.tape.tasks":     "실행 중인 Storage Archive 작업을 eeadm task list로 보기",
-	"help.tape.tasks-cmd": "eeadm task list를 출력하는 명령(`command`), ssh를 거치는 것 등(기본값 $DUXT_EE_TASKS_CMD, 없으면 eeadm)",
+	"help.tape.tasks":     "실행 중인 Storage Archive 작업을 eeadm task list 명령으로 보기",
+	"help.tape.tasks-cmd": "eeadm task list와 같은 것을 출력하는 명령(`command`), ssh를 거치는 것 등(기본값 $DUXT_EE_TASKS_CMD, 없으면 eeadm)",
 	"help.tape.punch":     "P 파일의 디스크 공간을 돌려받는 스크립트를 새 파일(`file`)로 쓰기",
 	"help.tape.pool":      "스크립트의 테이프 풀(`pools`), pool@library, 여럿이면 쉼표로",
 

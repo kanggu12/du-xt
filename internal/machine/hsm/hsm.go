@@ -179,7 +179,7 @@ func States(ctx context.Context, mmlsattr string, files []string) (states map[st
 //	...
 //	Windows attributes:   ARCHIVE OFFLINE
 //
-// Versions of Storage Scale before 5.1 call the last line Misc attributes. The states are told
+// Other versions of Storage Scale call the last line Misc attributes. The states are told
 // by words that IBM Storage Archive puts there: PREMIGRATED for a file on both, and MIGRATED or
 // OFFLINE for one on tape alone, which version 1.3.4.2 writes as OFFLINE.
 func parse(r io.Reader) map[string]State {

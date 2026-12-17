@@ -214,9 +214,9 @@ nodes, and only when ON TAPE is shown, so the nodes stay 64 bytes.
 those of the folders in it, as many as `--sample` asks for. It leaves out links, names with a line break, and what the
 scan leaves out. The names go to one run of `mmlsattr` up to a thousand at a time, in a session of its own, so that a
 run that is stopped stops what it started as well. In its answer each file has a block that starts with `file name:`,
-and the line `Windows attributes:`, called `Misc attributes:` before Storage Scale 5.1, has the words that Storage
-Archive sets: `PREMIGRATED`, and `MIGRATED`, or `OFFLINE` as Storage Archive 1.3.4.2 writes it. `eeadm task list` has a
-line of heads and then a task on each line, its number first, with `running` for one that runs.
+and the line `Windows attributes:`, called `Misc attributes:` in other versions of Storage Scale, has the words that
+Storage Archive sets: `PREMIGRATED`, and `MIGRATED`, or `OFFLINE` as Storage Archive 1.3.4.2 writes it. `eeadm task
+list` has a line of heads and then a task on each line, its number first, with `running` for one that runs.
 
 The script of `--punch` has a policy with the rules of IBM's guide to the policies of Storage Scale: a file is
 premigrated when its `MISC_ATTRIBUTES` have `M` and not `V`, and migrated with `V`. Its `MIGRATE` rule takes the
@@ -426,6 +426,11 @@ The screen is drawn in each of its states at widths from 40 to 160 cells and hei
 and both themes. Each frame has to be exactly the screen's size, with the rule under the header whole, a ┬ over the line
 between the panes, and nothing at the right edge; the bars of the table and of the growth each have one scale. The
 same screen also runs on a real folder.
+
+There is no GPFS in the tests. A stub of Storage Archive is a sparse file, which has a length and no blocks, as a stub
+has. `mmlsattr` and `eeadm task list` are scripts in their place that answer in the form IBM documents, from a list of
+the states of the files, and others that end with an error, hang, or leave a program behind that holds their output. The detection of GPFS reads a mount table written for the test. The policy that `--punch` writes is
+compared with the rules of IBM's guide line by line, and is not run.
 
 Cases with a mount run in a mount namespace of their own. The case with a closed folder runs as a user without root's
 rights. With `COMPARE_ALL=1`, as in CI, a case that cannot run is a failure.

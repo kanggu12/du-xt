@@ -85,7 +85,7 @@ With Go, `go install github.com/kanggu12/du-xt/cmd/duxt@latest` builds duxt from
 - **What changed, to the byte.** `duxt save` and `duxt diff` compare two scans, with the folders made, deleted or moved.
 - **GPFS with tape.** On IBM Storage Scale with Storage Archive the table has what is on tape only, `duxt tape` tells
   which files of each folder are on the disk, on tape or both, and writes the policy that gives back the space of those
-  on both. A scan there runs at the lowest priority with at most 8 readers.
+  on both. A scan there runs at the lowest priority, with at most 8 readers unless `-j` sets how many.
 - **For scripts.** du's lines and options, JSON, CSV and Prometheus, and exit codes that tell "over the limit" from
   "could not measure".
 - **Light.** One program of 8 MB. Measuring changes nothing, and it opens no connection.
