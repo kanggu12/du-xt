@@ -106,10 +106,13 @@ func newTape(s streams) *cobra.Command {
 		defer cancel()
 		// Set when mmlsattr or eeadm did not tell all that was asked.
 		incomplete := false
+		// Whether a folder is on GPFS is asked before it is read, while there is time left.
+		archive := map[string]bool{}
+		for _, path := range paths {
+			archive[path], _ = inTime(ctx, func() bool { return o.onTape(path) })
+		}
 		err = o.each(ctx, paths, s, func(r *scan.Result) {
-			// It answered before the scan, and does not look at ctx.
-			archive, _ := inTime(ctx, func() bool { return o.onTape(r.Path) })
-			taped := &report.Taped{Result: r, Rows: entries(r), Mmlsattr: mmlsattr != "", Archive: archive}
+			taped := &report.Taped{Result: r, Rows: entries(r), Mmlsattr: mmlsattr != "", Archive: archive[r.Path]}
 			if mmlsattr != "" && sample > 0 {
 				taped.Sample = sample
 				taped.Complaint = states(ctx, mmlsattr, taped, sample, o.sampled(r.Path))
