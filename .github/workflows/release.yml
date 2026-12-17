@@ -31,9 +31,18 @@ jobs:
           # The newest patch of the Go release go.mod names: it carries the
           # standard library's security fixes.
           go-version: "1.26.x"
+          # The newest patch, not the one the runner keeps.
+          check-latest: true
           # Built from a clean module cache: one another workflow filled
           # does not reach what is published.
           cache: false
+      # The Go that builds is the one of go.mod's toolchain line, or a newer
+      # patch: an older one lacks the standard library's security fixes.
+      - name: Go is not older than go.mod's toolchain line
+        run: |
+          want=$(sed -n 's/^toolchain go//p' go.mod)
+          got=$(go env GOVERSION | sed 's/^go//')
+          printf '%s\n%s\n' "$want" "$got" | sort -V -C || { echo "go$got is older than go$want"; exit 1; }
       - name: release notes from CHANGELOG.md
         run: |
           # The section for this tag, up to the next "## " heading.

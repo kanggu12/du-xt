@@ -25,7 +25,7 @@ follow. `scripts/third-party-notices.sh` writes this file from what the binary i
 | `github.com/xo/terminfo` | v1.0.0 | MIT | https://pkg.go.dev/github.com/xo/terminfo |
 | `golang.org/x/sync` | v0.22.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/sync |
 | `golang.org/x/sys` | v0.50.0 | BSD-3-Clause | https://pkg.go.dev/golang.org/x/sys |
-| Go standard library | 1.26.0 | BSD-3-Clause | https://go.dev |
+| Go standard library | 1.26.12 | BSD-3-Clause | https://go.dev |
 | Martian Mono (the lettering of the logo and the figures) | 1.0 | OFL-1.1 | https://github.com/evilmartians/mono |
 
 ## charm.land/bubbletea/v2 v2.1.1

@@ -27,6 +27,8 @@ jobs:
           # The newest patch of the Go release go.mod names: it carries the
           # standard library's security fixes.
           go-version: "1.26.x"
+          # The newest patch, not the one the runner keeps.
+          check-latest: true
       # The cases with a mount run as an ordinary user in a user namespace,
       # which Ubuntu keeps from programs it has no profile for.
       - name: allow user namespaces
@@ -82,6 +84,8 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.26.x"
+          # The newest patch, not the one the runner keeps.
+          check-latest: true
       - name: third-party notices are current
         run: make notices && git diff --exit-code docs/THIRD_PARTY_NOTICES.md
       - name: the README's release badge and install command name the newest release
@@ -114,6 +118,15 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.26.x"
+          # The newest patch, not the one the runner keeps.
+          check-latest: true
+      # The Go that builds is the one of go.mod's toolchain line, or a newer
+      # patch: an older one lacks the standard library's security fixes.
+      - name: Go is not older than go.mod's toolchain line
+        run: |
+          want=$(sed -n 's/^toolchain go//p' go.mod)
+          got=$(go env GOVERSION | sed 's/^go//')
+          printf '%s\n%s\n' "$want" "$got" | sort -V -C || { echo "go$got is older than go$want"; exit 1; }
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.19.0

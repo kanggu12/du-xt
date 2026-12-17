@@ -43,9 +43,11 @@ kind() {
   fi
 }
 
-# The Go release go.mod asks for, not the one this machine has: the file must
-# read the same wherever it is generated.
-gover=$(awk '$1 == "go" { print $2 }' go.mod)
+# The Go that the releases are built with, from go.mod's toolchain line, not the
+# one this machine has: the file must read the same wherever it is generated. The
+# build checks that its Go is not older.
+gover=$(awk '$1 == "toolchain" { sub(/^go/, "", $2); print $2 }' go.mod)
+gover=${gover:-$(awk '$1 == "go" { print $2 }' go.mod)}
 # The lettering of the logo and the figures, with the font's license kept next to it.
 font_license=docs/assets/MartianMono-OFL.txt
 
