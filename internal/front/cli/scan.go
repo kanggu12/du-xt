@@ -167,7 +167,12 @@ func (o *scanOptions) following(path string) scan.Options {
 	// On by itself, it is for GPFS alone, and the sparse files of the other filesystems that
 	// the scan goes through are not on tape. --tape asks for them as well.
 	if opts.Tape && !o.tape.set {
-		opts.TapeOn = archives()
+		// Without the table of mounts GPFS is the folder's own filesystem, as statfs said.
+		if opts.TapeOn = archives(); len(opts.TapeOn) == 0 {
+			if info, err := os.Stat(path); err == nil {
+				opts.TapeOn = []uint64{files.Device(info)}
+			}
+		}
 	}
 	// A filesystem that many computers share answers all of them. The program steps back
 	// for good, and the folders after this one are read with as few readers.
