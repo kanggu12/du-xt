@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -218,6 +219,11 @@ func TestTheTimeLimitHoldsForMmlsattr(t *testing.T) {
 	if code != 1 || !strings.Contains(out, "The eeadm tasks are not known: eeadm task list was stopped before it answered.") {
 		t.Errorf("%d: %s", code, out)
 	}
+	for wait := time.Now(); sleeping("33.25"); time.Sleep(20 * time.Millisecond) {
+		if time.Since(wait) > 2*time.Second {
+			t.Fatal("sleep 33.25 still runs")
+		}
+	}
 }
 
 // TestTapeWithoutMmlsattr shows the space alone, and refuses what needs mmlsattr.
@@ -265,6 +271,21 @@ func TestThePunchScriptGoesIntoANewFile(t *testing.T) {
 	}
 	if _, err := os.Stat(stopped); err != nil {
 		t.Error(err)
+	}
+	// Ctrl-C stops all of it, and it says so.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var o, e bytes.Buffer
+	args := []string{"tape", "--punch", script + "4", "--pool", "p", filepath.Join(dir, "old")}
+	root := newRoot(streams{out: &o, err: &e}, args)
+	root.SetArgs(args)
+	root.SetOut(&o)
+	root.SetErr(&e)
+	if err := root.ExecuteContext(ctx); err == nil || !strings.Contains(e.String(), "stopped, so "+script+"4 was not written.") {
+		t.Errorf("%v %s", err, e.String())
+	}
+	if _, err := os.Stat(script + "4"); err == nil {
+		t.Error("a script was written after Ctrl-C")
 	}
 	if text, _ := os.ReadFile(script); string(text) != "mine" {
 		t.Errorf("%q", text)

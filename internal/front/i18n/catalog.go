@@ -315,6 +315,7 @@ var en = map[string]string{
 	"tape.tasks-error": "The eeadm tasks are not known: %s.",
 	"tape.punched":     "wrote %s for the pools %s, for root to run on a node of IBM Storage Archive.",
 	"tape.punched.one": "wrote %s for the pool %s, for root to run on a node of IBM Storage Archive.",
+	"tape.unpunched":   "stopped, so %s was not written.",
 
 	// duxt check.
 	"check.over":         "%s: %s, over the limit of %s",
@@ -627,6 +628,7 @@ var ko = map[string]string{
 	"tape.tasks-none":  "실행 중인 eeadm 작업이 없습니다.",
 	"tape.tasks-error": "eeadm 작업을 알 수 없습니다: %s.",
 	"tape.punched":     "%s 작성함, 풀 %s. root가 IBM Storage Archive 노드에서 실행하는 스크립트입니다.",
+	"tape.unpunched":   "멈췄으므로 %s 파일은 쓰지 않았습니다.",
 
 	"check.over":         "%s: %s, 한도 %s 초과",
 	"check.within":       "%s: %s, 한도 %s 이내",

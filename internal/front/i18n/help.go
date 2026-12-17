@@ -154,7 +154,7 @@ for root to run on a node of Storage Archive. duxt does not run it.`,
 	"help.tape.sample":    "ask about up to `n` files of each entry (default %d)",
 	"help.tape.resident":  "show only the entries with files on the disk only",
 	"help.tape.tasks":     "show the tasks of Storage Archive that run, from eeadm task list",
-	"help.tape.tasks-cmd": "the `command` that prints eeadm task list, as over ssh (default $DUXT_EE_TASKS_CMD, else eeadm)",
+	"help.tape.tasks-cmd": "the `command` that prints eeadm task list, such as one through ssh (default $DUXT_EE_TASKS_CMD, else eeadm)",
 	"help.tape.punch":     "write a script into a new `file` that gives back the disk space of the P files",
 	"help.tape.pool":      "the tape `pools` of the script, as pool@library, with commas between several",
 
@@ -310,11 +310,11 @@ var helpKo = map[string]string{
 	"help.jobs":        "폴더를 한 번에 `n`개씩 읽기(기본값 %d)",
 	"help.time-limit":  "이 시간(`time`)이 지나면 멈추고 잰 데까지 보기. 예: 30s, 5m",
 	"help.errors":      "읽지 못한 것 모두 보기",
-	"help.gentle":      "공유 파일시스템에 부담을 덜 주기: 가장 낮은 우선순위로, 더 적게 동시에 읽기(GPFS에서는 저절로 켜짐)",
+	"help.gentle":      "공유 파일시스템에 부담을 덜 주기: 가장 낮은 우선순위로, 동시에 읽는 수를 줄여서(GPFS에서는 저절로 켜짐)",
 	"help.no-gentle":   "GPFS에서도 제 속도로 읽기",
 	"help.tape":        "테이프에만 있는 양 보기, GPFS가 아니면 희소 파일의 빈 곳(GPFS에서는 저절로 켜짐)",
 	"help.no-tape":     "GPFS에서도 테이프에만 있는 양을 보이지 않기",
-	"help.older-than":  "이 기간(`time`) 동안 읽거나 쓰지 않은 파일만 세기. 예: 90d, 90(날 수), 2026-01-01",
+	"help.older-than":  "이 시점(`time`) 뒤로 읽거나 쓰지 않은 파일만 세기. 예: 90d, 90(날 수), 2026-01-01",
 
 	"help.now.short": "폴더를 읽지 않고 지금 디스크를 채우는 것 보기",
 	"help.now.long": `폴더를 읽지 않고 지금 디스크를 채우는 것을 보여 줍니다.
@@ -383,7 +383,7 @@ duxt save로 저장한 것 가운데 끝까지 잰 마지막 저장본을 쓰고
   duxt check --min-tape=80 /gpfs/archive`,
 	"help.check.max":      "한도 크기(`size`). 예: 500G, 1.5T",
 	"help.check.apparent": "디스크 공간 대신 파일 길이 비교",
-	"help.check.min-tape": "길이 가운데 테이프에만 있어야 하는 최소 비율(`percent`). 예: 80. GPFS가 아니면 희소 파일의 빈 곳",
+	"help.check.min-tape": "길이 가운데 테이프에만 있어야 하는 최소 비율(`percent`), 예: 80(GPFS가 아니면 희소 파일의 빈 곳)",
 
 	"help.tape.short": "Storage Archive를 쓰는 GPFS에서 폴더 가운데 테이프에 있는 양 보기",
 	"help.tape.long": `IBM Storage Archive를 쓰는 IBM Storage Scale(GPFS)에서 폴더 가운데 테이프에 있는

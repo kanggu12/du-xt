@@ -204,9 +204,8 @@ func Of(part, whole int64) float64 {
 
 // Share writes a share in percent: whole, or with one or two decimals where that takes for it
 // to read as neither none nor all where it is neither, and not as the other side of least, as
-// 79.7 below 80 and 99.97 of nearly all. Past two decimals it is cut toward its side of least,
-// and one that is still none or all is written as below 0.01 or above 99.99. A least of 0 has no
-// side.
+// 79.7 below 80 and 99.97 of nearly all. Past two decimals one below 0.01 or above 99.99 is
+// written so, and any other is cut toward its side of least. A least of 0 has no side.
 func Share(share, least float64) string {
 	for decimals := range 3 {
 		text := strconv.FormatFloat(share, 'f', decimals, 64)

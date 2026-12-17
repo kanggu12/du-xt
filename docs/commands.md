@@ -395,7 +395,7 @@ files below the folder to that pool, which leaves stubs. Storage Archive has to 
 a node of Storage Archive, and duxt does not run it. The file has to be new, and the folders that Storage Scale and
 Storage Archive keep for themselves, such as `.SpaceMan` and `.snapshots`, are left out. The policy is for all of the
 folder, so `--punch` takes no `--exclude`. It is written also when the scan reached `--time-limit` or could not read a
-part, and not when Ctrl-C stopped duxt.
+part, and not when Ctrl-C or a signal stopped duxt, which says so and ends with 1.
 
 duxt reads `mmlsattr` and `eeadm` as IBM documents their output, and it was tested with programs that write the same,
 not on a Storage Scale cluster.

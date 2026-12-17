@@ -141,11 +141,17 @@ func newTape(s streams) *cobra.Command {
 		if ferr := flush(); ferr != nil {
 			return ferr
 		}
-		// The policy does not depend on what the scan met, and the folder is there. Ctrl-C
-		// stops all of it, as when the options were wrong.
-		if punch != "" && c.Context().Err() == nil {
+		// The policy does not depend on what the scan met, and the folder is there. Ctrl-C,
+		// or a signal that ends duxt, stops all of it, as when the options were wrong.
+		switch {
+		case punch != "" && c.Context().Err() == nil:
 			if err := writePunch(s, punch, paths[0], pool, o.older); err != nil {
 				return err
+			}
+		case punch != "":
+			fmt.Fprintln(s.err, "duxt:", i18n.T("tape.unpunched", visible.Text(punch)))
+			if err == nil {
+				return exitError(exitIncomplete)
 			}
 		}
 		if err == nil && incomplete {
