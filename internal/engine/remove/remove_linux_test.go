@@ -594,6 +594,20 @@ func TestWhatAContainerHasMountedStays(t *testing.T) {
 	}
 }
 
+// TestAFileInAFolderThatGoesIsNotHeld gives a folder and a file in it: the file goes with the
+// folder, and nothing holds it then, this program neither.
+func TestAFileInAFolderThatGoesIsNotHeld(t *testing.T) {
+	tr := fstree.New(t)
+	tr.File("a/big", 1<<20)
+	p := look(t, tr, "a", "a/big")
+	if p.Items[1].In == "" || len(p.Items[0].Programs) != 0 {
+		t.Fatalf("%+v, %+v", p.Items[1], p.Items[0].Programs)
+	}
+	if r := p.Delete(t.Context(), &Progress{}); !r.Whole() || len(r.Held) != 0 || r.Disk < 1<<20 {
+		t.Errorf("%+v", r)
+	}
+}
+
 // TestAFolderWithASubvolumeStaysWhole has one of a Btrfs disk in the folder, which is mounted
 // nowhere. CI makes it and gives the folder that has the subvolume "in".
 func TestAFolderWithASubvolumeStaysWhole(t *testing.T) {

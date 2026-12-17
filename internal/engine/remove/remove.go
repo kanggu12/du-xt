@@ -175,6 +175,9 @@ func Look(ctx context.Context, paths []string, o Options, p *scan.Progress) (*Pl
 		}
 		if over := within(it.place.Inside, going[it.place.FS]); over != "" {
 			it.In = at[mounts.Place{FS: it.place.FS, Inside: over}]
+			// It goes with that one. Held here, it would be in use by this program, and
+			// its space would come back only after the deletion.
+			it.close()
 			continue
 		}
 		if it.measure(ctx, table, apart, needed, o, p); ctx.Err() != nil {
@@ -575,6 +578,12 @@ func (p *Plan) Delete(ctx context.Context, now *Progress) *Result {
 	// list was read. A table that cannot be read now leaves all of them.
 	table, err := mounted()
 	apart := others()
+	// What stays is held no more: one in a folder that goes would keep its space.
+	for _, it := range p.Items {
+		if !it.Goes() {
+			it.close()
+		}
+	}
 	for _, it := range p.Going() {
 		if ctx.Err() != nil {
 			break

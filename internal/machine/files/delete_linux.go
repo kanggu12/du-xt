@@ -238,8 +238,9 @@ func (t *Target) Delete(ctx context.Context, w Watcher) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	// It is looked at again right below.
-	t.let()
+	// Until it is deleted no other file can have its number. Let go then, its space comes
+	// back.
+	defer t.let()
 	// For a folder this only finds out whether there is a statx: it is looked at once it
 	// is open.
 	err := d.r.probe(t.in, t.name, unix.AT_SYMLINK_NOFOLLOW)
