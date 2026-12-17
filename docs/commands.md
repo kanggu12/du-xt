@@ -334,6 +334,15 @@ the files not used in that time count.
 The exit code is 0 within the limit and 3 over it. If part of the folder could not be read, it is 3 when the rest is
 over the limit already, and 1 when it is not.
 
+`--min-tape=80` compares the share of the length that is on tape only, on GPFS with Storage Archive. It is 3 when less
+of it is, and 1 when part of the folder could not be read, which can be anywhere. With `--max` as well, both are told:
+
+```
+$ duxt check --min-tape=80 /gpfs/archive/2025 /gpfs/archive/2026
+/gpfs/archive/2025: 97% on tape only (41.2T), at least 80%
+/gpfs/archive/2026: 12% on tape only (2.1T), below 80%
+```
+
 For programs: [`--json`](formats.md#duxt-check).
 
 ## duxt delete
@@ -478,6 +487,6 @@ by half a second.
 | 0 | everything asked for was measured, or deleted |
 | 1 | part of it could not be measured, or the command failed, as with GNU du; for `duxt now`, a program could not be looked at or the kernel dropped events; for `duxt delete`, something is still there |
 | 2 | the command line is wrong; nothing was done |
-| 3 | `duxt check`: measured, and over the limit |
+| 3 | `duxt check`: measured, and over the limit, or with less on tape only than `--min-tape` |
 
 The output format does not change the code.

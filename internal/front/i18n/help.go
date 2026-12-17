@@ -127,11 +127,14 @@ a directory such as LDAP; an owner without a name is shown by its number.`,
 	"help.check.short": "Compare folders with a limit, for scripts",
 	"help.check.long": `Compare folders with a limit, for scripts.
 
-The exit code is 0 when every folder is within the limit, 3 when one is over it,
-and 1 when part of a folder could not be read and the rest is within the limit.`,
-	"help.check.example":  "  duxt check --max=500G /data || mail -s 'disk' admin < /dev/null",
+The exit code is 0 when every folder is within the limit, 3 when one is over it
+or has less on tape only than --min-tape asks for, and 1 when part of a folder
+could not be read and the rest is within the limit.`,
+	"help.check.example": `  duxt check --max=500G /data || mail -s 'disk' admin < /dev/null
+  duxt check --min-tape=80 /gpfs/archive`,
 	"help.check.max":      "the limit, a `size` like 500G or 1.5T",
 	"help.check.apparent": "compare the length of the files, not the space on disk",
+	"help.check.min-tape": "the least share of the length that is on tape only, a `percent` like 80, as on GPFS with Storage Archive",
 
 	"help.doctor.short": "Show what duxt can see of a folder, and how fast its filesystem answers",
 	"help.doctor.long": `Show what duxt can see of a folder: its filesystem and how full it is, whether
@@ -205,7 +208,8 @@ filesystem mounted in them are refused. Links are deleted and not followed.`,
 	"usage.to":            "--to needs --from",
 	"usage.to-folder":     "--to compares two saved scans and takes no folder",
 	"usage.for":           "--for is a second at least, like 5s",
-	"usage.max":           "check needs a limit: --max=SIZE",
+	"usage.max":           "check needs a limit: --max=SIZE or --min-tape=PERCENT",
+	"usage.percent":       "not a share: use a percent from 0 to 100, like 80",
 	"usage.size":          "not a size: use a number like 4096, 500M or 1.5T",
 	"usage.size-large":    "a size too large for a number",
 	"usage.depth":         "not a depth: use 0 or a number above",
@@ -339,11 +343,13 @@ duxt save로 저장한 것 가운데 끝까지 잰 마지막 저장본을 쓰고
 	"help.check.short": "스크립트에서 쓰도록 폴더를 한도와 비교",
 	"help.check.long": `스크립트에서 쓰도록 폴더를 한도와 비교합니다.
 
-종료 코드는 모두 한도 안이면 0, 하나라도 넘으면 3, 일부를 읽지 못했고 나머지가 한도
-안이면 1입니다.`,
-	"help.check.example":  "  duxt check --max=500G /data || mail -s 'disk' admin < /dev/null",
+종료 코드는 모두 한도 안이면 0, 하나라도 넘거나 테이프에만 있는 비율이 --min-tape보다
+적으면 3, 일부를 읽지 못했고 나머지가 한도 안이면 1입니다.`,
+	"help.check.example": `  duxt check --max=500G /data || mail -s 'disk' admin < /dev/null
+  duxt check --min-tape=80 /gpfs/archive`,
 	"help.check.max":      "한도 크기(`size`). 예: 500G, 1.5T",
 	"help.check.apparent": "디스크 공간 대신 파일 길이 비교",
+	"help.check.min-tape": "길이 가운데 테이프에만 있어야 하는 최소 비율(`percent`). 예: 80, Storage Archive를 쓰는 GPFS처럼",
 
 	"help.doctor.short": "폴더에서 duxt가 볼 수 있는 것과 파일시스템의 응답 속도 보기",
 	"help.doctor.long": `폴더에서 duxt가 볼 수 있는 것을 보여 줍니다. 파일시스템과 찬 정도, duxt grew에
@@ -414,7 +420,8 @@ du -x처럼 폴더가 있는 디스크만 봅니다. 남은 공간과 차는 속
 	"usage.to":            "--to는 --from과 함께 씁니다",
 	"usage.to-folder":     "--to는 저장본 둘을 비교하므로 폴더를 받지 않습니다",
 	"usage.for":           "--for는 1초 이상입니다. 예: 5s",
-	"usage.max":           "check에는 한도가 있어야 합니다: --max=크기",
+	"usage.max":           "check에는 한도가 있어야 합니다: --max=크기 또는 --min-tape=비율",
+	"usage.percent":       "비율로 읽을 수 없습니다. 0에서 100까지, 80처럼 적습니다",
 	"usage.size":          "크기로 읽을 수 없습니다. 4096, 500M, 1.5T처럼 적습니다",
 	"usage.size-large":    "숫자로 나타낼 수 있는 범위를 넘는 크기입니다",
 	"usage.depth":         "깊이로 읽을 수 없습니다. 0 이상의 수를 적습니다",

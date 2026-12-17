@@ -22,9 +22,14 @@ const schema = 1
 
 // Limit is what `duxt check` adds to the JSON.
 type Limit struct {
+	// Max is the limit of --max, -1 without one.
 	Max int64
 	// Over is nil when the part that was not read decides.
 	Over *bool
+	// MinTape is the share of --min-tape in percent, -1 without one. Below is whether
+	// less of the length is on tape only, nil when the part that was not read decides.
+	MinTape float64
+	Below   *bool
 }
 
 // JSON writes one folder as one object on one line. A disk can have millions of
@@ -33,8 +38,11 @@ func JSON(w io.Writer, r *scan.Result, c Choice, limit *Limit) {
 	fmt.Fprintf(w, `{"schema":%d,`, schema)
 	named(w, "top", r.Path)
 	fmt.Fprintf(w, `,"complete":%v`, Complete(r))
-	if limit != nil {
+	if limit != nil && limit.Max >= 0 {
 		fmt.Fprintf(w, `,"limit":%d,"over":%s`, limit.Max, value(limit.Over))
+	}
+	if limit != nil && limit.MinTape >= 0 {
+		fmt.Fprintf(w, `,"min_tape":%s,"below":%s`, strconv.FormatFloat(limit.MinTape, 'f', -1, 64), value(limit.Below))
 	}
 	io.WriteString(w, `,"folders":[`)
 	var line []byte

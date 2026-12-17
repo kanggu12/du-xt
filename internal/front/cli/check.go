@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -20,6 +23,7 @@ func newCheck(s streams) *cobra.Command {
 	var o scanOptions
 	var apparent, asJSON bool
 	var limit sizeValue
+	var minTape percentValue
 	c := &cobra.Command{
 		Use:     "check --max=SIZE [folder ...]",
 		Short:   i18n.T("help.check.short"),
@@ -30,12 +34,17 @@ func newCheck(s streams) *cobra.Command {
 	f.SortFlags = false
 	f.Var(&limit, "max", i18n.T("help.check.max"))
 	f.BoolVar(&apparent, "apparent-size", false, i18n.T("help.check.apparent"))
+	f.Var(&minTape, "min-tape", i18n.T("help.check.min-tape"))
 	o.ownFlags(f)
 	o.ageFlag(f)
 	f.BoolVar(&asJSON, "json", false, i18n.T("help.json-each"))
 	c.RunE = func(c *cobra.Command, args []string) error {
-		if !limit.set {
+		if !limit.set && !minTape.set {
 			return usage(i18n.T("usage.max"))
+		}
+		// The share on tape only is told of every folder it is asked for.
+		if minTape.set {
+			o.tape = choice{on: true, set: true}
 		}
 		paths, err := given(args)
 		if err != nil {
@@ -50,29 +59,30 @@ func newCheck(s streams) *cobra.Command {
 		out, flush := buffered(s)
 		anyOver := false
 		err = o.each(c.Context(), paths, s, func(r *scan.Result) {
-			size := r.Tree.Sizes(tree.Top).Disk
+			sizes := r.Tree.Sizes(tree.Top)
+			size := sizes.Disk
 			if apparent {
-				size = r.Tree.Sizes(tree.Top).Apparent
+				size = sizes.Apparent
 			}
-			over := isOver(size, limit.n)
-			anyOver = anyOver || (over != nil && *over)
+			l := report.Limit{Max: -1, MinTape: -1}
+			if limit.set {
+				l.Max, l.Over = limit.n, isOver(size, limit.n)
+				anyOver = anyOver || (l.Over != nil && *l.Over)
+			}
+			if minTape.set {
+				l.MinTape, l.Below = minTape.n, isBelow(sizes, minTape.n)
+				anyOver = anyOver || (l.Below != nil && *l.Below)
+			}
 			if asJSON {
-				report.JSON(out, r, report.Choice{}, &report.Limit{Max: limit.n, Over: over})
+				report.JSON(out, r, report.Choice{}, &l)
 				return
 			}
 			path := visible.Text(r.Path)
-			found := report.Size(size)
-			// Two that read the same and are not are told to the byte.
-			if over != nil && *over && strings.TrimPrefix(found, "≥") == units.Show(limit.n) {
-				found = report.Count(atLeast(size)) + " B"
+			if minTape.set {
+				tapeLine(out, path, sizes, l.Below, minTape.text)
 			}
-			switch {
-			case over == nil:
-				fmt.Fprintln(out, i18n.T("check.unknown", path, units.Show(atLeast(size)), limit.text))
-			case *over:
-				fmt.Fprintln(out, i18n.T("check.over", path, found, limit.text))
-			default:
-				fmt.Fprintln(out, i18n.T("check.within", path, found, limit.text))
+			if limit.set {
+				limitLine(out, path, size, l.Over, limit)
 			}
 			// A person sees each folder as soon as it is ready.
 			if s.outWidth > 0 {
@@ -104,6 +114,77 @@ func isOver(size ledger.Bytes, limit int64) *bool {
 	}
 	return &over
 }
+
+// limitLine tells a person how a folder compares with the limit of --max.
+func limitLine(w io.Writer, path string, size ledger.Bytes, over *bool, limit sizeValue) {
+	found := report.Size(size)
+	// Two that read the same and are not are told to the byte.
+	if over != nil && *over && strings.TrimPrefix(found, "≥") == units.Show(limit.n) {
+		found = report.Count(atLeast(size)) + " B"
+	}
+	switch {
+	case over == nil:
+		fmt.Fprintln(w, i18n.T("check.unknown", path, units.Show(atLeast(size)), limit.text))
+	case *over:
+		fmt.Fprintln(w, i18n.T("check.over", path, found, limit.text))
+	default:
+		fmt.Fprintln(w, i18n.T("check.within", path, found, limit.text))
+	}
+}
+
+// isBelow compares the share of the length that is on tape only with a percent. It is nil
+// when the part that was not read decides: that part can be on the disk or on tape.
+func isBelow(s tree.Sizes, percent float64) *bool {
+	_, exact := s.Apparent.Exact()
+	if _, exactDisk := s.Disk.Exact(); !exact || !exactDisk {
+		return nil
+	}
+	below := tapeShare(s) < percent
+	return &below
+}
+
+// tapeShare is the share of the length that is on tape only, in percent. A folder of no
+// length has nothing that is not on tape.
+func tapeShare(s tree.Sizes) float64 {
+	length := atLeast(s.Apparent)
+	if length <= 0 {
+		return 100
+	}
+	return float64(atLeast(report.Tape(s))) * 100 / float64(length)
+}
+
+// tapeLine tells a person how much of a folder is on tape only.
+func tapeLine(w io.Writer, path string, s tree.Sizes, below *bool, asked string) {
+	share := strconv.FormatFloat(tapeShare(s), 'f', 0, 64) + "%"
+	switch {
+	case below == nil:
+		fmt.Fprintln(w, i18n.T("check.tape-unknown", path, asked))
+	case *below:
+		fmt.Fprintln(w, i18n.T("check.tape-below", path, share, report.Size(report.Tape(s)), asked))
+	default:
+		fmt.Fprintln(w, i18n.T("check.tape-within", path, share, report.Size(report.Tape(s)), asked))
+	}
+}
+
+// percentValue is a share in percent, like 80 or 80%. text is how it was written, with
+// the sign.
+type percentValue struct {
+	n    float64
+	text string
+	set  bool
+}
+
+func (v *percentValue) Set(s string) error {
+	n, err := strconv.ParseFloat(strings.TrimSuffix(s, "%"), 64)
+	if err != nil || n < 0 || n > 100 {
+		return errors.New(i18n.T("usage.percent"))
+	}
+	v.n, v.text, v.set = n, strings.TrimSuffix(s, "%")+"%", true
+	return nil
+}
+
+func (v *percentValue) String() string { return "" }
+func (v *percentValue) Type() string   { return "percent" }
 
 // atLeast is the least a size can be.
 func atLeast(b ledger.Bytes) int64 {

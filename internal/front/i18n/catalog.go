@@ -299,9 +299,12 @@ var en = map[string]string{
 	"table.tape":       "On tape only: %s, %s of the length.",
 
 	// duxt check.
-	"check.over":    "%s: %s, over the limit of %s",
-	"check.within":  "%s: %s, within the limit of %s",
-	"check.unknown": "%s: at least %s, and what is not known can pass the limit of %s",
+	"check.over":         "%s: %s, over the limit of %s",
+	"check.within":       "%s: %s, within the limit of %s",
+	"check.unknown":      "%s: at least %s, and what is not known can pass the limit of %s",
+	"check.tape-below":   "%s: %s on tape only (%s), below %s",
+	"check.tape-within":  "%s: %s on tape only (%s), at least %s",
+	"check.tape-unknown": "%s: part of it was not read, and it can be on the disk or on tape: at least %s is asked for",
 
 	// While a scan runs.
 	"progress": "%s items, %s, %s  %s",
@@ -590,9 +593,12 @@ var ko = map[string]string{
 	"table.too-large":  "≥는 최소값입니다. 합계가 숫자로 나타낼 수 있는 범위를 넘습니다.",
 	"table.tape":       "테이프에만 있는 양: %s, 길이의 %s.",
 
-	"check.over":    "%s: %s, 한도 %s 초과",
-	"check.within":  "%s: %s, 한도 %s 이내",
-	"check.unknown": "%s: 최소 %s, 재지 못한 부분 때문에 한도 %s 초과 여부를 알 수 없음",
+	"check.over":         "%s: %s, 한도 %s 초과",
+	"check.within":       "%s: %s, 한도 %s 이내",
+	"check.unknown":      "%s: 최소 %s, 재지 못한 부분 때문에 한도 %s 초과 여부를 알 수 없음",
+	"check.tape-below":   "%s: 테이프에만 %s(%s), 기준 %s 미만",
+	"check.tape-within":  "%s: 테이프에만 %s(%s), 기준 %s 이상",
+	"check.tape-unknown": "%s: 읽지 못한 부분이 디스크에 있는지 테이프에 있는지 알 수 없음, 기준 %s",
 
 	"progress": "%s개, %s, %s  %s",
 
