@@ -6,6 +6,50 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-17
+
+Fixes scans that missed what was renamed while they ran, a crash on the screen, and answers that were wrong in rare
+places.
+
+### Fixed
+
+Scans:
+
+- What was renamed while its folder was read could be missed, or count twice, with nothing said of it. It counts once
+  now, under its new name, and a scan that cannot find it says that it is not complete.
+- In a large folder in which programs make and delete folders all the time, such as `/tmp` of a build server, a scan
+  often said that it is not complete.
+- A sparse file of exabytes with several names was said to be too large for a number.
+- Folders tens of thousands deep took long: 100,000 take 2.6 seconds in place of 12.
+- Names of groups were missing after one with thousands of members.
+
+The screen:
+
+- `q` in the review of a deletion crashed it. Nothing had been deleted then.
+- The selected row stays selected when the folder is measured again and the order changes.
+- What was deleted leaves the list of the largest files at once, and what was gone before that is not said to stay. What
+  could not be deleted comes before the names of what is gone.
+- The header no longer says how soon the disk is full after something was written once.
+- Ctrl-Z gives the terminal back to the shell, and the screen ends when its terminal is closed. In a terminal that only
+  adds text (`TERM=dumb`), `duxt` writes a table in place of it.
+- The help wraps in narrow windows, and the colors are told apart with 16 of them, or none.
+
+Commands:
+
+- `duxt now` took a new hard link to an older file for a new file, and missed files that a service opened before it had
+  mounts of its own, such as its log. In a container that may not watch a disk, it says so and looks at the sizes only.
+- `duxt diff` compared patterns such as `--exclude=./cache` with another path than the saved scan had, and showed what
+  they leave out as new.
+- `save`, `diff` and `doctor` took `link/..` for the folder of the link, and not for the one above where it leads.
+- Two saves into one file at the same time left a mix of both, and a first save could fail beside another that failed. A
+  saved scan with a path of more than 1 MiB could not be read back.
+- `duxt diff`, `now` and `delete` with `--json` write JSON also when they fail.
+- The last line of `duxt grew`, for the folders that it leaves out, had only the new files, and not what was written to
+  older ones.
+- An option that takes no value refuses one, and an empty name of a file is an error.
+- `duxt doctor` waited forever for a pipe.
+- The install script puts the program in place in one step, so that a full disk leaves the one that is there.
+
 ## [0.3.0] - 2026-12-17
 
 Deletes what fills the disk: from the screen or with `duxt delete`, after it has shown what goes and what comes back.
@@ -146,7 +190,8 @@ The first release, for Linux on x64 and arm64: what fills a disk, what grew in i
 - `duxt doctor` says what duxt can see of a folder: whether the filesystem records when files are made, whether
   fanotify can watch it, the programs whose files cannot be read, the saved scans, and how fast it answers.
 
-[Unreleased]: https://github.com/kanggu12/du-xt/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/kanggu12/du-xt/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/kanggu12/du-xt/releases/tag/v0.3.1
 [0.3.0]: https://github.com/kanggu12/du-xt/releases/tag/v0.3.0
 [0.2.2]: https://github.com/kanggu12/du-xt/releases/tag/v0.2.2
 [0.2.1]: https://github.com/kanggu12/du-xt/releases/tag/v0.2.1
