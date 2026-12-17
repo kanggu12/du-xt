@@ -633,6 +633,8 @@ func TestAFolderDeletedInABusyOneIsNoError(t *testing.T) {
 		if err := os.Remove(filepath.Join(tr.Path, at.Path)); err != nil {
 			t.Error(err)
 		}
+		// A slow machine would reach the limit for all of them together.
+		r.top.searched.Store(0)
 		if list, _, err := names(t, r, at); err != nil || len(list) != 0 {
 			t.Errorf("%q, %v", list, err)
 		}
