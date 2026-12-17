@@ -6,6 +6,35 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+### Added
+
+- The screen shows *on tape* beside the length, on GPFS or with `--tape`, and takes `--older-than`, `--tape` and
+  `--no-tape`. `duxt` with no folder opens it also with the options of the scan that it takes.
+- `--older-than 30` is 30 days.
+- JSON of `duxt tape` has `mmlsattr`, which says whether it was there.
+
+### Fixed
+
+- ON TAPE is added up file by file. In 0.4.0 it was each folder's length less its space on the disk, so the small files
+  of a folder, each of which takes more space than its length, could hide what is on tape.
+- A scan that reaches GPFS below the folder given, as `duxt /` does, is gentle and shows ON TAPE, unless `-x` is given.
+  A gentle scan counts the CPUs that a container has, not those of the machine.
+- `mmlsattr` and `eeadm task list` are held to `--time-limit`, and a run of `mmlsattr` that does not end in a minute
+  stops the asking. A program that they leave behind no longer holds duxt. `duxt tape` ends with 1 when they did not
+  tell all that was asked.
+- `duxt tape` looks at 100 names at most for each file of its sample, and no longer reads all of a large folder for a
+  few files.
+- `duxt tape` on a single file asks `mmlsattr` about it. Rows that nothing is known of show `-` instead of 0, the
+  legend says so, and in a narrow terminal LENGTH leaves before ON TAPE.
+- A file given by itself that `--older-than` leaves out counts no item and no owner.
+- `--punch` writes its script also when the scan was stopped or could not read a part, checks that the file is new
+  before the scan, refuses `--exclude` and a file in place of a folder, and leaves out the files read or written fewer
+  than that many days ago to the second, where it took the days of the calendar and reading alone.
+- A share of the length on tape is not written as 0% or 100% when it is neither. `duxt check` on a folder of no length
+  says so.
+- `--sample` takes a number of 0 or more and says so otherwise, `--min-tape=` with no value says what is wrong, and
+  `--older-than 0d` says that it needs more than 0.
+
 ## [0.4.0] - 2026-12-17
 
 Adds IBM Storage Scale (GPFS) with Storage Archive: what is on tape, which files are on the disk, on tape or both, and a
