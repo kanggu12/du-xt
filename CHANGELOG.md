@@ -6,8 +6,10 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
 Adds IBM Storage Scale (GPFS) with Storage Archive: what is on tape, which files are on the disk, on tape or both, and a
-gentler scan on a filesystem that many computers share.
+gentler scan on a filesystem that many computers share. `--older-than` counts only the files not used for a while.
 
 ### Added
 
@@ -213,7 +215,8 @@ The first release, for Linux on x64 and arm64: what fills a disk, what grew in i
 - `duxt doctor` says what duxt can see of a folder: whether the filesystem records when files are made, whether
   fanotify can watch it, the programs whose files cannot be read, the saved scans, and how fast it answers.
 
-[Unreleased]: https://github.com/kanggu12/du-xt/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/kanggu12/du-xt/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/kanggu12/du-xt/releases/tag/v0.4.0
 [0.3.1]: https://github.com/kanggu12/du-xt/releases/tag/v0.3.1
 [0.3.0]: https://github.com/kanggu12/du-xt/releases/tag/v0.3.0
 [0.2.2]: https://github.com/kanggu12/du-xt/releases/tag/v0.2.2
