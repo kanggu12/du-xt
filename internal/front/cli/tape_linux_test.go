@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -115,6 +117,47 @@ func TestTheSampleLeavesOutWhatTheScanDoes(t *testing.T) {
 	if rows := counts("--older-than", "30d"); rows["mixed"] != [3]float64{0, 1, 0} || rows["."] != [3]float64{0, 1, 0} {
 		t.Errorf("%v", rows)
 	}
+}
+
+// TestAClosedTerminalEndsInOrder sends the signal of a closed terminal while duxt tape waits
+// for the tasks: it ends soon, with the program that the command started.
+func TestAClosedTerminalEndsInOrder(t *testing.T) {
+	dir := archived(t)
+	t.Setenv("PATH", t.TempDir()+":"+os.Getenv("PATH"))
+	t.Chdir(dir)
+	var out, errOut bytes.Buffer
+	ended := make(chan int)
+	go func() {
+		ended <- run([]string{"tape", "--tasks-cmd", "sleep 30.75; true", "."}, streams{out: &out, err: &errOut})
+	}()
+	// Until the command runs.
+	for wait := time.Now(); !sleeping("30.75"); time.Sleep(20 * time.Millisecond) {
+		if time.Since(wait) > 5*time.Second {
+			t.Fatal("the command did not start")
+		}
+	}
+	syscall.Kill(os.Getpid(), syscall.SIGHUP)
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("duxt did not end")
+	}
+	for wait := time.Now(); sleeping("30.75"); time.Sleep(20 * time.Millisecond) {
+		if time.Since(wait) > 2*time.Second {
+			t.Fatal("sleep 30.75 still runs")
+		}
+	}
+}
+
+// sleeping reports whether a program sleep runs for so many seconds.
+func sleeping(seconds string) bool {
+	lines, _ := filepath.Glob("/proc/[0-9]*/cmdline")
+	for _, l := range lines {
+		if b, err := os.ReadFile(l); err == nil && string(b) == "sleep\x00"+seconds+"\x00" {
+			return true
+		}
+	}
+	return false
 }
 
 // TestTapeWithoutMmlsattr shows the space alone, and refuses what needs mmlsattr.

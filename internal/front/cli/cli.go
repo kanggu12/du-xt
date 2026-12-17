@@ -111,8 +111,14 @@ func size(f *os.File) (width, height int) {
 // run runs one command line.
 func run(args []string, s streams) int {
 	// Ctrl-C ends a scan early but in order, so what was measured can still be
-	// shown. So does the signal that timeout(1) and a shutdown send.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// shown. So does the signal that timeout(1) and a shutdown send, and the one of
+	// a terminal that was closed, unless nohup has the program ignore it: the
+	// programs that duxt started end with it.
+	ends := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		ends = append(ends, syscall.SIGHUP)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), ends...)
 	defer stop()
 	// The second Ctrl-C ends the program at once.
 	context.AfterFunc(ctx, stop)
