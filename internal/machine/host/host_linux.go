@@ -26,6 +26,7 @@ func Now() Busy {
 // available to start programs with.
 func used(meminfo []byte) float64 {
 	var total, available float64
+	told := false
 	for line := range bytes.Lines(meminfo) {
 		name, value, _ := bytes.Cut(line, []byte(":"))
 		fields := bytes.Fields(value)
@@ -40,10 +41,11 @@ func used(meminfo []byte) float64 {
 		case "MemTotal":
 			total = n
 		case "MemAvailable":
-			available = n
+			available, told = n, true
 		}
 	}
-	if total <= 0 || available > total {
+	// Linux before 3.14 does not tell what is available, and that is not none.
+	if total <= 0 || !told || available > total {
 		return 0
 	}
 	return 1 - available/total
@@ -58,31 +60,51 @@ const (
 )
 
 // StepBack gives each thread of this program the lowest priority for CPUs and the idle
-// one for disks. Threads made later take it from the one that makes them. It is for
-// good: a program may lower its own priority, and only root may raise it again.
+// one for disks. Threads made later take it from the one that makes them. duxt does not
+// raise it again.
 func StepBack() error {
-	tasks, err := os.ReadDir("/proc/self/task")
-	if err != nil {
-		return err
-	}
 	var first error
 	keep := func(err error) {
 		if first == nil {
 			first = err
 		}
 	}
-	for _, t := range tasks {
-		tid, err := strconv.Atoi(t.Name())
+	// A thread that was not lowered yet can make another one meanwhile, which then has the
+	// old priority: the list is read again until it has no thread that is new.
+	done := map[int]bool{}
+	for range 100 {
+		tasks, err := os.ReadDir("/proc/self/task")
 		if err != nil {
-			continue
+			return err
 		}
-		// For one thread: a group would take in the programs of the same pipe.
-		if err := unix.Setpriority(unix.PRIO_PROCESS, tid, 19); err != nil && err != unix.ESRCH {
-			keep(err)
+		fresh := 0
+		for _, t := range tasks {
+			if tid, err := strconv.Atoi(t.Name()); err == nil && !done[tid] {
+				done[tid] = true
+				fresh++
+				if err := lower(tid); err != nil {
+					keep(err)
+				}
+			}
 		}
-		if _, _, errno := unix.Syscall(unix.SYS_IOPRIO_SET, whoThread, uintptr(tid), idleClass<<classAt); errno != 0 && errno != unix.ESRCH {
-			keep(errno)
+		if fresh == 0 {
+			break
 		}
+	}
+	return first
+}
+
+// lower gives one thread the lowest priority for CPUs and the idle one for disks. One that
+// ended meanwhile is no error.
+func lower(tid int) error {
+	var first error
+	// For one thread: a group would take in the programs of the same pipe.
+	if err := unix.Setpriority(unix.PRIO_PROCESS, tid, 19); err != nil && err != unix.ESRCH {
+		first = err
+	}
+	// The disk is asked even when the CPUs were refused.
+	if _, _, errno := unix.Syscall(unix.SYS_IOPRIO_SET, whoThread, uintptr(tid), idleClass<<classAt); errno != 0 && errno != unix.ESRCH && first == nil {
+		first = errno
 	}
 	return first
 }

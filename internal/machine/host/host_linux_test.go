@@ -13,10 +13,11 @@ import (
 func TestTheMemoryInUseIsRead(t *testing.T) {
 	for text, want := range map[string]float64{
 		"MemTotal:       16000000 kB\nMemFree:          100000 kB\nMemAvailable:    4000000 kB\n": 0.75,
-		"MemTotal:       16000000 kB\n":                     1,
-		"MemAvailable:    4000000 kB\n":                     0,
-		"MemTotal: x kB\nMemAvailable: 9 kB\n":              0,
-		"MemTotal:       100 kB\nMemAvailable:    200 kB\n": 0,
+		"MemTotal:       16000000 kB\n":                              0,
+		"MemAvailable:    4000000 kB\n":                              0,
+		"MemTotal:       16000000 kB\nMemFree:          100000 kB\n": 0,
+		"MemTotal: x kB\nMemAvailable: 9 kB\n":                       0,
+		"MemTotal:       100 kB\nMemAvailable:    200 kB\n":          0,
 	} {
 		if got := used([]byte(text)); got != want {
 			t.Errorf("%q: %v, want %v", text, got, want)
