@@ -27,7 +27,7 @@ that only fixes raises the patch number. Each release's section here is its rele
 - `duxt tape` off GPFS calls what has no space on the disk the holes of sparse files, and no longer says that
   `mmlsattr` is missing.
 - `-d` takes any depth, as du does. `grew --since 100y` says that it is before 1970, as a date before 1970 does.
-  `diff --from` of a file that cannot be read names it, and its JSON has `top` null when no folder was given.
+  `diff --from` of a file that cannot be read names it, and its JSON has `top` null then when no folder was given.
 - In the help of the screen, Home, End, `g` and `G` go to its top and end, and `n` opens the now screen as it does
   among the folders. The now screen turns as fast as the others.
 - Korean: no particle right after a number, and the lines of `duxt doctor` end with a verb. `-v` is in small letters
