@@ -6,6 +6,31 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+### Fixed
+
+- `duxt delete` and the screen keep a folder when a service or a container has something mounted on a folder in it,
+  which only they see. Deleting it took that mount away from them. What is mounted between the list and the answer
+  stays as well, and what was looked at is held until it is deleted, so that a new file with its name cannot pass for
+  it where the filesystem records no time of making.
+- The `duxt diff` table shows a folder that was moved or renamed in a folder that kept its size, which it left out,
+  with its whole path. A folder that moved into another one that changed more has a row of its own.
+- `--time-limit` and Ctrl-C hold while a folder is opened, which a server that does not answer could make wait
+  without end. The CSV of a folder with GPFS mounted below it has the column `tape`, as JSON and Prometheus have it.
+- The releases are built with the newest Go patch, which has the standard library's security fixes, and the build
+  stops on an older one. 0.4.1 was built with Go 1.26.11.
+- `diff` passes over a saved scan that cannot be read to its end, as one that was stopped, and says which it was.
+- `save -o` puts the scan in the place of the file of that name at once, when that keeps its owner, rights and names,
+  so that a program that is killed while it writes leaves the older scan.
+- `duxt now` names the program that it saw writing a file first, before those that only hold it open for writing, as
+  the programs that a shell started do.
+- `duxt tape` off GPFS calls what has no space on the disk the holes of sparse files, and does not miss `mmlsattr`.
+- `-d` takes any depth, as du does. `grew --since 100y` says that it is before 1970, as a date before 1970 does.
+  `diff --from` of a file that cannot be read names it, and its JSON has `top` null when no folder was given.
+- In the help of the screen Home, End, `g` and `G` go to its top and end, and `n` opens the now screen as it does
+  among the folders. The now screen turns as fast as the others.
+- Korean: no particle right after a number, and the lines of `duxt doctor` end with a verb. `-v` is in small letters
+  as the other options.
+
 ## [0.4.1] - 2026-12-17
 
 Fixes ON TAPE, which small files could hide in 0.4.0, and `duxt tape` with programs of IBM that hang or leave
