@@ -158,8 +158,9 @@ func States(ctx context.Context, mmlsattr string, files []string) (states map[st
 		ended := cmd.ProcessState != nil && cmd.ProcessState.Exited()
 		slow := !ended && run.Err() != nil && ctx.Err() == nil
 		cancel()
-		// What it left behind goes, as what it started goes when it is stopped.
-		if ended && runErr != nil {
+		// What a run that did not end well left behind goes, as what it started goes when it
+		// is stopped: it can hold on to the output, or still run.
+		if runErr != nil {
 			stopLeft(cmd)
 		}
 		maps.Copy(states, parse(&out))
@@ -253,8 +254,9 @@ func TaskList(ctx context.Context, command string) (Tasks, error) {
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	err := cmd.Run()
 	ended := cmd.ProcessState != nil && cmd.ProcessState.Exited()
-	// What it left behind goes, as what it started goes when it is stopped.
-	if ended && err != nil {
+	// What a list that did not end well left behind goes, as what it started goes when it
+	// is stopped.
+	if err != nil {
 		stopLeft(cmd)
 	}
 	switch {
@@ -262,7 +264,7 @@ func TaskList(ctx context.Context, command string) (Tasks, error) {
 	// until the time is over.
 	case err == nil, ended && cmd.ProcessState.Success():
 		return parseTasks(out.Bytes()), nil
-	case ctx.Err() != nil:
+	case !ended && ctx.Err() != nil:
 		// Stopped, or out of time: what it wrote so far can be part of the list.
 		return Tasks{}, ctx.Err()
 	}

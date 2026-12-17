@@ -309,6 +309,15 @@ func TestTasksRunACommand(t *testing.T) {
 		t.Errorf("past the time: %+v %v", tasks, err)
 	}
 	gone(t, "3.75")
+	// One that ended with an error says why, though the time was over while what it left
+	// behind held on to the output.
+	ctx, cancel = context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	_, err = TaskList(ctx, `printf 'TaskID Type Priority Status\n'; echo 'GLESL700E: no such pool' >&2; sleep 4.75 & exit 1`)
+	if err == nil || err.Error() != "exit status 1: GLESL700E: no such pool" {
+		t.Errorf("%v", err)
+	}
+	gone(t, "4.75")
 	t.Setenv("PATH", t.TempDir())
 	if Eeadm() == "" {
 		if _, err := TaskList(context.Background(), ""); err != ErrNoEeadm {

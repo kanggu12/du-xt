@@ -8,8 +8,13 @@ import (
 )
 
 // stopLeft stops what a program that ended left behind in its session, which can hold on to
-// its output.
+// its output. Linux gives the numbers of processes in turn, so the one of a program that just
+// ended is no other's yet, and while its group has members it is no other's at all.
 func stopLeft(cmd *exec.Cmd) {
+	// A program that did not start has nothing.
+	if cmd.Process == nil {
+		return
+	}
 	// Nothing is left when there is no such group any more.
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 }
