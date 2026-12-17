@@ -177,10 +177,20 @@ func TestTasksRunACommand(t *testing.T) {
 	for _, command := range []string{
 		`printf 'TaskID Type Priority Status\n'; echo 'GLESL700E: no such pool' >&2; exit 1`,
 		`printf 'TaskID Type Priority Status\nGLESL700E: no such pool\n'; exit 1`,
+		`echo 'Warning: Permanently added tape1' >&2; echo 'GLESL700E: no such pool' >&2; exit 1`,
 	} {
-		if _, err := TaskList(context.Background(), command); err == nil || !strings.Contains(err.Error(), "GLESL700E: no such pool") {
+		if _, err := TaskList(context.Background(), command); err == nil || !strings.HasSuffix(err.Error(), ": GLESL700E: no such pool") {
 			t.Errorf("%s: %v", command, err)
 		}
+	}
+	// The line of heads says nothing of why.
+	if _, err := TaskList(context.Background(), `printf 'TaskID Type Priority Status\n'; exit 1`); err == nil || err.Error() != "exit status 1" {
+		t.Errorf("%v", err)
+	}
+	// A list that ended well is a list, though a program that it left behind holds on to it.
+	tasks, err = TaskList(context.Background(), `printf 'TaskID Type Priority Status\n 12 migrate M running\n'; sleep 2.25 & exit 0`)
+	if err != nil || tasks.Running != 1 {
+		t.Errorf("%+v %v", tasks, err)
 	}
 	t.Setenv("PATH", t.TempDir())
 	if Eeadm() == "" {

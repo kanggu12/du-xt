@@ -7,7 +7,6 @@ package hsm
 import (
 	"bufio"
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -226,21 +225,33 @@ func TaskList(ctx context.Context, command string) (Tasks, error) {
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	err := cmd.Run()
 	switch {
-	case err == nil:
+	// A program that it left behind can hold on to the output after the list ended well.
+	case err == nil, errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success():
 		return parseTasks(out.Bytes()), nil
 	case ctx.Err() != nil:
 		// Stopped, or out of time: what it wrote so far can be part of the list.
 		return Tasks{}, ctx.Err()
 	}
-	// Why, as it wrote it: to its errors, or else at the end of the list, where eeadm writes
-	// its own.
-	if why := cmp.Or(firstLine(errs.String()), lastLine(out.String())); why != "" {
+	if why := reason(errs.String(), out.String()); why != "" {
 		return Tasks{}, fmt.Errorf("%w: %s", err, why)
 	}
 	return Tasks{}, err
 }
 
-// lastLine is the last line of a text that has more than spaces.
+// reason is why a list failed, as the command wrote it: the last line of its errors, which
+// ssh writes after its warnings, or else the last line of the list, where eeadm writes its
+// own. The line of heads is no reason.
+func reason(errs, out string) string {
+	if why := lastLine(errs); why != "" {
+		return why
+	}
+	if why := lastLine(out); !strings.HasPrefix(why, "TaskID") {
+		return why
+	}
+	return ""
+}
+
+// lastLine is the last line of a text that has more than spaces, or nothing.
 func lastLine(text string) string {
 	lines := strings.Split(strings.TrimSpace(text), "\n")
 	return strings.TrimSpace(lines[len(lines)-1])
