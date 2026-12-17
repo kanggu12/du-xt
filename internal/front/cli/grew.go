@@ -27,7 +27,7 @@ func newGrew(s streams) *cobra.Command {
 	var o scanOptions
 	var since sinceValue
 	var asJSON, asCSV bool
-	d := depth(report.NoLimit)
+	d := depth{n: report.NoLimit}
 	c := &cobra.Command{
 		Use:     "grew [folder ...]",
 		Short:   i18n.T("help.grew.short"),
@@ -65,7 +65,7 @@ func newGrew(s streams) *cobra.Command {
 		}
 		var p report.Period
 		o.Since, p = moments(now, from)
-		choice := report.Choice{Depth: int(d)}
+		choice := report.Choice{Depth: d.n}
 
 		out, flush := buffered(s)
 		var add func(*scan.Result)

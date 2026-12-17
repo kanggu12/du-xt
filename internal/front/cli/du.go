@@ -50,7 +50,7 @@ func (o *duOptions) flags(c *cobra.Command) {
 	f.BoolP("version", "v", false, i18n.T("help.version-flag"))
 	f.BoolVarP(&o.all, "all", "a", false, i18n.T("help.all"))
 	f.BoolVarP(&o.summarize, "summarize", "s", false, i18n.T("help.summarize"))
-	o.depth = depth(report.NoLimit)
+	o.depth = depth{n: report.NoLimit}
 	f.VarP(&o.depth, "max-depth", "d", i18n.T("help.depth"))
 	f.BoolVarP(&o.total, "total", "c", false, i18n.T("help.total"))
 	o.inBlocks(units.Block{Size: 1 << 10})
@@ -94,8 +94,8 @@ func (o *duOptions) check() error {
 		return usage(i18n.T("usage.formats", "--json, --csv, --prom"))
 	case o.summarize && o.all:
 		return usage(i18n.T("usage.summarize-all"))
-	case o.summarize && o.depth != depth(report.NoLimit) && o.depth != 0:
-		return usage(i18n.T("usage.summarize-d", int(o.depth)))
+	case o.summarize && o.depth.text != "" && o.depth.n != 0:
+		return usage(i18n.T("usage.summarize-d", o.depth.text))
 	case formats > 0 && o.total:
 		return usage(i18n.T("usage.total"))
 	}
@@ -141,7 +141,7 @@ func (o *duOptions) run(c *cobra.Command, args []string, s streams) error {
 	if err := o.prepare(); err != nil {
 		return err
 	}
-	choice := report.Choice{Depth: int(o.depth)}
+	choice := report.Choice{Depth: o.depth.n}
 	switch {
 	case o.summarize:
 		choice.Depth = 0
@@ -250,8 +250,12 @@ func (a action) String() string { return "" }
 // Type makes the help show it like any other option without a value.
 func (a action) Type() string { return "bool" }
 
-// depth is the value of -d.
-type depth int
+// depth is the value of -d, and how it was given: one that is too large for a number here
+// is told as it was typed.
+type depth struct {
+	n    int
+	text string
+}
 
 func (d *depth) Set(s string) error {
 	n, err := strconv.ParseUint(strings.TrimPrefix(s, "+"), 10, 64)
@@ -259,7 +263,7 @@ func (d *depth) Set(s string) error {
 		return errors.New(i18n.T("usage.depth"))
 	}
 	// As du: a depth that no folder has is all of them.
-	*d = depth(min(n, math.MaxInt32))
+	*d = depth{n: int(min(n, math.MaxInt32)), text: s}
 	return nil
 }
 

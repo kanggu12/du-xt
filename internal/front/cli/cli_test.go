@@ -73,6 +73,8 @@ func TestCommandLines(t *testing.T) {
 		{"version now", exitUsage, "", "version takes nothing"},
 		{"-s -a a", exitUsage, "", "-a"},
 		{"-s -d 2 a", exitUsage, "", "-d 2"},
+		// As it was typed, larger than a depth here.
+		{"-s -d 99999999999 a", exitUsage, "", "not -d 99999999999\n"},
 		{"-d -1 a", exitUsage, "", "depth"},
 		{"-B lots a", exitUsage, "", "lots"},
 		{"-t -0 a", exitUsage, "", "-0"},
@@ -289,6 +291,21 @@ func TestAFailedWriteIsAnError(t *testing.T) {
 		if code := run(args, streams{out: failing{}, err: &e}); code != exitIncomplete || !strings.Contains(e.String(), "no space left") {
 			t.Errorf("%q: exit code %d, stderr %q", args, code, e.String())
 		}
+	}
+}
+
+// TestDiffTellsTheFolderOfASavedScanThatWasRead gives a saved scan that is read, and a second
+// one that is not: the folder is known from the first.
+func TestDiffTellsTheFolderOfASavedScanThatWasRead(t *testing.T) {
+	dir := folder(t)
+	t.Chdir(dir)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if code, _, errOut := call(t, dir, 0, "save", "-o", "a.duxt", "a"); code != exitDone {
+		t.Fatal(errOut)
+	}
+	code, out, _ := call(t, dir, 0, "diff", "--json", "--from", "a.duxt", "--to", "gone.duxt")
+	if want := `"top":` + strconv.Quote(filepath.Join(dir, "a")) + `,"complete":false`; code != exitIncomplete || !strings.Contains(out, want) {
+		t.Errorf("exit %d, %q is missing:\n%s", code, want, out)
 	}
 }
 
