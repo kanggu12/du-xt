@@ -6,8 +6,9 @@ import "strings"
 // Mount is one line of a mount table: a folder of a filesystem, at a place in the tree
 // of files that a program sees.
 type Mount struct {
-	// ID is the mount's number, which every open file has as well.
-	ID int
+	// ID is the mount's number, which every open file has as well, and Parent that of the
+	// mount it is on.
+	ID, Parent int
 	// FS is the number of the filesystem. stat gives it for the files as well on
 	// most. On Btrfs each subvolume has another number there, and this one is the
 	// same for all of them.
@@ -97,6 +98,22 @@ func PlaceOf(table []Mount, id int, path string) (p Place, ok bool) {
 
 // ShownBy reports whether a mount shows the folder, or one in it.
 func (p Place) ShownBy(m Mount) bool { return m.FS == p.FS && within(m.Root, p.Inside) && !m.gone() }
+
+// Holds reports whether a place is this one, or in it.
+func (p Place) Holds(q Place) bool { return q.FS == p.FS && within(q.Inside, p.Inside) }
+
+// On is the place of the folder that a mount is on, from the table that has it. Another
+// program's table writes its points from its own root, and the place is the same for all. ok
+// is false for the first mount, or one on a mount that the table does not have.
+func On(table []Mount, m Mount) (p Place, ok bool) {
+	for _, under := range table {
+		// The first mount is on itself, or on one of another table.
+		if under.ID == m.Parent && under.ID != m.ID {
+			return Place{under.FS, under.Inside(m.Point)}, true
+		}
+	}
+	return Place{}, false
+}
 
 // gone reports whether what the mount shows was deleted, as the kernel writes behind its path.
 // Something else can have the name by now, and the mount does not show that.

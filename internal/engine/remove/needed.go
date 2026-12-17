@@ -34,6 +34,18 @@ var (
 	ErrUnlisted = errors.New("its filesystem is not among those the system lists as mounted")
 )
 
+// SeenError is for one that was mounted somewhere by the time it was to be deleted, after it
+// was looked at: Err is ErrShown or ErrInUse, and Where and Programs are as for an Item.
+type SeenError struct {
+	Err      error
+	Where    string
+	Programs []Program
+}
+
+func (e *SeenError) Error() string { return e.Err.Error() + ": " + e.Where }
+
+func (e *SeenError) Unwrap() error { return e.Err }
+
 // system are the folders of ErrSystem. One that is not on this system is passed over.
 var system = []string{
 	"/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib32", "/lib64", "/libx32", "/media", "/mnt", "/opt", "/proc", "/root", "/run",

@@ -43,7 +43,7 @@ func TestTheTableIsRead(t *testing.T) {
 	if _, err := whole(p); err == nil || !strings.Contains(err.Error(), "broken line") {
 		t.Errorf("a table that is not whole: %v", err)
 	}
-	if l := lines[0]; l.ID != 36 || l.Root != "/mnt1" || l.Point != "/mnt two" || l.Type != "ext3" || l.Source != "/dev/root" {
+	if l := lines[0]; l.ID != 36 || l.Parent != 35 || l.Root != "/mnt1" || l.Point != "/mnt two" || l.Type != "ext3" || l.Source != "/dev/root" {
 		t.Errorf("%+v", l)
 	}
 	// Mounted with an empty name, and at a point with a space that is none to the kernel.
@@ -55,6 +55,42 @@ func TestTheTableIsRead(t *testing.T) {
 	}
 	if up, ok := lines[1].option("upperdir"); !ok || up != "/var/lib/docker/x/diff" {
 		t.Errorf("upperdir %q", up)
+	}
+}
+
+// TestAMountIsOnTheFolderItCovers finds the folder under a mount of another program, whose
+// table writes its points from a root of its own.
+func TestAMountIsOnTheFolderItCovers(t *testing.T) {
+	// The program's root is the folder /c of the disk 8, and the tmpfs is on /c/srv/app/cache.
+	table := []Mount{
+		{ID: 90, Parent: 80, FS: 8, Root: "/c", Point: "/"},
+		{ID: 91, Parent: 90, FS: 50, Root: "/", Point: "/srv/app/cache"},
+		{ID: 92, Parent: 91, FS: 50, Root: "/", Point: "/srv/app/cache/in"},
+	}
+	for _, c := range []struct {
+		m    Mount
+		want Place
+		ok   bool
+	}{
+		{table[1], Place{8, "/c/srv/app/cache"}, true},
+		{table[2], Place{50, "/in"}, true},
+		// The first one is on a mount of another table.
+		{table[0], Place{}, false},
+	} {
+		if got, ok := On(table, c.m); got != c.want || ok != c.ok {
+			t.Errorf("%d: %+v %v, want %+v %v", c.m.ID, got, ok, c.want, c.ok)
+		}
+	}
+	for _, c := range []struct {
+		folder Place
+		want   bool
+	}{
+		{Place{8, "/c/srv"}, true}, {Place{8, "/c/srv/app/cache"}, true}, {Place{8, "/c/srv/app/cache2"}, false},
+		{Place{8, "/srv"}, false}, {Place{9, "/c/srv"}, false},
+	} {
+		if got := c.folder.Holds(Place{8, "/c/srv/app/cache"}); got != c.want {
+			t.Errorf("%+v holds it: %v", c.folder, got)
+		}
 	}
 }
 

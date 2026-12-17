@@ -23,6 +23,7 @@ import (
 	"github.com/kanggu12/du-xt/internal/engine/scan"
 	"github.com/kanggu12/du-xt/internal/machine/files"
 	"github.com/kanggu12/du-xt/internal/machine/mounts"
+	"github.com/kanggu12/du-xt/internal/machine/procs"
 	"github.com/kanggu12/du-xt/internal/testutil/apart"
 	"github.com/kanggu12/du-xt/internal/testutil/fstree"
 )
@@ -492,6 +493,42 @@ func TestWithoutItsMountNothingGoes(t *testing.T) {
 	}
 }
 
+// TestWhatIsMountedSinceTheLookStays has a container mount a folder in one that is to go, and
+// another table that cannot be read, between the look and the answer.
+func TestWhatIsMountedSinceTheLookStays(t *testing.T) {
+	tr := fstree.New(t)
+	tr.File("a/cache/file", 1)
+	tr.File("b/file", 1)
+	p := look(t, tr, "a", "b")
+	a := p.Items[0]
+	if a.Err != nil || p.Items[1].Err != nil {
+		t.Fatalf("%v, %v", a.Err, p.Items[1].Err)
+	}
+	// Its root is on the disk of the folders, and a tmpfs on a/cache.
+	set(t, &others, func() []procs.Apart {
+		return []procs.Apart{{PID: os.Getpid(), Mounts: []mounts.Mount{
+			{ID: 900, Parent: 1, FS: a.place.FS, Root: filepath.Dir(a.place.Inside), Point: "/"},
+			{ID: 901, Parent: 900, FS: 77, Root: "/", Point: "/a/cache"},
+		}}}
+	})
+	r := p.Delete(t.Context(), &Progress{})
+	var seen *SeenError
+	if len(r.Left) != 1 || !errors.As(r.Left[0].Err, &seen) || seen.Err != ErrInUse || seen.Where != "/a/cache" || len(seen.Programs) != 1 {
+		t.Fatalf("%+v", r.Left)
+	}
+	if !there(filepath.Join(tr.Path, "a/cache/file")) || there(filepath.Join(tr.Path, "b")) || len(r.Gone) != 1 {
+		t.Errorf("a stays, b goes: %+v", r)
+	}
+	// Without the table, nothing goes.
+	set(t, &others, func() []procs.Apart { return nil })
+	p = look(t, tr, "a")
+	odd := errors.New("a mount that cannot be read")
+	set(t, &mounted, func() ([]mounts.Mount, error) { return nil, odd })
+	if r := p.Delete(t.Context(), &Progress{}); len(r.Left) != 1 || !errors.Is(r.Left[0].Err, odd) || !there(filepath.Join(tr.Path, "a")) {
+		t.Errorf("%+v", r)
+	}
+}
+
 // TestOneFolderByTwoPathsGoesOnce gives a folder, and one in it, by way of a bind mount too.
 func TestOneFolderByTwoPathsGoesOnce(t *testing.T) {
 	if !apart.Mounter(t) {
@@ -546,7 +583,7 @@ func TestWhatAContainerHasMountedStays(t *testing.T) {
 	if line, err := bufio.NewReader(out).ReadString('\n'); err != nil {
 		t.Skipf("mount: %q, %v", line, err)
 	}
-	for path, want := range map[string]error{"srv": ErrInUse, "srv/data": ErrInUse, "srv/data/in": nil, "srv/beside": nil, "inside": nil} {
+	for path, want := range map[string]error{"srv": ErrInUse, "srv/data": ErrInUse, "srv/data/in": nil, "srv/beside": nil, "inside": ErrInUse} {
 		it := look(t, tr, path).Items[0]
 		if it.Err != want {
 			t.Errorf("%s: %v, want %v", path, it.Err, want)

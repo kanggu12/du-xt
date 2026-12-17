@@ -30,7 +30,11 @@ func Stays(it *remove.Item) string {
 // reason, when it is not the thing itself.
 func Reason(err error, where string) string {
 	var at *fs.PathError
+	var seen *remove.SeenError
 	switch {
+	// Mounted by the time it was to be deleted.
+	case errors.As(err, &seen):
+		return Stays(&remove.Item{Err: seen.Err, Where: seen.Where, Programs: seen.Programs})
 	case errors.Is(err, remove.ErrSystem):
 		return i18n.T("delete.system")
 	case errors.Is(err, remove.ErrHome):

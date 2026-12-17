@@ -269,20 +269,35 @@ func within(path string, others map[string]bool) string {
 	return ""
 }
 
+// seen is whether a mount shows it somewhere else, or one in it, or a program with mounts of its
+// own has it or one in it at a place of its own, or mounted something on one. What is deleted
+// here is gone there, and a mount on a folder that is deleted is gone for that program.
+func (it *Item) seen(table []mounts.Mount, apart []procs.Apart) *SeenError {
+	if points := mounts.Shown(table, it.target.Mount(), it.Path); len(points) > 0 {
+		return &SeenError{Err: ErrShown, Where: points[0]}
+	}
+	var seen *SeenError
+	for _, other := range apart {
+		uses := func(m mounts.Mount) bool {
+			on, ok := mounts.On(other.Mounts, m)
+			return it.place.ShownBy(m) || ok && it.place.Holds(on)
+		}
+		if i := slices.IndexFunc(other.Mounts, uses); i >= 0 {
+			// The place of the first one, and all the programs.
+			if seen == nil {
+				seen = &SeenError{Err: ErrInUse, Where: other.Mounts[i].Point}
+			}
+			seen.Programs = append(seen.Programs, Program{PID: other.PID, Name: procs.Name(other.PID)})
+		}
+	}
+	return seen
+}
+
 // measure finds out what is in it, and whether it can go as a whole.
 func (it *Item) measure(ctx context.Context, table []mounts.Mount, apart []procs.Apart, needed map[tree.File]error, o Options, p *scan.Progress) {
 	e := it.target.Entry
-	if points := mounts.Shown(table, it.target.Mount(), it.Path); len(points) > 0 {
-		it.Err, it.Where = ErrShown, points[0]
-		return
-	}
-	for _, other := range apart {
-		if i := slices.IndexFunc(other.Mounts, it.place.ShownBy); i >= 0 {
-			it.Err, it.Where = ErrInUse, cmp.Or(it.Where, other.Mounts[i].Point)
-			it.Programs = append(it.Programs, Program{PID: other.PID, Name: procs.Name(other.PID)})
-		}
-	}
-	if it.Err != nil {
+	if seen := it.seen(table, apart); seen != nil {
+		it.Err, it.Where, it.Programs = seen.Err, seen.Where, seen.Programs
 		return
 	}
 	if it.Kind != Folder {
@@ -556,6 +571,10 @@ func (p *Plan) Delete(ctx context.Context, now *Progress) *Result {
 	defer p.Close()
 	r := &Result{}
 	start := time.Now()
+	// Something can be mounted since it was looked at, as a container that started while the
+	// list was read. A table that cannot be read now leaves all of them.
+	table, err := mounted()
+	apart := others()
 	for _, it := range p.Going() {
 		if ctx.Err() != nil {
 			break
@@ -570,6 +589,14 @@ func (p *Plan) Delete(ctx context.Context, now *Progress) *Result {
 		}
 		if it.target == nil {
 			left("", errClosed)
+			continue
+		}
+		if err != nil {
+			left("", err)
+			continue
+		}
+		if seen := it.seen(table, apart); seen != nil {
+			left("", seen)
 			continue
 		}
 		whole := it.target.Delete(ctx, files.Watcher{

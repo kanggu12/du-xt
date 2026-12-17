@@ -23,6 +23,14 @@ func TestWhoHasItMountedIsSaid(t *testing.T) {
 	if got := Stays(inUse()); got != "it, or a folder in it, is mounted at /inside in a container or a service: postgres 907 +1" {
 		t.Error(got)
 	}
+	// Mounted by the time it was to be deleted.
+	it := inUse()
+	if got := Reason(&remove.SeenError{Err: it.Err, Where: it.Where, Programs: it.Programs}, ""); got != Stays(it) {
+		t.Error(got)
+	}
+	if got := Reason(&remove.SeenError{Err: remove.ErrShown, Where: "/home/data"}, ""); got != "it, or a folder in it, is also in use at /home/data, by a bind mount" {
+		t.Error(got)
+	}
 	var b bytes.Buffer
 	RemoveJSON(&b, remove.MadeUp([]*remove.Item{inUse()}, mounts.Disk{}, mounts.Usage{}, time.Now()), true, nil)
 	if want := `"error":"a container or a service has it mounted","where":"/inside","programs":[{"pid":907,"name":"postgres","files":0},{"pid":2481,"name":"java","files":0}]}`; !strings.Contains(b.String(), want) || !json.Valid(b.Bytes()) {

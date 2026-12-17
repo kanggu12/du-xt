@@ -157,15 +157,17 @@ func table(path string) (lines []Mount, odd string, err error) {
 			continue
 		}
 		id, err := strconv.Atoi(fields[0])
+		// The mount it is on: the first one is on itself, or on one this table does not have.
+		parent, err3 := strconv.Atoi(fields[1])
 		major, minor, ok := strings.Cut(fields[2], ":")
 		ma, err1 := strconv.ParseUint(major, 10, 32)
 		mi, err2 := strconv.ParseUint(minor, 10, 32)
-		if !ok || err != nil || err1 != nil || err2 != nil {
+		if !ok || err != nil || err1 != nil || err2 != nil || err3 != nil {
 			odd = s.Text()
 			continue
 		}
 		lines = append(lines, Mount{
-			ID: id, FS: unix.Mkdev(uint32(ma), uint32(mi)),
+			ID: id, Parent: parent, FS: unix.Mkdev(uint32(ma), uint32(mi)),
 			Root: unescape(fields[3]), Point: unescape(fields[4]),
 			Type: rest[0], Source: unescape(rest[1]), options: rest[2],
 		})
