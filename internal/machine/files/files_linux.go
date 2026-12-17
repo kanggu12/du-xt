@@ -419,6 +419,10 @@ func (r *Reader) search(in int, at Place) (int, error) {
 		if time.Duration(t.searched.Load()) > (searchFirst+time.Since(t.opened)/searchPart)*time.Duration(readers) {
 			return -1, ErrMoved
 		}
+		// A scan that was stopped looks no more: the folder can be large, on a server.
+		if t.stopped.Load() {
+			return -1, ErrStopped
+		}
 		start := time.Now()
 		// A name that is given while the others are listed can be missed, and the
 		// folder has another time of change then. The names of one part are of one moment.
@@ -491,6 +495,9 @@ func (r *Reader) find(in int, ino uint64, old string) (name string, now uint64, 
 	defer unix.Close(fd)
 	for ; ; parts++ {
 		n, err := retry(func() (int, error) { return unix.Getdents(fd, r.buf[:]) })
+		if err == nil && n > 0 && r.top.stopped.Load() {
+			err = ErrStopped
+		}
 		if err != nil || n == 0 {
 			return "", now, parts, err
 		}

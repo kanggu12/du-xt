@@ -446,11 +446,12 @@ func (t *Tree) Fill(id ID, c *Contents) (first ID, ok bool) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.spare = &c.spare
-	defer func() { t.spare = nil }()
+	// A finished tree is read without the lock, and takes nothing from a reader that came late.
 	if t.done {
 		return 0, false
 	}
+	t.spare = &c.spare
+	defer func() { t.spare = nil }()
 	first = ID(t.n)
 	n := t.at(id)
 	n.first, n.count, n.filled = first, uint32(len(c.children)), true
