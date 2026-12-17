@@ -25,8 +25,8 @@ programs behind; the screen shows what is on tape only.
 - A scan that reaches GPFS below the folder given, as `duxt /` does, is gentle and shows ON TAPE of the files on GPFS,
   unless `-x` is given. A gentle scan counts the CPUs that a container has, not those of the machine.
 - `mmlsattr` and `eeadm task list` are held to `--time-limit`, and a run of `mmlsattr` that does not end in a minute
-  stops the asking. A program that they leave behind no longer holds duxt, and is stopped when they did not end
-  well or it held their output. `duxt tape` ends with 1 when they did not tell all that was asked.
+  stops the asking. When one of them leaves a program running, duxt no longer waits for it, and stops it when the run
+  failed or the program kept their output open. `duxt tape` ends with 1 when they did not tell all that was asked.
 - `duxt tape` looks at 100 names at most for each file of its sample, and no longer reads all of a large folder for a
   few files.
 - `duxt tape` on a single file asks `mmlsattr` about it. Rows that nothing is known of show `-` instead of 0, and the
@@ -35,9 +35,9 @@ programs behind; the screen shows what is on tape only.
 - A file given by itself that `--older-than` leaves out counts no item and no owner.
 - `--punch` writes its script also when the scan reached `--time-limit` or could not read a part, and not after Ctrl-C
   or a signal, which it says.
-  It checks that the file is new before the scan, refuses `--exclude` and a file in place of a folder, and leaves out
-  the files read or written fewer than that many days ago to the second, where it took the days of the calendar and
-  reading alone.
+  Before the scan it checks that the file is not there yet, and it refuses `--exclude` and a file given in place of a
+  folder. Its policy counts the days to the second and looks at both reading and writing; in 0.4.0 it counted days of
+  the calendar and looked at reading only.
 - A share of the length on tape is not written as 0% or 100% when it is neither: it has two decimals at most, then
   `>99.99%` or `<0.01%`. `duxt check` on a folder of no length says so. A file whose space on the disk is not known
   adds nothing to ON TAPE.

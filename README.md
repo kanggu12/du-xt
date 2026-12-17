@@ -68,7 +68,8 @@ duxt --json /srv              # every folder, for a program; also --csv and --pr
 ```
 
 Is it full already? [When a disk is full](docs/full-disk.md) goes from "no space left on device" to the file behind it.
-With Go, `go install github.com/kanggu12/du-xt/cmd/duxt@latest` builds duxt from source.
+With Go, `go install github.com/kanggu12/du-xt/cmd/duxt@latest` builds duxt from source. To remove it, delete
+`~/.local/bin/duxt`, and `~/.local/state/duxt` with the scans that `duxt save` kept.
 
 ## What it does
 
