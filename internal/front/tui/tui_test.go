@@ -489,6 +489,26 @@ func TestHelpScrolls(t *testing.T) {
 	if back := ansi.Strip(frameOf(t, 100, 14, true, []string{"?", "pgdown", "pgup", "up"})); back != top {
 		t.Errorf("back up is not the top:\n%s", back)
 	}
+	// End and Home go all the way, as in the folders.
+	for _, keys := range [][]string{{"?", "end"}, {"?", "G"}} {
+		if got := ansi.Strip(frameOf(t, 100, 14, true, keys)); got != end {
+			t.Errorf("%v is not the end:\n%s", keys, got)
+		}
+	}
+	for _, keys := range [][]string{{"?", "end", "home"}, {"?", "pgdown", "g"}} {
+		if got := ansi.Strip(frameOf(t, 100, 14, true, keys)); got != top {
+			t.Errorf("%v is not the top:\n%s", keys, got)
+		}
+	}
+}
+
+// TestNInTheHelpOfTheFoldersOpensTheNowScreen presses n in the help, as in the folders.
+func TestNInTheHelpOfTheFoldersOpensTheNowScreen(t *testing.T) {
+	m := screen(t, 120, 60)
+	m, _ = press(t, m, "?")
+	if m, cmd := press(t, m, "n"); m.mode != modeNow || cmd == nil {
+		t.Errorf("mode %d", m.mode)
+	}
 }
 
 // TestAWrongKeyIsSaid names a key the snapshot does not know.

@@ -390,8 +390,8 @@ server's `/srv` with a clock that stands still, and `duxt browse --demo --snapsh
 the pictures in these guides are such frames. `--keys down,right,n,wait` presses keys first, and `wait` lets the screen
 of what grows now take one more look.
 
-The screen keeps the disk's used space of the last ten seconds, read once a second, for the rate in the header. It is
-the same filesystem count that `duxt now` uses, over a longer time.
+The screen keeps the disk's used space of the last minute, read once a second, for the rate in the header and when the
+disk is full. It is the same filesystem count that `duxt now` uses, over a longer time.
 
 ## Tests
 

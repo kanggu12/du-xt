@@ -147,7 +147,7 @@ func (m model) header() string {
 	sep := Fg(t.Faint).Render("  ·  ")
 	name := t.Chip("duxt") + " " + Fg(t.Ink).Render(version.Short())
 	spin := ""
-	if m.busy() || m.mode == modeNow && m.watchErr == nil {
+	if m.spinning() {
 		// Braille dots turn: a turning circle would echo the chip.
 		spin = " " + Fg(t.Muted).Render(string(spinner[m.ticks%len(spinner)]))
 	}
@@ -196,6 +196,10 @@ func (m model) header() string {
 func (m model) busy() bool {
 	return m.scanning || m.mode == modeDelete || m.mode == modeReview && m.del.plan == nil && m.del.err == nil
 }
+
+// spinning reports whether the header turns: while the program is busy, and while the now
+// screen looks.
+func (m model) spinning() bool { return m.busy() || m.mode == modeNow && m.watchErr == nil }
 
 // leastPlace is the room that a cut path has at least beside the right side.
 const leastPlace = 18

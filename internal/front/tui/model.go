@@ -459,9 +459,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tickMsg:
 		m.ticks++
-		cmds := []tea.Cmd{tick(m.busy())}
+		cmds := []tea.Cmd{tick(m.spinning())}
 		// The disk is read once a second, on the slow ticks.
-		if !m.busy() || m.ticks%8 == 0 {
+		if !m.spinning() || m.ticks%8 == 0 {
 			cmds = append(cmds, m.readUsage())
 		}
 		return m, tea.Batch(cmds...)
@@ -525,6 +525,16 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 				m.helpScroll(-m.bodyHeight())
 			case "pgdown", "space":
 				m.helpScroll(m.bodyHeight())
+			case "home", "g":
+				m.helpOff = 0
+			case "end", "G":
+				m.helpScroll(len(m.helpLines()))
+			// From the folders, n is the screen it is there.
+			case "n":
+				if m.helpFrom != modeNow {
+					m.mode = modeMain
+					return m.key(k)
+				}
 			}
 		}
 		switch k {
