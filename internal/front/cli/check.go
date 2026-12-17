@@ -169,13 +169,14 @@ func tapeLine(w io.Writer, path string, s tree.Sizes, below *bool, asked string,
 // shareText writes a share in whole percent, or with as many decimals as it takes not to
 // read as the other side of the least: 79.7 below 80 is not 80.
 func shareText(share, least float64) string {
-	for decimals := 0; ; decimals++ {
+	for decimals := range 7 {
 		text := strconv.FormatFloat(share, 'f', decimals, 64)
-		shown, _ := strconv.ParseFloat(text, 64)
-		if (shown < least) == (share < least) || decimals == 6 {
+		if shown, _ := strconv.ParseFloat(text, 64); (shown < least) == (share < least) {
 			return text
 		}
 	}
+	// All the digits there are, which read as the number itself.
+	return strconv.FormatFloat(share, 'f', -1, 64)
 }
 
 // percentValue is a share in percent, like 80 or 80%. text is how it was written, with
