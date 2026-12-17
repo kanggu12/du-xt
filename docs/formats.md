@@ -160,7 +160,7 @@ that cannot be read and no folder was given, `top` is `null` beside the `error`.
 | `files` | each file that grew, the most first |
 | `held` | the deleted files still held open at the end, the largest first |
 | `contained` | the path is the one inside a container |
-| `by` | the programs that wrote it; one that ended before it was looked up has an empty name |
+| `by` | the programs that wrote it, those seen writing first, then those that only hold it open for that; one that ended before it was looked up has an empty name |
 | `events` | whether fanotify watched, which takes root |
 | `refused` | how many programs could not be looked at |
 | `lost` | whether the kernel dropped events |

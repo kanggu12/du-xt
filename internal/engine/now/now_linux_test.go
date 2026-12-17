@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -354,5 +355,23 @@ func TestAnInodeNumberGivenAgainIsAnotherFile(t *testing.T) {
 		if len(r.Files) != 1 || !r.Files[0].New || r.Files[0].Grew != ledger.Exactly(st.disk) {
 			t.Errorf("%+v", r.Files)
 		}
+	}
+}
+
+// TestTheProgramSeenWritingIsNamedFirst has a file that a shell writes to, and that the
+// programs it started hold open for writing as well: the shell is the one named first.
+func TestTheProgramSeenWritingIsNamedFirst(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "app.log")
+	if err := os.WriteFile(path, make([]byte, 80_000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := stat(path)
+	files := map[key]*seen{st.key: {path: path, atStart: true, first: 4096, last: st.disk, born: st.key.born, links: 1, present: true,
+		writers: []Proc{{PID: 12, Name: "sleep"}, {PID: 250, Name: "sh"}, {PID: 13, Name: "sleep"}}}}
+	var r Result
+	r.add(files, map[string]*fanwatch.Change{path: {Written: true, PID: 250, Name: "sh"}}, 1)
+	if len(r.Files) != 1 || !slices.Equal(r.Files[0].By, []Proc{{250, "sh"}, {12, "sleep"}, {13, "sleep"}}) {
+		t.Errorf("%+v", r.Files)
 	}
 }

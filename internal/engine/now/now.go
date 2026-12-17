@@ -57,8 +57,8 @@ type File struct {
 	// Grew is how much it grew during the watch, and Disk its space at the end.
 	Grew ledger.Bytes
 	Disk int64
-	// By are the programs that wrote to it or hold it open for that. For a file
-	// in Held they are all that hold it.
+	// By are the programs that wrote to it or hold it open for that, those seen
+	// writing first. For a file in Held they are all that hold it.
 	By []Proc
 }
 
@@ -146,8 +146,10 @@ type seen struct {
 	// upper is where a file written through an overlay filesystem is on the
 	// disk itself, or "".
 	upper string
-	// writers wrote to it or hold it open for that, and readers only read.
+	// writers wrote to it or hold it open for that, and readers only read. wrote are
+	// the numbers of those the kernel told of as they wrote.
 	writers, readers []Proc
+	wrote            []int
 }
 
 // grew is how much the file grew since start.
@@ -182,6 +184,25 @@ func (s *seen) add(p Proc, writing bool) {
 	if !slices.ContainsFunc(*list, func(q Proc) bool { return q.PID == p.PID }) {
 		*list = append(*list, p)
 	}
+}
+
+// writing are the programs that wrote to it or hold it open for that: first those the kernel
+// told of as they wrote, as a program can hold a file only because the one that started it
+// did.
+func (s *seen) writing() []Proc {
+	by := sorted(s.writers)
+	slices.SortStableFunc(by, func(a, b Proc) int {
+		return cmp.Compare(b2i(!slices.Contains(s.wrote, a.PID)), b2i(!slices.Contains(s.wrote, b.PID)))
+	})
+	return by
+}
+
+// b2i is 1 for true.
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // sorted are programs in the order of their numbers.
@@ -411,10 +432,13 @@ func (r *Result) add(files map[key]*seen, changes map[string]*fanwatch.Change, s
 		// likely the same program.
 		if s.event = s.event || made || c.Written; c.PID > 0 && (made || c.Written || len(s.writers) == 0 && s.grew(start) != ledger.Exactly(0)) {
 			s.add(Proc{c.PID, c.Name}, true)
+			if made || c.Written {
+				s.wrote = append(s.wrote, c.PID)
+			}
 		}
 	}
 	for _, s := range files {
-		f := File{Path: s.path, Contained: s.contained, New: s.made || (s.born != 0 && s.born >= start), Deleted: s.links == 0, Grew: s.grew(start), Disk: s.last, By: sorted(s.writers)}
+		f := File{Path: s.path, Contained: s.contained, New: s.made || (s.born != 0 && s.born >= start), Deleted: s.links == 0, Grew: s.grew(start), Disk: s.last, By: s.writing()}
 		if f.Deleted && s.present {
 			held := f
 			held.By = s.holders()
