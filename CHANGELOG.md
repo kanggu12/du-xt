@@ -6,6 +6,13 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+### Added
+
+- `duxt browse --demo` opens the screen on a made-up server's `/srv`, where every key can be tried, deleting as well;
+  nothing of the computer is read or deleted. Its clock and disk go on as a real one's would.
+- The demo image: `docker run --rm -it ghcr.io/kanggu12/du-xt-demo` opens the same without installing anything, for
+  x64 and arm64, and each release has its own.
+
 ## [0.4.2] - 2026-12-18
 
 Fixes what a review of all of duxt found: `duxt delete` and the screen keep a folder that a service or a container has
