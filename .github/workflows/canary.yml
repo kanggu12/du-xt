@@ -1,0 +1,51 @@
+name: canary
+
+# An early warning, once a week: duxt against GNU du of the newest coreutils, in
+# the distributions that have it first, which is what the next releases of the
+# others will have. A folder's size is GNU du's to the byte, and a change in du
+# shows up here before people meet it. A failure here blocks nothing; it says
+# what to look at.
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  du:
+    name: GNU du in ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:sid", "fedora:rawhide", "archlinux:latest"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      # The cases with mounts of their own make a user namespace, as in CI.
+      - name: Let programs make user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Static, so they run in any distribution, and open to the user they run as.
+      - name: Build duxt and the comparison
+        run: |
+          mkdir -p "$RUNNER_TEMP/x"
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/x/duxt" ./cmd/duxt
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/x/compare.test" ./test/compare
+          chmod -R a+rx "$RUNNER_TEMP/x"
+      # As an ordinary user, every case runs, and none may be skipped.
+      - name: Compare
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm --entrypoint du "$IMAGE" --version | head -1
+          docker run --rm --user 1000:1000 -e HOME=/tmp -e COMPARE_ALL=1 -e DUXT=/x/duxt \
+            --security-opt no-new-privileges --security-opt seccomp=unconfined \
+            -v "$RUNNER_TEMP/x:/x:ro" --workdir /tmp --entrypoint /x/compare.test "$IMAGE" \
+            -test.run 'TestTheReferenceAgreesWithGNUdu|TestDuxtWritesWhatDuDoes|TestDuxtAgreesWithTheReference'

@@ -409,6 +409,9 @@ cutting, linking, moving and deleting files. Each is measured by:
    sizes have to match GNU du's to the byte. It also computes `freed`.
 3. **duxt**, read from its JSON and its exit code. Its lines are also compared with du's own for some 60 command lines.
 
+CI compares with the GNU du of Ubuntu's runners. Once a week the comparison also runs, with every case, against the GNU
+du of Debian sid, Fedora Rawhide and Arch Linux, which have the newest coreutils first (`.github/workflows/canary.yml`).
+
 For `duxt grew`, random trees are changed after a moment, with files unpacked with old times and files that only had
 their permissions changed, and the growth of every folder is compared with the reference's.
 

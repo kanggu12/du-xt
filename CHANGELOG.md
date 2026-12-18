@@ -12,6 +12,8 @@ that only fixes raises the patch number. Each release's section here is its rele
   nothing of the computer is read or deleted. Its clock and disk go on as a real one's would.
 - The demo image: `docker run --rm -it ghcr.io/kanggu12/du-xt-demo` opens the same without installing anything, for
   x64 and arm64, and each release has its own.
+- Once a week duxt is compared with the GNU du of the newest coreutils, in Debian sid, Fedora Rawhide and Arch Linux,
+  with every case. It agrees with coreutils 9.12 to the byte.
 
 ## [0.4.2] - 2026-12-18
 
