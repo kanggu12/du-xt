@@ -7,7 +7,7 @@
 #
 # Built from the repository root by .github/workflows/release.yml for every
 # release, for linux/amd64 and linux/arm64; `make demo` builds and opens it
-# from a working tree. The program is the one the release archives carry.
+# from a working tree. The program is built as the release archives' is.
 ARG GO_VERSION=1.26
 # What `duxt version` reports inside the image; the release workflow passes the
 # tag. A local build leaves them empty and the program says what Go knows.

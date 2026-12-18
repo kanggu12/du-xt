@@ -3,5 +3,8 @@
 .git
 .github
 _work
+build
 dist
+scratch
+vendor
 docs/assets
