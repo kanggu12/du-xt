@@ -241,12 +241,12 @@ func (d *Demo) Look(ctx context.Context, _ string, paths []string, p *scan.Progr
 				it.Sizes = tree.Sizes{Disk: ledger.Exactly(f.Disk), Apparent: ledger.Exactly(f.Disk), Freed: ledger.Exactly(f.Disk), Inodes: ledger.Exactly(1)}
 			}
 		}
-		switch path {
-		// The log is written to all the time.
-		case "/srv/www", "/srv/www/logs", "/srv/www/logs/access.log":
-			it.Programs = []remove.Program{{PID: 2481, Name: "java", Files: 1}}
+		// The programs that write to a file in it, which keeps its space until they close it.
+		for _, h := range d.held(path) {
+			it.Programs = append(it.Programs, h.By...)
+		}
 		// Its files are linked into the containers.
-		case "/srv/docker/overlay2", "/srv/docker":
+		if path == "/srv/docker/overlay2" || path == "/srv/docker" {
 			it.Err, it.Where = files.ErrMounted, "/srv/docker/overlay2/8f1c/merged"
 		}
 		items = append(items, it)
@@ -264,29 +264,65 @@ func (n node) latest() time.Duration {
 	return last
 }
 
+// demoLog and demoUpload are the files that programs of the demo keep open and write to. The
+// upload is not in the measured folders: it began with the first look of the now screen.
+const demoLog, demoUpload = "/srv/www/logs/access.log", "/srv/git/lfs/objects/incoming.tmp"
+
+// demoOpen are the programs that have them.
+var demoOpen = []struct {
+	path string
+	by   remove.Program
+}{
+	{path: demoLog, by: remove.Program{PID: 2481, Name: "java", Files: 1}},
+	{path: demoUpload, by: remove.Program{PID: 907, Name: "git-lfs", Files: 1}},
+}
+
+// removed says whether a path of the demo, or a folder it is in, was deleted. With mu held.
+func (d *Demo) removed(path string) bool {
+	return slices.ContainsFunc(d.gone, func(g string) bool { return path == g || strings.HasPrefix(path, g+"/") })
+}
+
+// held are the open files in a path that were not deleted yet, with their space and the
+// program that has each. With mu held.
+func (d *Demo) held(path string) []remove.Held {
+	var list []remove.Held
+	for _, o := range demoOpen {
+		disk := int64(2 * gb)
+		if o.path == demoUpload {
+			disk = d.uploaded
+		}
+		if disk > 0 && !d.removed(o.path) && (o.path == path || strings.HasPrefix(o.path, path+"/")) {
+			list = append(list, remove.Held{Path: o.path, Disk: disk, By: []remove.Program{o.by}})
+		}
+	}
+	return list
+}
+
 // Delete takes what a plan has out of the demo. It touches no file.
 func (d *Demo) Delete(_ context.Context, plan *remove.Plan, p *remove.Progress) *remove.Result {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	r := &remove.Result{Took: 1900 * time.Millisecond}
+	// What a program writes to keeps its space until that closes it. The upload was never
+	// in what was measured, so none of it was counted as freed.
+	var kept int64
 	for _, it := range plan.Going() {
+		for _, h := range d.held(it.Path) {
+			r.Held = append(r.Held, h)
+			if h.Path != demoUpload {
+				kept += h.Disk
+			}
+		}
 		d.gone = append(d.gone, it.Path)
 		r.Gone = append(r.Gone, it)
 		r.Items += least(it.Sizes.Inodes)
 		r.Disk += least(it.Sizes.Disk)
-		// The log that a program writes to keeps its space until that closes it.
-		if len(it.Programs) > 0 {
-			r.Held = append(r.Held, remove.Held{Path: "/srv/www/logs/access.log", Disk: 2 * gb, By: it.Programs})
-		}
 	}
 	p.Items.Store(r.Items)
 	p.Disk.Store(r.Disk)
 	for _, disk := range plan.Disks {
 		disk.After = disk.Before
-		disk.After.Free += least(plan.Freed())
-		for _, h := range r.Held {
-			disk.After.Free -= h.Disk
-		}
+		disk.After.Free += least(plan.Freed()) - kept
 		d.freed += disk.After.Free - disk.Before.Free
 	}
 	return r
@@ -314,9 +350,17 @@ func (d *Demo) Files(_ context.Context, path string, n int) ([]scan.LargestFile,
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	list := slices.DeleteFunc(slices.Clone(demoFiles[path]), func(f scan.LargestFile) bool { return slices.Contains(d.gone, path+"/"+f.Name) })
+	at := d.At.Add(d.elapsed())
 	for i := range list {
 		list[i].Born = d.At.Add(-90 * 24 * time.Hour)
 		list[i].Written, list[i].Length, list[i].Links = list[i].Born, list[i].Disk, 1
+		// The logs are written to: java's all the time, the errors now and then.
+		switch path + "/" + list[i].Name {
+		case demoLog:
+			list[i].Written = at
+		case "/srv/www/logs/error.log":
+			list[i].Written = at.Add(-3 * time.Hour)
+		}
 	}
 	return list[:min(n, len(list))], nil
 }
@@ -367,18 +411,31 @@ func (d *Demo) Watch(ctx context.Context, path string, o now.Options) (*now.Resu
 		before = d.usage()
 	}
 	r := &now.Result{
-		Disk:   mounts.Disk{Path: path, Mount: "/srv", Type: "ext4", Source: "/dev/sdb1"},
-		Took:   took,
-		Before: before,
-		After:  mounts.Usage{Used: before.Used + grew, Free: before.Free - grew},
-		Files: []now.File{
-			{Path: "/srv/git/lfs/objects/incoming.tmp", New: d.looks == 1, Grew: ledger.Exactly(grew / 2), Disk: d.uploaded, By: []now.Proc{{PID: 907, Name: "git-lfs"}}},
-			{Path: "/srv/www/logs/access.log", Grew: ledger.Exactly(grew / 4), Disk: 2 * gb, By: java},
-			{Path: "/srv/www/logs/access.log.1", Deleted: true, Grew: ledger.Exactly(grew / 8), Disk: 900 * mb, By: java},
-			{Path: fmt.Sprintf("/srv/backup/daily/2026-12-15/db/part-%04d", d.looks), New: true, Grew: ledger.Exactly(grew / 8), Disk: grew / 8, By: backup},
-		},
+		Disk: mounts.Disk{Path: path, Mount: "/srv", Type: "ext4", Source: "/dev/sdb1"},
+		Took: took,
 		Held: []now.File{{Path: "/srv/www/logs/access.log.1", Deleted: true, Disk: 900 * mb, By: java}},
 	}
+	// A file deleted from the screen is written to still, as deleted: its program has it open.
+	for _, f := range []now.File{
+		{Path: demoUpload, New: d.looks == 1, Grew: ledger.Exactly(grew / 2), Disk: d.uploaded, By: []now.Proc{{PID: 907, Name: "git-lfs"}}},
+		{Path: demoLog, Grew: ledger.Exactly(grew / 4), Disk: 2 * gb, By: java},
+	} {
+		if f.Deleted = d.removed(f.Path); f.Deleted {
+			r.Held = append(r.Held, now.File{Path: f.Path, Deleted: true, Disk: f.Disk, By: f.By})
+		}
+		r.Files = append(r.Files, f)
+	}
+	r.Files = append(r.Files, now.File{Path: "/srv/www/logs/access.log.1", Deleted: true, Grew: ledger.Exactly(grew / 8), Disk: 900 * mb, By: java})
+	// No new file can be made in a deleted folder: the backup writes nothing then.
+	if part := fmt.Sprintf("/srv/backup/daily/2026-12-15/db/part-%04d", d.looks); !d.removed(part) {
+		r.Files = append(r.Files, now.File{Path: part, New: true, Grew: ledger.Exactly(grew / 8), Disk: grew / 8, By: backup})
+	}
+	// The disk grew by what the files did.
+	var all int64
+	for _, f := range r.Files {
+		all += least(f.Grew)
+	}
+	r.Before, r.After = before, mounts.Usage{Used: before.Used + all, Free: before.Free - all}
 	return r, nil
 }
 

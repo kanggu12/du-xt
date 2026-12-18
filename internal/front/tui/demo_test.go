@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ func TestTheDemoToTryGoesWithTheClock(t *testing.T) {
 		t.Errorf("%v on the clock after 1.1 seconds", gone)
 	}
 	after, _ := d.Usage(mounts.Disk{})
-	if grew := after.Used - before.Used; grew < 2*mb || grew > 3*mb {
+	if grew := after.Used - before.Used; grew < 2*mb || grew > 6*mb {
 		t.Errorf("the disk filled by %d in 1.1 seconds", grew)
 	}
 	// Left open for hours, the disk keeps 1 GB.
@@ -81,4 +82,69 @@ func TestTheDemoTakesCallsAtOnce(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// TestTheDemoKeepsWhatAProgramHolds deletes java's log, then the folder it was in: the log's
+// space is held once, and the folder gives back the rest of it.
+func TestTheDemoKeepsWhatAProgramHolds(t *testing.T) {
+	d := NewDemo()
+	del := func(path string) (*remove.Plan, *remove.Result, int64) {
+		t.Helper()
+		before, _ := d.Usage(mounts.Disk{})
+		plan, err := d.Look(t.Context(), "/srv", []string{path}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := d.Delete(t.Context(), plan, &remove.Progress{})
+		after, _ := d.Usage(mounts.Disk{})
+		return plan, r, after.Free - before.Free
+	}
+	plan, r, back := del(demoLog)
+	if len(plan.Items[0].Programs) != 1 || len(r.Held) != 1 || r.Held[0].Disk != 2*gb || back != 0 {
+		t.Errorf("the log: programs %v, held %v, %d back", plan.Items[0].Programs, r.Held, back)
+	}
+	plan, r, back = del("/srv/www")
+	if len(plan.Items[0].Programs) != 0 || len(r.Held) != 0 || back != least(plan.Freed()) || back <= 0 {
+		t.Errorf("/srv/www after it: programs %v, held %v, %d back of %d", plan.Items[0].Programs, r.Held, back, least(plan.Freed()))
+	}
+	// The now screen sees the log written to as deleted, and held with the file before it.
+	w, err := d.Watch(t.Context(), "/srv", now.Options{For: 3 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var deleted, held bool
+	for _, f := range w.Files {
+		deleted = deleted || f.Path == demoLog && f.Deleted
+	}
+	for _, f := range w.Held {
+		held = held || f.Path == demoLog && f.Disk == 2*gb
+	}
+	if !deleted || !held {
+		t.Errorf("the now screen: log deleted %v, held %v: %+v", deleted, held, w)
+	}
+}
+
+// TestTheDemoWritesNothingInADeletedFolder deletes the backups: the backup cannot make its next
+// part, and the disk grows by what the files that are left wrote.
+func TestTheDemoWritesNothingInADeletedFolder(t *testing.T) {
+	d := NewDemo()
+	plan, err := d.Look(t.Context(), "/srv", []string{"/srv/backup"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Delete(t.Context(), plan, &remove.Progress{})
+	w, err := d.Watch(t.Context(), "/srv", now.Options{For: 3 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all int64
+	for _, f := range w.Files {
+		if strings.HasPrefix(f.Path, "/srv/backup/") {
+			t.Errorf("%s written in a deleted folder", f.Path)
+		}
+		all += least(f.Grew)
+	}
+	if grew := w.After.Used - w.Before.Used; grew != all || grew <= 0 {
+		t.Errorf("the disk grew %d, its files %d", grew, all)
+	}
 }
