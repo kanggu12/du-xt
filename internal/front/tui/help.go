@@ -77,18 +77,21 @@ func (m model) helpLines() []string {
 	t := m.th
 	head := lipgloss.NewStyle().Bold(true).Foreground(t.Muted)
 	logo := t.bigLogo()
-	beside := []string{"", "",
-		lipgloss.NewStyle().Bold(true).Foreground(t.Ink).Render("duxt") + "  " + Fg(t.Muted).Render(version.Short()),
-		"", "", ""}
-	// Beside the logo, in as many lines as it takes.
-	for i, l := range strings.Split(ansi.Wordwrap(i18n.T("tui.about"), max(m.width-logoW-6, 20), ""), "\n") {
-		if 3+i < len(beside) {
-			beside[3+i] = Fg(t.Ink).Render(l)
-		}
+	beside := []string{"", "", lipgloss.NewStyle().Bold(true).Foreground(t.Ink).Render("duxt") + "  " + Fg(t.Muted).Render(version.Short())}
+	// Beside the logo, in as many lines as it takes: on a narrow screen they go on below it.
+	for l := range strings.SplitSeq(ansi.Wordwrap(i18n.T("tui.about"), max(m.width-logoW-6, 20), ""), "\n") {
+		beside = append(beside, Fg(t.Ink).Render(l))
 	}
 	var lines []string
-	for i, l := range logo {
-		lines = append(lines, " "+l+"   "+beside[i])
+	for i := range max(len(logo), len(beside)) {
+		l, b := strings.Repeat(" ", logoW), ""
+		if i < len(logo) {
+			l = logo[i]
+		}
+		if i < len(beside) {
+			b = beside[i]
+		}
+		lines = append(lines, " "+l+"   "+b)
 	}
 	lines = append(lines, "", " "+head.Render(i18n.T("tui.help.keys")))
 	keys := [][3]string{
