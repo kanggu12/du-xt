@@ -29,7 +29,8 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      # The cases with mounts of their own make a user namespace, as in CI.
+      # The cases with mounts of their own make a user namespace, as in CI, and mount in
+      # it, which Docker's AppArmor profile would refuse: the container runs without one.
       - name: Let programs make user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       # Static, so they run in any distribution, and open to the user they run as.
@@ -46,6 +47,6 @@ jobs:
         run: |
           docker run --rm --entrypoint du "$IMAGE" --version | head -1
           docker run --rm --user 1000:1000 -e HOME=/tmp -e COMPARE_ALL=1 -e DUXT=/x/duxt \
-            --security-opt no-new-privileges --security-opt seccomp=unconfined \
+            --security-opt no-new-privileges --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
             -v "$RUNNER_TEMP/x:/x:ro" --workdir /tmp --entrypoint /x/compare.test "$IMAGE" \
             -test.run 'TestTheReferenceAgreesWithGNUdu|TestDuxtWritesWhatDuDoes|TestDuxtAgreesWithTheReference'
