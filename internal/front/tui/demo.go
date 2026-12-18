@@ -19,14 +19,20 @@ import (
 	"github.com/kanggu12/du-xt/internal/machine/mounts"
 )
 
-// Demo is a made-up server's /srv, for the README's pictures and the tests: a
-// backup that came in the night, a git server that writes its packs, and a
-// disk filling at 2 MB a second. Its clock moves a second at each reading of
-// the time, and the length of a look at each look.
+// Demo is a made-up server's /srv, for trying the screen, the README's pictures and the
+// tests: a backup that came in the night, a git server that writes its packs, and a disk
+// filling at 2 MB a second. For a frame its clock moves a second at each reading of the
+// time, and the length of a look at each look; one to try goes with this computer's.
 type Demo struct {
+	// mu keeps the calls of the screen apart: they come from more than one goroutine.
+	mu sync.Mutex
 	// At is when the demo stands, and ticks how many seconds have gone.
 	At    time.Time
 	ticks int
+	// live is a demo to try, whose clock goes on from start as this computer's does: a look
+	// of the now screen takes as long as it says.
+	live  bool
+	start time.Time
 	// looks counts the looks of the now screen, and uploaded is how large the upload that
 	// they see has become.
 	looks    int
@@ -39,6 +45,22 @@ type Demo struct {
 
 // NewDemo returns the demo at a fixed time.
 func NewDemo() *Demo { return &Demo{At: time.Date(2026, 12, 15, 15, 2, 0, 0, time.Local)} }
+
+// NewLiveDemo returns the demo to try, which starts at the same moment and goes on with
+// this computer's clock.
+func NewLiveDemo() *Demo {
+	d := NewDemo()
+	d.live, d.start = true, time.Now()
+	return d
+}
+
+// elapsed is how long the demo has run on its clock: whole seconds, as the disk fills by them.
+func (d *Demo) elapsed() time.Duration {
+	if d.live {
+		return time.Since(d.start).Truncate(time.Second)
+	}
+	return time.Duration(d.ticks) * time.Second
+}
 
 // Sizes of the demo.
 const (
@@ -115,7 +137,14 @@ func srv() node {
 var demos sync.Map
 
 // Scan builds the demo's tree with the moments asked for.
-func (d *Demo) Scan(_ context.Context, path string, o scan.Options, p *scan.Progress) (*scan.Result, error) {
+func (d *Demo) Scan(ctx context.Context, path string, o scan.Options, p *scan.Progress) (*scan.Result, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.scan(ctx, path, o, p)
+}
+
+// scan is Scan, with mu held.
+func (d *Demo) scan(_ context.Context, path string, o scan.Options, p *scan.Progress) (*scan.Result, error) {
 	key := fmt.Sprint(path, d.At.UnixNano(), o.Since, d.gone)
 	made, ok := demos.Load(key)
 	if !ok {
@@ -177,11 +206,13 @@ func without(n node, at string, gone []string) node {
 
 // Look is what `duxt delete` would say of some paths of the demo.
 func (d *Demo) Look(ctx context.Context, _ string, paths []string, p *scan.Progress) (*remove.Plan, error) {
-	r, err := d.Scan(ctx, "/srv", scan.Options{}, p)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	r, err := d.scan(ctx, "/srv", scan.Options{}, p)
 	if err != nil {
 		return nil, err
 	}
-	at := d.At.Add(time.Duration(d.ticks) * time.Second)
+	at := d.At.Add(d.elapsed())
 	var items []*remove.Item
 	for _, path := range paths {
 		it := &remove.Item{Given: path, Path: path, Kind: remove.File, Err: fs.ErrNotExist}
@@ -221,8 +252,7 @@ func (d *Demo) Look(ctx context.Context, _ string, paths []string, p *scan.Progr
 		items = append(items, it)
 	}
 	disk, _ := d.Disk("/srv")
-	before, _ := d.Usage(disk)
-	return remove.MadeUp(items, disk, before, at), nil
+	return remove.MadeUp(items, disk, d.usage(), at), nil
 }
 
 // latest is how long ago the last of its files was written.
@@ -236,6 +266,8 @@ func (n node) latest() time.Duration {
 
 // Delete takes what a plan has out of the demo. It touches no file.
 func (d *Demo) Delete(_ context.Context, plan *remove.Plan, p *remove.Progress) *remove.Result {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	r := &remove.Result{Took: 1900 * time.Millisecond}
 	for _, it := range plan.Going() {
 		d.gone = append(d.gone, it.Path)
@@ -279,6 +311,8 @@ var demoFiles = map[string][]scan.LargestFile{
 
 // Files lists the files of the demo that have names.
 func (d *Demo) Files(_ context.Context, path string, n int) ([]scan.LargestFile, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	list := slices.DeleteFunc(slices.Clone(demoFiles[path]), func(f scan.LargestFile) bool { return slices.Contains(d.gone, path+"/"+f.Name) })
 	for i := range list {
 		list[i].Born = d.At.Add(-90 * 24 * time.Hour)
@@ -289,21 +323,40 @@ func (d *Demo) Files(_ context.Context, path string, n int) ([]scan.LargestFile,
 
 // Usage fills the demo's disk by 2 MB a second of its clock.
 func (d *Demo) Usage(mounts.Disk) (mounts.Usage, error) {
-	grew := int64(d.ticks)*2*mb - d.freed
-	return mounts.Usage{Used: demoUsed + grew, Free: demoFree - grew, Size: demoUsed + demoFree}, nil
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.usage(), nil
+}
+
+// usage is Usage, with mu held.
+func (d *Demo) usage() mounts.Usage {
+	grew := int64(d.elapsed()/time.Second)*2*mb - d.freed
+	return mounts.Usage{Used: demoUsed + grew, Free: demoFree - grew, Size: demoUsed + demoFree}
 }
 
 // Watch is what `duxt now` would see on the demo's disk.
-func (d *Demo) Watch(_ context.Context, path string, o now.Options) (*now.Result, error) {
+func (d *Demo) Watch(ctx context.Context, path string, o now.Options) (*now.Result, error) {
 	java := []now.Proc{{PID: 2481, Name: "java"}}
 	backup := []now.Proc{{PID: 3310, Name: "backup-agent"}}
+	took := o.For
+	// One to try waits as long as a look does, and the screen can leave in the meantime.
+	if d.live {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(took):
+		}
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	// The disk fills by 1 to 4 MB a second, a different rate at each look.
 	d.looks++
-	took := o.For
 	// A look takes its length on the demo's clock, so the looks on the now
 	// screen are as far apart as they say: the call to Now that dates it adds
 	// the last second.
-	d.ticks += int(took/time.Second) - 1
+	if !d.live {
+		d.ticks += int(took/time.Second) - 1
+	}
 	grew := int64(took/time.Second) * []int64{2, 3, 1, 2, 4, 2}[d.looks%6] * mb
 	// The upload goes on from look to look, and the backup writes a new part in each.
 	d.uploaded += grew / 2
@@ -323,8 +376,14 @@ func (d *Demo) Watch(_ context.Context, path string, o now.Options) (*now.Result
 	return r, nil
 }
 
-// Now is the demo's clock, a second later at each call.
+// Now is the demo's clock: for a frame a second later at each call, and for one to try as
+// much later as this computer's.
 func (d *Demo) Now() time.Time {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.live {
+		return d.At.Add(time.Since(d.start))
+	}
 	d.ticks++
 	return d.At.Add(time.Duration(d.ticks) * time.Second)
 }
