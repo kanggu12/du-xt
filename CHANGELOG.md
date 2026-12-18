@@ -6,6 +6,11 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-18
+
+Adds a demo of the screen on a made-up server, to try every key, deleting as well, also as a container image that needs
+nothing installed, and a weekly comparison with the GNU du of the newest coreutils.
+
 ### Added
 
 - `duxt browse --demo` opens the screen on a made-up server's `/srv`, where every key can be tried, deleting as well;
@@ -294,7 +299,8 @@ The first release, for Linux on x64 and arm64: what fills a disk, what grew in i
 - `duxt doctor` says what duxt can see of a folder: whether the filesystem records when files are made, whether
   fanotify can watch it, the programs whose files cannot be read, the saved scans, and how fast it answers.
 
-[Unreleased]: https://github.com/kanggu12/du-xt/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/kanggu12/du-xt/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/kanggu12/du-xt/releases/tag/v0.5.0
 [0.4.2]: https://github.com/kanggu12/du-xt/releases/tag/v0.4.2
 [0.4.1]: https://github.com/kanggu12/du-xt/releases/tag/v0.4.1
 [0.4.0]: https://github.com/kanggu12/du-xt/releases/tag/v0.4.0

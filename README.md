@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/kanggu12/du-xt/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/kanggu12/du-xt/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/kanggu12/du-xt/releases"><img alt="Release v0.4.2" src="docs/assets/badges/release.svg"></a>
+  <a href="https://github.com/kanggu12/du-xt/releases"><img alt="Release v0.5.0" src="docs/assets/badges/release.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="docs/assets/badges/license.svg"></a>
   <a href="https://github.com/kanggu12/du-xt/pkgs/container/du-xt-demo"><img alt="Demo image" src="docs/assets/badges/demo.svg"></a>
   <img alt="Runs on Linux, x64 and arm64" src="docs/assets/badges/runs-on.svg">
@@ -44,8 +44,8 @@ options and writes its lines, so it also works in place of du in scripts.
 Linux on x64 or arm64:
 
 ```sh
-# 1. Install v0.4.2 into ~/.local/bin.
-curl -fsSL https://github.com/kanggu12/du-xt/releases/download/v0.4.2/du-xt-0.4.2-linux-installer.sh | sh
+# 1. Install v0.5.0 into ~/.local/bin.
+curl -fsSL https://github.com/kanggu12/du-xt/releases/download/v0.5.0/du-xt-0.5.0-linux-installer.sh | sh
 export PATH="$HOME/.local/bin:$PATH"   # this shell; the installer says if your PATH needs it
 
 # 2. Open the screen on the root disk.
