@@ -14,6 +14,7 @@
   <a href="https://github.com/kanggu12/du-xt/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/kanggu12/du-xt/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/kanggu12/du-xt/releases"><img alt="Release v0.4.2" src="docs/assets/badges/release.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="docs/assets/badges/license.svg"></a>
+  <a href="https://github.com/kanggu12/du-xt/pkgs/container/du-xt-demo"><img alt="Demo image" src="docs/assets/badges/demo.svg"></a>
   <img alt="Runs on Linux, x64 and arm64" src="docs/assets/badges/runs-on.svg">
 </p>
 
@@ -68,6 +69,8 @@ duxt --json /srv              # every folder, for a program; also --csv and --pr
 ```
 
 Is it full already? [When a disk is full](docs/full-disk.md) goes from "no space left on device" to the file behind it.
+To try the screen first, deleting as well, on a made-up server: `docker run --rm -it ghcr.io/kanggu12/du-xt-demo`, or
+`duxt browse --demo` once it is installed. Nothing of the computer is read or deleted.
 To remove what the script installed, delete `~/.local/bin/duxt`, and `~/.local/state/duxt` with the scans that `duxt
 save` kept. With Go, `go install github.com/kanggu12/du-xt/cmd/duxt@latest` builds duxt from source.
 

@@ -32,6 +32,7 @@ badge() {
 # The release in duxt's sky blue, the rest in grey.
 badge release "release-v$version-0369a1"
 badge license "license-MIT-555"
+badge demo "demo-ghcr.io-555"
 badge runs-on "runs%20on-Linux%20x64%20and%20arm64-555"
 
 # The README's alt text says the same, for a reader without images.
