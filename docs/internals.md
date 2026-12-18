@@ -411,6 +411,8 @@ cutting, linking, moving and deleting files. Each is measured by:
 
 CI compares with the GNU du of Ubuntu's runners. Once a week the comparison also runs, with every case, against the GNU
 du of Debian sid, Fedora Rawhide and Arch Linux, which have the newest coreutils first (`.github/workflows/canary.yml`).
+In December 2026 that was coreutils 9.12. At each release, `.github/workflows/installers.yml` installs the published
+release on x64 and arm64, and pulls the demo image and runs it.
 
 For `duxt grew`, random trees are changed after a moment, with files unpacked with old times and files that only had
 their permissions changed, and the growth of every folder is compared with the reference's.

@@ -158,7 +158,7 @@ a Storage Scale cluster.
 | Guide | What it covers |
 |:---|:---|
 | [When a disk is full](docs/full-disk.md) | from the error to the file, the program or the folder, question by question |
-| [The screen](docs/screen.md) | its parts, its keys, deleting from it, and which disk it shows |
+| [The screen](docs/screen.md) | its parts, its keys, deleting from it, which disk it shows, and a demo to try it |
 | [Commands](docs/commands.md) | every command and option, how to read each table, where duxt differs from du, exit codes |
 | [Output for programs](docs/formats.md) | JSON, CSV and Prometheus |
 | [Internals](docs/internals.md) | the layers, what each size means, how a scan, a watch and a deletion work, the speed, the tests |
