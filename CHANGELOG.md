@@ -10,7 +10,8 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 - In the demo, deleting java's log and then the folder it was in counted the log's 2 GB as held twice, so the folder
   gave back 2 GB too little. The now screen showed the files deleted from the demo as if they were still there, and the
-  backup writing into a deleted folder.
+  backup writing into a deleted folder. Its list of files said java's log was not written to lately, though its folder
+  said it was.
 - The help screen cut short what duxt is on a narrow terminal.
 - The Korean footer says when a scan was measured more plainly.
 
