@@ -54,10 +54,10 @@ func NewLiveDemo() *Demo {
 	return d
 }
 
-// elapsed is how long the demo has run on its clock: whole seconds, as the disk fills by them.
+// elapsed is how long the demo has run on its clock.
 func (d *Demo) elapsed() time.Duration {
 	if d.live {
-		return time.Since(d.start).Truncate(time.Second)
+		return time.Since(d.start)
 	}
 	return time.Duration(d.ticks) * time.Second
 }
@@ -328,9 +328,10 @@ func (d *Demo) Usage(mounts.Disk) (mounts.Usage, error) {
 	return d.usage(), nil
 }
 
-// usage is Usage, with mu held.
+// usage is Usage, with mu held. The disk fills evenly with the clock, so the rate in the
+// header stays at 2 MB a second, until 1 GB is left: a demo left open is never past full.
 func (d *Demo) usage() mounts.Usage {
-	grew := int64(d.elapsed()/time.Second)*2*mb - d.freed
+	grew := int64(min(d.elapsed().Seconds()*2*float64(mb), float64(demoFree-gb))) - d.freed
 	return mounts.Usage{Used: demoUsed + grew, Free: demoFree - grew, Size: demoUsed + demoFree}
 }
 
@@ -360,11 +361,16 @@ func (d *Demo) Watch(ctx context.Context, path string, o now.Options) (*now.Resu
 	grew := int64(took/time.Second) * []int64{2, 3, 1, 2, 4, 2}[d.looks%6] * mb
 	// The upload goes on from look to look, and the backup writes a new part in each.
 	d.uploaded += grew / 2
+	// A frame stands at the disk as it was; the one to try at the disk as it is.
+	before := mounts.Usage{Used: demoUsed, Free: demoFree}
+	if d.live {
+		before = d.usage()
+	}
 	r := &now.Result{
 		Disk:   mounts.Disk{Path: path, Mount: "/srv", Type: "ext4", Source: "/dev/sdb1"},
 		Took:   took,
-		Before: mounts.Usage{Used: demoUsed, Free: demoFree},
-		After:  mounts.Usage{Used: demoUsed + grew, Free: demoFree - grew},
+		Before: before,
+		After:  mounts.Usage{Used: before.Used + grew, Free: before.Free - grew},
 		Files: []now.File{
 			{Path: "/srv/git/lfs/objects/incoming.tmp", New: d.looks == 1, Grew: ledger.Exactly(grew / 2), Disk: d.uploaded, By: []now.Proc{{PID: 907, Name: "git-lfs"}}},
 			{Path: "/srv/www/logs/access.log", Grew: ledger.Exactly(grew / 4), Disk: 2 * gb, By: java},

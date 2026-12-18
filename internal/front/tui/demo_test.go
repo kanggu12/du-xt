@@ -27,8 +27,13 @@ func TestTheDemoToTryGoesWithTheClock(t *testing.T) {
 		t.Errorf("%v on the clock after 1.1 seconds", gone)
 	}
 	after, _ := d.Usage(mounts.Disk{})
-	if grew := after.Used - before.Used; grew != 2*mb {
-		t.Errorf("the disk filled by %d in a second", grew)
+	if grew := after.Used - before.Used; grew < 2*mb || grew > 3*mb {
+		t.Errorf("the disk filled by %d in 1.1 seconds", grew)
+	}
+	// Left open for hours, the disk keeps 1 GB.
+	d.start = d.start.Add(-100 * time.Hour)
+	if u, _ := d.Usage(mounts.Disk{}); u.Free != gb {
+		t.Errorf("%d free after 100 hours", u.Free)
 	}
 }
 
@@ -50,26 +55,30 @@ func TestALookOfTheDemoTakesItsTime(t *testing.T) {
 }
 
 // TestTheDemoTakesCallsAtOnce calls the demo to try from several goroutines, as the screen
-// does: with -race, what they share has to be kept apart.
+// does: one deletes again and again while the others read what that changes. With -race,
+// what they share has to be kept apart.
 func TestTheDemoTakesCallsAtOnce(t *testing.T) {
 	d := NewLiveDemo()
 	var wg sync.WaitGroup
-	for range 4 {
+	wg.Go(func() {
+		for _, path := range []string{"/srv/tmp", "/srv/cache", "/srv/mail", "/srv/www/logs/error.log", "/srv/README"} {
+			if plan, err := d.Look(t.Context(), "/srv", []string{path}, nil); err == nil {
+				d.Delete(t.Context(), plan, &remove.Progress{})
+			}
+		}
+	})
+	for _, read := range []func(){
+		func() { d.Now() },
+		func() { d.Usage(mounts.Disk{}) },
+		func() { d.Files(t.Context(), "/srv", 3) },
+		func() { d.Scan(t.Context(), "/srv", scan.Options{}, nil) },
+		func() { d.Watch(t.Context(), "/srv", now.Options{For: time.Millisecond}) },
+	} {
 		wg.Go(func() {
-			for range 20 {
-				d.Now()
-				d.Usage(mounts.Disk{})
-				d.Files(t.Context(), "/srv", 3)
-				d.Scan(t.Context(), "/srv", scan.Options{}, nil)
-				d.Watch(t.Context(), "/srv", now.Options{For: time.Millisecond})
+			for range 50 {
+				read()
 			}
 		})
 	}
-	wg.Go(func() {
-		plan, err := d.Look(t.Context(), "/srv", []string{"/srv/tmp"}, nil)
-		if err == nil {
-			d.Delete(t.Context(), plan, &remove.Progress{})
-		}
-	})
 	wg.Wait()
 }

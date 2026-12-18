@@ -28,7 +28,8 @@ type Backend interface {
 	Look(ctx context.Context, top string, paths []string, p *scan.Progress) (*remove.Plan, error)
 	// Delete deletes what a plan has.
 	Delete(ctx context.Context, plan *remove.Plan, p *remove.Progress) *remove.Result
-	// Now is the time. The demo's stands still.
+	// Now is the time. The demo's moves a second at each reading for a frame, and with the
+	// computer's clock when it is tried.
 	Now() time.Time
 }
 
