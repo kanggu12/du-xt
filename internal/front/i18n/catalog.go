@@ -543,7 +543,7 @@ var ko = map[string]string{
 	"tui.full-in":          "%s 뒤 가득",
 	"tui.elsewhere":        "다른 파일시스템 %s개 뺌",
 	"tui.mounted":          "다른 파일시스템 %s개가 안에 마운트되어 있습니다.",
-	"tui.at":               "%s에 잼",
+	"tui.at":               "%s에 측정",
 	"tui.largest":          "가장 큰 파일",
 	"tui.of":               "%s 중",
 	"tui.full":             "가득 참",
