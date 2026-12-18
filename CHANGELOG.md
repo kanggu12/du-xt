@@ -6,6 +6,11 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-18
+
+Fixes the demo's sums after a deletion and what its now screen shows of deleted files, and the help screen on a narrow
+terminal.
+
 ### Fixed
 
 - In the demo, deleting java's log and then the folder it was in counted the log's 2 GB as held twice, so the folder
@@ -308,7 +313,8 @@ The first release, for Linux on x64 and arm64: what fills a disk, what grew in i
 - `duxt doctor` says what duxt can see of a folder: whether the filesystem records when files are made, whether
   fanotify can watch it, the programs whose files cannot be read, the saved scans, and how fast it answers.
 
-[Unreleased]: https://github.com/kanggu12/du-xt/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/kanggu12/du-xt/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/kanggu12/du-xt/releases/tag/v0.5.1
 [0.5.0]: https://github.com/kanggu12/du-xt/releases/tag/v0.5.0
 [0.4.2]: https://github.com/kanggu12/du-xt/releases/tag/v0.4.2
 [0.4.1]: https://github.com/kanggu12/du-xt/releases/tag/v0.4.1
