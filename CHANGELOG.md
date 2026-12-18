@@ -22,8 +22,8 @@ nothing installed, and a weekly comparison with the GNU du of the newest coreuti
 
 ## [0.4.2] - 2026-12-18
 
-Fixes what a review of all of duxt found: `duxt delete` and the screen keep a folder that a service or a container has
-a mount in, `--time-limit` holds while a folder is opened, and the `duxt diff` table shows a folder that was moved.
+Fixes eleven faults across duxt. Among them, `duxt delete` and the screen keep a folder that a service or a container
+has a mount in, `--time-limit` holds while a folder is opened, and the `duxt diff` table shows a folder that was moved.
 
 ### Fixed
 
