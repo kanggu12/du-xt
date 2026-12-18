@@ -6,6 +6,14 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+### Fixed
+
+- In the demo, deleting java's log and then the folder it was in counted the log's 2 GB as held twice, so the folder
+  gave back 2 GB too little. The now screen showed the files deleted from the demo as if they were still there, and the
+  backup writing into a deleted folder.
+- The help screen cut short what duxt is on a narrow terminal.
+- The Korean footer says when a scan was measured more plainly.
+
 ## [0.5.0] - 2026-12-18
 
 Adds a demo of the screen on a made-up server, to try every key, deleting as well, also as a container image that needs
