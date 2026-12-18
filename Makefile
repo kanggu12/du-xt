@@ -6,7 +6,7 @@ GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.9.0
 # The project's own packages, without the ones in ignored folders.
 PKGS := ./cmd/... ./internal/... ./test/...
 
-.PHONY: build check fmt tidy vet lint test throwaway compare vuln fuzz notices badges snapshot clean
+.PHONY: build check fmt tidy vet lint test throwaway compare vuln fuzz notices badges snapshot demo clean
 
 ## build: the binary, in dist/
 build:
@@ -72,6 +72,11 @@ badges:
 snapshot:
 	GOBIN=$(CURDIR)/build/tools go install github.com/goreleaser/goreleaser/v2@v2.19.0
 	build/tools/goreleaser release --snapshot --clean --config .github/goreleaser.yaml
+
+## demo: the demo image from this work tree, opened in this terminal (needs Docker)
+demo:
+	docker build -f docker/demo.Dockerfile -t du-xt-demo .
+	docker run --rm -it du-xt-demo
 
 clean:
 	rm -rf dist build
