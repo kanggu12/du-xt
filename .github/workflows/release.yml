@@ -77,8 +77,9 @@ jobs:
           subject-checksums: ${{ steps.sums.outputs.path }}
 
   # The demo image: the screen on a made-up server, without installing anything.
+  # It goes out with a release that went out.
   demo-image:
-    needs: ci
+    needs: [ci, release]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -142,10 +143,6 @@ jobs:
   # the demo image as people pull it.
   installers:
     needs: [release, demo-image]
-    # The demo image's check pulls it as this repository.
-    permissions:
-      contents: read
-      packages: read
     uses: ./.github/workflows/installers.yml
     with:
       version: ${{ github.ref_name }}

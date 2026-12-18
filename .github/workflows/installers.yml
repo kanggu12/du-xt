@@ -64,9 +64,6 @@ jobs:
         os: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
-    permissions:
-      contents: read
-      packages: read
     steps:
       - name: the release
         id: release
@@ -77,11 +74,7 @@ jobs:
           v=${WANT:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)}
           case "$v" in v*) ;; *) v=v$v ;; esac
           echo "version=$v" >>"$GITHUB_OUTPUT"
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      # Pulled without logging in, as people pull it: a package that is not public fails here.
       - name: pull, run
         env:
           V: ${{ steps.release.outputs.version }}
