@@ -119,8 +119,43 @@ func TestTheDemoKeepsWhatAProgramHolds(t *testing.T) {
 	for _, f := range w.Held {
 		held = held || f.Path == demoLog && f.Disk == 2*gb
 	}
-	if !deleted || !held {
-		t.Errorf("the now screen: log deleted %v, held %v: %+v", deleted, held, w)
+	if !deleted || !held || w.Held[0].Path != demoLog {
+		t.Errorf("the now screen: log deleted %v, held %v, largest first: %+v", deleted, held, w.Held)
+	}
+}
+
+// TestTheDemoKeepsTheUploadApart deletes the folder that git-lfs uploads into: the upload is
+// held, though it was never measured and so never counted as freed. Before it began, it does
+// not begin in the deleted folder.
+func TestTheDemoKeepsTheUploadApart(t *testing.T) {
+	look := func(d *Demo) *now.Result {
+		t.Helper()
+		w, err := d.Watch(t.Context(), "/srv", now.Options{For: 3 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	d := NewDemo()
+	look(d)
+	before, _ := d.Usage(mounts.Disk{})
+	plan, err := d.Look(t.Context(), "/srv", []string{"/srv/git"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := d.Delete(t.Context(), plan, &remove.Progress{})
+	after, _ := d.Usage(mounts.Disk{})
+	if len(r.Held) != 1 || r.Held[0].Path != demoUpload || after.Free-before.Free != least(plan.Freed()) {
+		t.Errorf("held %v, %d back of %d", r.Held, after.Free-before.Free, least(plan.Freed()))
+	}
+	// Deleted before the now screen was opened, it has no upload.
+	d = NewDemo()
+	plan, _ = d.Look(t.Context(), "/srv", []string{"/srv/git"}, nil)
+	d.Delete(t.Context(), plan, &remove.Progress{})
+	for _, f := range look(d).Files {
+		if f.Path == demoUpload {
+			t.Errorf("an upload began in a deleted folder: %+v", f)
+		}
 	}
 }
 

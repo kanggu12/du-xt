@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io/fs"
@@ -403,8 +404,13 @@ func (d *Demo) Watch(ctx context.Context, path string, o now.Options) (*now.Resu
 		d.ticks += int(took/time.Second) - 1
 	}
 	grew := int64(took/time.Second) * []int64{2, 3, 1, 2, 4, 2}[d.looks%6] * mb
-	// The upload goes on from look to look, and the backup writes a new part in each.
-	d.uploaded += grew / 2
+	// The upload goes on from look to look, and the backup writes a new part in each. No new
+	// file can be made in a deleted folder: an upload that had not begun does not begin there.
+	started := d.uploaded > 0
+	uploads := started || !d.removed(demoUpload)
+	if uploads {
+		d.uploaded += grew / 2
+	}
 	// A frame stands at the disk as it was; the one to try at the disk as it is.
 	before := mounts.Usage{Used: demoUsed, Free: demoFree}
 	if d.live {
@@ -416,17 +422,18 @@ func (d *Demo) Watch(ctx context.Context, path string, o now.Options) (*now.Resu
 		Held: []now.File{{Path: "/srv/www/logs/access.log.1", Deleted: true, Disk: 900 * mb, By: java}},
 	}
 	// A file deleted from the screen is written to still, as deleted: its program has it open.
-	for _, f := range []now.File{
-		{Path: demoUpload, New: d.looks == 1, Grew: ledger.Exactly(grew / 2), Disk: d.uploaded, By: []now.Proc{{PID: 907, Name: "git-lfs"}}},
-		{Path: demoLog, Grew: ledger.Exactly(grew / 4), Disk: 2 * gb, By: java},
-	} {
+	open := []now.File{{Path: demoLog, Grew: ledger.Exactly(grew / 4), Disk: 2 * gb, By: java}}
+	if uploads {
+		open = slices.Insert(open, 0, now.File{Path: demoUpload, New: !started, Grew: ledger.Exactly(grew / 2), Disk: d.uploaded, By: []now.Proc{{PID: 907, Name: "git-lfs"}}})
+	}
+	for _, f := range open {
 		if f.Deleted = d.removed(f.Path); f.Deleted {
 			r.Held = append(r.Held, now.File{Path: f.Path, Deleted: true, Disk: f.Disk, By: f.By})
 		}
 		r.Files = append(r.Files, f)
 	}
 	r.Files = append(r.Files, now.File{Path: "/srv/www/logs/access.log.1", Deleted: true, Grew: ledger.Exactly(grew / 8), Disk: 900 * mb, By: java})
-	// No new file can be made in a deleted folder: the backup writes nothing then.
+	// Nor can the backup write its next part in one.
 	if part := fmt.Sprintf("/srv/backup/daily/2026-12-15/db/part-%04d", d.looks); !d.removed(part) {
 		r.Files = append(r.Files, now.File{Path: part, New: true, Grew: ledger.Exactly(grew / 8), Disk: grew / 8, By: backup})
 	}
@@ -436,6 +443,8 @@ func (d *Demo) Watch(ctx context.Context, path string, o now.Options) (*now.Resu
 		all += least(f.Grew)
 	}
 	r.Before, r.After = before, mounts.Usage{Used: before.Used + all, Free: before.Free - all}
+	// The largest first, as duxt now lists them.
+	slices.SortStableFunc(r.Held, func(a, b now.File) int { return cmp.Compare(b.Disk, a.Disk) })
 	return r, nil
 }
 
