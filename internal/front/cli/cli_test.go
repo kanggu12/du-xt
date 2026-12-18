@@ -131,7 +131,12 @@ func TestCommandLines(t *testing.T) {
 		{"save --exclude=a a", exitUsage, "", "left out by --exclude"},
 		{"browse nothing", exitIncomplete, "", "cannot read nothing: no such file"},
 		{"browse b.txt", exitUsage, "", "b.txt is a file"},
-		{"browse --demo /srv", exitUsage, "", "--snapshot"},
+		// The demo to try needs a terminal as the screen does, also where there is no /srv.
+		{"browse --demo", exitIncomplete, "", "the screen needs a terminal, as docker run -it gives one"},
+		{"browse --demo /srv", exitIncomplete, "", "the screen needs a terminal, as docker run -it"},
+		{"browse --demo a", exitUsage, "", "--demo shows a made-up /srv"},
+		{"browse --keys down a", exitUsage, "", "--keys goes with --snapshot"},
+		{"browse --demo --snapshot 100x24", exitDone, "/srv", ""},
 		// A time limit ends the screen's scan too, and the screen says so.
 		{"browse --time-limit 1ns --snapshot 100x12 a", exitDone, "stopped before the end", ""},
 		// Without a terminal the screen cannot open, and says what can.

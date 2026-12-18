@@ -9,6 +9,11 @@
 
 `duxt` in a terminal opens the screen on the folder you are in, and `duxt browse /srv` opens it on another one.
 
+`duxt browse --demo` opens it on the `/srv` of a made-up server, where every key can be tried, deleting as well: nothing
+of the computer is read or deleted, and its clock and disk go on as a real one would. Without installing anything,
+`docker run --rm -it ghcr.io/kanggu12/du-xt-demo` opens the same, and `-e DUXT_LANG=ko` before the image's name shows it
+in Korean.
+
 ## Its parts
 
 <p align="center">
@@ -112,6 +117,7 @@ snapshots are left out of `/`, and the free space is that of the whole disk.
 |:---|:---|
 | `--cross-file-system` | go into the other filesystems mounted inside too, as du does |
 | `--read-only` | take the keys away that delete |
+| `--demo` | open it on a made-up server's `/srv`, to try it; it takes no other folder |
 | `--theme dark` or `light` | the colors, for a terminal that does not tell its own |
 | `--older-than` | count only the files not used for that long, as [`duxt FOLDER`](commands.md#duxt) does |
 | `--tape`, `--no-tape` | show what is on tape only beside the length, or not; on GPFS it is shown by itself, and elsewhere it is the holes of sparse files |

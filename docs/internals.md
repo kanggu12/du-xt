@@ -389,9 +389,10 @@ The disk's free space is read before and after. Files that were deleted and are 
 
 `tui` draws with Bubble Tea. It asks the machine through a `Backend`: a scan, the filesystem and how full it is, and a
 watch, from the same packages as the commands, so the screen and the commands show the same. `Demo` is a made-up
-server's `/srv` with a clock that stands still, and `duxt browse --demo --snapshot 120x30 /srv` draws one frame of it;
-the pictures in these guides are such frames. `--keys down,right,n,wait` presses keys first, and `wait` lets the screen
-of what grows now take one more look.
+server's `/srv`. For a frame its clock moves a second at each reading, and `duxt browse --demo --snapshot 120x30` draws
+one; the pictures in these guides are such frames. `--keys down,right,n,wait` presses keys first, and `wait` lets the
+screen of what grows now take one more look. `duxt browse --demo` alone, and the demo image, open it to try: its clock
+goes with the computer's, a look of the now screen takes its seconds, and a lock keeps the screen's calls apart.
 
 The screen keeps the disk's used space of the last minute, read once a second, for the rate in the header and when the
 disk is full. It is the same filesystem count that `duxt now` uses, over a longer time.

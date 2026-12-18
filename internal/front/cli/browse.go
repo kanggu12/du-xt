@@ -41,8 +41,8 @@ func newBrowse(s streams) *cobra.Command {
 	// For the tests and the README's pictures: one frame, written out.
 	f.StringVar(&sf.snapshot, "snapshot", "", "write one frame of `WxH` and end")
 	f.StringVar(&sf.keys, "keys", "", "with --snapshot, the keys to press first, like down,right")
-	f.BoolVar(&sf.demo, "demo", false, "with --snapshot, a made-up server instead of this computer")
-	for _, name := range []string{"snapshot", "keys", "demo"} {
+	f.BoolVar(&sf.demo, "demo", false, i18n.T("help.browse.demo"))
+	for _, name := range []string{"snapshot", "keys"} {
 		_ = f.MarkHidden(name)
 	}
 	c.RunE = func(c *cobra.Command, args []string) error {
@@ -59,9 +59,16 @@ func newBrowse(s streams) *cobra.Command {
 		if sf.cross && o.OneFilesystem {
 			return usage(i18n.T("usage.cross"))
 		}
-		// The demo's clock and numbers are made for one frame at a time.
-		if (sf.demo || sf.keys != "") && sf.snapshot == "" {
+		// The keys are pressed for one frame; on the screen they are typed.
+		if sf.keys != "" && sf.snapshot == "" {
 			return usage(i18n.T("usage.snapshot"))
+		}
+		// The demo has its own folder, which this computer need not have.
+		if sf.demo {
+			if len(args) == 1 && args[0] != demoTop {
+				return usage(i18n.T("usage.demo"))
+			}
+			paths = []string{demoTop}
 		}
 		if err := o.prepare(); err != nil {
 			return err
@@ -70,6 +77,9 @@ func newBrowse(s streams) *cobra.Command {
 	}
 	return c
 }
+
+// demoTop is the folder of the made-up server that --demo shows.
+const demoTop = "/srv"
 
 // screenFlags are the options of the screen besides those of the scan. duxt
 // alone has none of them.
@@ -85,13 +95,13 @@ func browse(c *cobra.Command, s streams, top string, o scanOptions, sf screenFla
 	o.OneFilesystem = !sf.cross
 	// duxt alone comes here with the options of the lines.
 	o.own = true
-	if err := o.leftOut([]string{top}); err != nil {
-		return err
-	}
-	o.Options = o.following(top)
 	// Said here and not on the screen: there would be nothing to do there but to
-	// leave, and the shell would show nothing.
+	// leave, and the shell would show nothing. The demo looks at nothing here.
 	if !sf.demo {
+		if err := o.leftOut([]string{top}); err != nil {
+			return err
+		}
+		o.Options = o.following(top)
 		i, err := os.Stat(top)
 		if err != nil {
 			return err
@@ -101,8 +111,12 @@ func browse(c *cobra.Command, s streams, top string, o scanOptions, sf screenFla
 		}
 	}
 	var b tui.Backend = tui.Machine{Options: o.Options, Limit: o.limit}
-	if sf.demo {
+	// A frame of the demo stands at one moment; the one to try goes on with the clock.
+	switch {
+	case sf.demo && sf.snapshot != "":
 		b = tui.NewDemo()
+	case sf.demo:
+		b = tui.NewLiveDemo()
 	}
 	if sf.snapshot != "" {
 		w, h, ok := screenSize(sf.snapshot)
@@ -121,6 +135,10 @@ func browse(c *cobra.Command, s streams, top string, o scanOptions, sf screenFla
 		return err
 	}
 	if !s.draws() {
+		// The demo has no lines to write instead, and comes mostly from docker run.
+		if sf.demo {
+			return errors.New(i18n.T("error.no-terminal-demo"))
+		}
 		return errors.New(i18n.T("error.no-terminal"))
 	}
 	complete, err := tui.Run(c.Context(), b, top, tui.Options{Theme: sf.theme, ReadOnly: sf.readOnly})
