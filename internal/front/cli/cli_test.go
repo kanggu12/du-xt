@@ -135,6 +135,9 @@ func TestCommandLines(t *testing.T) {
 		{"browse --demo", exitIncomplete, "", "the screen needs a terminal, as docker run -it gives one"},
 		{"browse --demo /srv", exitIncomplete, "", "the screen needs a terminal, as docker run -it"},
 		{"browse --demo a", exitUsage, "", "--demo shows a made-up /srv"},
+		{"browse --demo /srv/", exitIncomplete, "", "the screen needs a terminal"},
+		// It reads nothing of the computer, what --exclude-from names neither.
+		{"browse --demo --exclude-from gone", exitIncomplete, "", "the screen needs a terminal"},
 		{"browse --keys down a", exitUsage, "", "--keys goes with --snapshot"},
 		{"browse --demo --snapshot 100x24", exitDone, "/srv", ""},
 		// A time limit ends the screen's scan too, and the screen says so.

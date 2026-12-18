@@ -503,7 +503,7 @@ du -x처럼 폴더가 있는 디스크만 봅니다. 남은 공간과 차는 속
 	"usage.1970":          "1970년 이전입니다",
 
 	"error.no-terminal":      "화면은 터미널에서만 열립니다. duxt에 폴더를 주면 같은 것을 줄로 씁니다",
-	"error.no-terminal-demo": "화면은 터미널에서만 열립니다(docker run -it처럼)",
+	"error.no-terminal-demo": "화면은 터미널이 있어야 열립니다. docker run -it로 열면 터미널이 생깁니다",
 	"error.no-saved":         "%s: 저장본이 없습니다. 만들기: duxt save %s",
 	"error.no-earlier":       "%s: %s 또는 그 전에 저장한 것이 없습니다. 가장 오래된 저장본: %s",
 	"error.link":             "%s: 링크입니다. 0.1.0에서 저장한 것이라 링크 자체의 저장본입니다. 링크가 가리키는 것을 저장하기: duxt save %s",

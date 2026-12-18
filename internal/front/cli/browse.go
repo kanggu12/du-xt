@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -65,13 +66,16 @@ func newBrowse(s streams) *cobra.Command {
 		}
 		// The demo has its own folder, which this computer need not have.
 		if sf.demo {
-			if len(args) == 1 && args[0] != demoTop {
+			if len(args) == 1 && filepath.Clean(args[0]) != demoTop {
 				return usage(i18n.T("usage.demo"))
 			}
 			paths = []string{demoTop}
 		}
-		if err := o.prepare(); err != nil {
-			return err
+		// The demo reads nothing of the computer, the files of --exclude-from neither.
+		if !sf.demo {
+			if err := o.prepare(); err != nil {
+				return err
+			}
 		}
 		return browse(c, s, paths[0], o, sf)
 	}
